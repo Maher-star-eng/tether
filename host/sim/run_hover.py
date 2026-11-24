@@ -50,11 +50,11 @@ def _yaw_err_deg(quat: tuple[float, float, float, float], ref_yaw: float) -> flo
 
 
 def run_scenario(
-    seconds: float,
-    ref_pos: tuple[float, float, float],
-    yaw_deg: float,
-    push_n: float,
-    view: bool,
+    seconds: float = 10.0,
+    ref_pos: tuple[float, float, float] = (0.0, 0.0, 1.0),
+    yaw_deg: float = 0.0,
+    push_n: float = 0.0,
+    view: bool = False,
 ) -> dict[str, Any]:
     if seconds <= 0.0:
         raise ValueError(f"--seconds must be > 0, got {seconds}")
@@ -64,8 +64,6 @@ def run_scenario(
     total_steps = max(1, int(round(seconds / dt)))
     settle_s = min(6.0, 0.6 * seconds)
     settle_step = int(round(settle_s / dt))
-    push_start_step = int(round(PUSH_START_S / dt))
-    push_end_step = int(round((PUSH_START_S + PUSH_DURATION_S) / dt))
     ref_yaw = math.radians(yaw_deg)
 
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
@@ -73,6 +71,8 @@ def run_scenario(
         ctl = hover_c.HoverController(lib_path, p.params())
         p.reset()
         ctl.reset()
+        if push_n != 0.0:
+            p.schedule_push((push_n, 0.0, 0.0), duration_s=PUSH_DURATION_S, start_s=PUSH_START_S)
 
         sat_low = [0, 0, 0, 0]
         sat_high = [0, 0, 0, 0]
@@ -80,13 +80,12 @@ def run_scenario(
         max_tilt = 0.0
         max_err_after_settle = 0.0
         settled_samples = 0
-        push_active = False
         steps_executed = 0
 
         if view:
-            import mujoco.viewer
+            from mujoco import viewer as mj_viewer
 
-            viewer_cm: Any = mujoco.viewer.launch_passive(p.model, p.data)
+            viewer_cm: Any = mj_viewer.launch_passive(p.model, p.data)
         else:
             viewer_cm = nullcontext(None)
 
@@ -95,17 +94,6 @@ def run_scenario(
             for step_idx in range(total_steps):
                 if viewer is not None and not viewer.is_running():
                     break
-
-                want_push = (
-                    push_n != 0.0
-                    and push_start_step <= step_idx < push_end_step
-                )
-                if want_push and not push_active:
-                    p.apply_wrench(force=(push_n, 0.0, 0.0), torque=(0.0, 0.0, 0.0))
-                    push_active = True
-                elif not want_push and push_active:
-                    p.clear_wrench()
-                    push_active = False
 
                 u = ctl.step(p.state(), ref_pos, ref_yaw, dt)
                 step_sat = False
@@ -139,8 +127,7 @@ def run_scenario(
                     if rem > 0.0:
                         time.sleep(rem)
 
-            if push_active:
-                p.clear_wrench()
+            p.clear_wrench()
 
     st_final = p.state()
     final_err = _pos_err(st_final.pos, ref_pos)

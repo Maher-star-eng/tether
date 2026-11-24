@@ -7,6 +7,9 @@ Run: python3 -m unittest discover -s host/sim -p "test_*.py" -v
 from __future__ import annotations
 
 from collections.abc import Sequence
+import contextlib
+import io
+import json
 import math
 from pathlib import Path
 import sys
@@ -29,20 +32,23 @@ except ImportError:
     mujoco = None  # type: ignore[assignment]
 
 plant_mod: Any = None
+run_hover_mod: Any = None
 _CC: str | None = hover_c.find_compiler()
 _TMP_DIR: tempfile.TemporaryDirectory[str] | None = None
 _LIB_PATH: Path | None = None
 
 
 def setUpModule() -> None:
-    global plant_mod, _TMP_DIR, _LIB_PATH
+    global plant_mod, run_hover_mod, _TMP_DIR, _LIB_PATH
     if mujoco is None:
         raise unittest.SkipTest("mujoco cannot be imported")
     if _CC is None:
         raise unittest.SkipTest("no host C compiler found ($CC, cc, or gcc)")
     import plant as _plant_mod
+    import run_hover as _run_hover_mod
 
     plant_mod = _plant_mod
+    run_hover_mod = _run_hover_mod
     _TMP_DIR = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
     _LIB_PATH = hover_c.build_lib(Path(_TMP_DIR.name), cc=_CC)
 
@@ -194,16 +200,8 @@ class HoverClosedLoopTests(unittest.TestCase):
         max_tilt = 0.0
         peak_err = 0.0
 
-        p.apply_wrench(force=(2.0, 0.0, 0.0), torque=(0.0, 0.0, 0.0))
-        for _ in range(200):
-            u = ctl.step(p.state(), ref, 0.0, dt)
-            p.set_motors(u)
-            p.step(1)
-            max_tilt = max(max_tilt, p.tilt_deg())
-            peak_err = max(peak_err, _pos_err(p.state().pos, ref))
-
-        p.clear_wrench()
-        for _ in range(3_000):
+        p.schedule_push((2.0, 0.0, 0.0), duration_s=0.2)
+        for _ in range(3_200):
             u = ctl.step(p.state(), ref, 0.0, dt)
             p.set_motors(u)
             p.step(1)
@@ -243,6 +241,76 @@ class HoverClosedLoopTests(unittest.TestCase):
         )
         self.assertLess(yaw_err_5s, 5.0)
         self.assertLess(pos_err_5s, 0.10)
+
+    def test_6_run_scenario_headless_push(self) -> None:
+        metrics = run_hover_mod.run_scenario(
+            seconds=20.0,
+            ref_pos=(0.0, 0.0, 1.0),
+            yaw_deg=0.0,
+            push_n=2.0,
+            view=False,
+        )
+        self.assertIn("mujoco_version", metrics)
+        self.assertEqual(metrics["mujoco_version"], mujoco.__version__)
+        self.assertEqual(metrics["label"], "MuJoCo sim on host")
+        self.assertEqual(metrics["steps"], 20_000)
+        self.assertGreater(metrics["max_tilt_deg"], 3.0)
+        self.assertLess(metrics["max_tilt_deg"], 30.0)
+        self.assertLess(metrics["final_error_m"], 0.05)
+
+        # Also emulate viewer.sync() zeroing data.xfrc_applied every VIEW_SYNC_STRIDE steps
+        # to confirm QuadPlant.schedule_push + step() produces the exact same trajectory.
+        p_clean, ctl_clean = self._make_pair()
+        p_wiped, ctl_wiped = self._make_pair()
+        ref = (0.0, 0.0, 1.0)
+        self._settle_hover(p_clean, ctl_clean, pos=ref, yaw=0.0)
+        self._settle_hover(p_wiped, ctl_wiped, pos=ref, yaw=0.0)
+        p_clean.schedule_push((2.0, 0.0, 0.0), duration_s=0.2)
+        p_wiped.schedule_push((2.0, 0.0, 0.0), duration_s=0.2)
+
+        tilt_clean = 0.0
+        tilt_wiped = 0.0
+        for step_idx in range(500):
+            u_c = ctl_clean.step(p_clean.state(), ref, 0.0, p_clean.dt)
+            p_clean.set_motors(u_c)
+            p_clean.step(1)
+            tilt_clean = max(tilt_clean, p_clean.tilt_deg())
+
+            u_w = ctl_wiped.step(p_wiped.state(), ref, 0.0, p_wiped.dt)
+            p_wiped.set_motors(u_w)
+            p_wiped.step(1)
+            tilt_wiped = max(tilt_wiped, p_wiped.tilt_deg())
+            if step_idx % run_hover_mod.VIEW_SYNC_STRIDE == 0:
+                p_wiped.data.xfrc_applied[:] = 0.0
+
+        print(
+            f"  [6 run_scenario] max_tilt={metrics['max_tilt_deg']:.2f}deg "
+            f"final_err={metrics['final_error_m']:.4f}m "
+            f"sync_wipe_tilt_diff={abs(tilt_clean - tilt_wiped):.2e}deg"
+        )
+        self.assertAlmostEqual(tilt_clean, tilt_wiped, places=9)
+
+    def test_7_cli_main_headless_json(self) -> None:
+        assert _TMP_DIR is not None
+        out_json = Path(_TMP_DIR.name) / "cli_metrics.json"
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = run_hover_mod.main(
+                ["--seconds", "8", "--push-n", "0", "--json", str(out_json)]
+            )
+        self.assertEqual(rc, 0)
+        self.assertTrue(out_json.is_file())
+        parsed_file = json.loads(out_json.read_text(encoding="utf-8"))
+        parsed_stdout = json.loads(buf.getvalue().strip())
+        self.assertEqual(parsed_file, parsed_stdout)
+        self.assertEqual(parsed_file["label"], "MuJoCo sim on host")
+        self.assertIn("mujoco_version", parsed_file)
+        self.assertEqual(parsed_file["steps"], 8_000)
+        self.assertLess(parsed_file["final_error_m"], 0.05)
+        print(
+            f"  [7 cli_main] rc={rc} final_err={parsed_file['final_error_m']:.4f}m "
+            f"max_err_settled={parsed_file['max_error_after_settling_m']:.4f}m"
+        )
 
 
 if __name__ == "__main__":

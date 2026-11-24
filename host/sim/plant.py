@@ -28,6 +28,11 @@ class QuadPlant:
         self.xml_path = Path(xml_path)
         self.model = mujoco.MjModel.from_xml_path(str(self.xml_path))
         self.data = mujoco.MjData(self.model)
+        self._manual_wrench = np.zeros(6, dtype=np.float64)
+        self._manual_wrench_active: bool = False
+        self._push_window_ns: tuple[int, int] | None = None
+        self._push_force = np.zeros(3, dtype=np.float64)
+        self._wrench_dirty_zero: bool = False
         self.reset()
 
     @property
@@ -42,6 +47,11 @@ class QuadPlant:
         """Reset state, place the quadrotor at (pos, yaw), and run mj_forward."""
         if len(pos) != 3:
             raise ValueError(f"pos must have 3 elements, got {len(pos)}")
+        self._manual_wrench[:] = 0.0
+        self._manual_wrench_active = False
+        self._push_window_ns = None
+        self._push_force[:] = 0.0
+        self._wrench_dirty_zero = False
         mujoco.mj_resetData(self.model, self.data)
         qpos = self.data.joint("root").qpos
         qpos[0] = float(pos[0])
@@ -60,12 +70,45 @@ class QuadPlant:
             raise ValueError(f"expected 4 motor commands, got {len(u)}")
         np.clip(np.asarray(u, dtype=np.float64), 0.0, 1.0, out=self.data.ctrl)
 
+    def _sync_wrench(self) -> None:
+        """Re-apply active programmatic wrenches before mj_step.
+
+        In MuJoCo's passive viewer, viewer.sync() overwrites data.xfrc_applied
+        from its internal mjvPerturb state (zeroing it when no mouse drag is
+        active). Re-writing data.xfrc_applied immediately before each mj_step
+        ensures identical disturbance impulses with and without --view.
+        """
+        push_active = False
+        if self._push_window_ns is not None:
+            start_ns, end_ns = self._push_window_ns
+            now_ns = self.time_ns()
+            if start_ns <= now_ns < end_ns:
+                push_active = True
+            elif now_ns >= end_ns:
+                self._push_window_ns = None
+                self._push_force[:] = 0.0
+                self._wrench_dirty_zero = True
+
+        if self._manual_wrench_active or push_active:
+            wrench = self.data.body("quad").xfrc_applied
+            wrench[0] = self._manual_wrench[0] + (self._push_force[0] if push_active else 0.0)
+            wrench[1] = self._manual_wrench[1] + (self._push_force[1] if push_active else 0.0)
+            wrench[2] = self._manual_wrench[2] + (self._push_force[2] if push_active else 0.0)
+            wrench[3] = self._manual_wrench[3]
+            wrench[4] = self._manual_wrench[4]
+            wrench[5] = self._manual_wrench[5]
+            self._wrench_dirty_zero = True
+        elif self._wrench_dirty_zero:
+            self.data.body("quad").xfrc_applied[:] = 0.0
+            self._wrench_dirty_zero = False
+
     def step(self, n: int = 1) -> None:
         """Advance the physics simulation by n timesteps."""
         if n < 0:
             raise ValueError(f"step count n must be >= 0, got {n}")
-        if n > 0:
-            mujoco.mj_step(self.model, self.data, nstep=n)
+        for _ in range(n):
+            self._sync_wrench()
+            mujoco.mj_step(self.model, self.data)
 
     def state(self) -> abi.State:
         """Return current plant state in the bridge ABI format.
@@ -156,19 +199,54 @@ class QuadPlant:
         force: Sequence[float] = (0.0, 0.0, 0.0),
         torque: Sequence[float] = (0.0, 0.0, 0.0),
     ) -> None:
-        """Apply an external world-frame force (N) and torque (N*m) at the quadrotor CoM."""
+        """Apply a persistent world-frame force (N) and torque (N*m) at the quadrotor CoM."""
         if len(force) != 3 or len(torque) != 3:
             raise ValueError("force and torque must each have 3 elements")
-        wrench = self.data.body("quad").xfrc_applied
-        wrench[0] = float(force[0])
-        wrench[1] = float(force[1])
-        wrench[2] = float(force[2])
-        wrench[3] = float(torque[0])
-        wrench[4] = float(torque[1])
-        wrench[5] = float(torque[2])
+        self._manual_wrench[0] = float(force[0])
+        self._manual_wrench[1] = float(force[1])
+        self._manual_wrench[2] = float(force[2])
+        self._manual_wrench[3] = float(torque[0])
+        self._manual_wrench[4] = float(torque[1])
+        self._manual_wrench[5] = float(torque[2])
+        self._manual_wrench_active = True
+        self._sync_wrench()
+
+    def schedule_push(
+        self,
+        force: Sequence[float],
+        duration_s: float,
+        start_s: float | None = None,
+    ) -> None:
+        """Schedule a timed world-frame force pulse (N) at the quadrotor CoM.
+
+        If start_s is None, the pulse starts at the current simulation time.
+        """
+        if len(force) != 3:
+            raise ValueError(f"force must have 3 elements, got {len(force)}")
+        if duration_s <= 0.0 or all(float(c) == 0.0 for c in force):
+            self._push_window_ns = None
+            self._push_force[:] = 0.0
+            self._sync_wrench()
+            return
+        start_ns = (
+            self.time_ns()
+            if start_s is None
+            else int(round(float(start_s) * 1_000_000_000.0))
+        )
+        dur_ns = int(round(float(duration_s) * 1_000_000_000.0))
+        self._push_force[0] = float(force[0])
+        self._push_force[1] = float(force[1])
+        self._push_force[2] = float(force[2])
+        self._push_window_ns = (start_ns, start_ns + dur_ns)
+        self._sync_wrench()
 
     def clear_wrench(self) -> None:
-        """Clear any external wrench on the quadrotor body."""
+        """Clear any manual or scheduled external wrench on the quadrotor body."""
+        self._manual_wrench[:] = 0.0
+        self._manual_wrench_active = False
+        self._push_window_ns = None
+        self._push_force[:] = 0.0
+        self._wrench_dirty_zero = False
         self.data.body("quad").xfrc_applied[:] = 0.0
 
     def tilt_deg(self) -> float:
