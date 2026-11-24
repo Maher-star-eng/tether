@@ -30,7 +30,9 @@ Expected shape of the output (device numbers and addresses will differ):
 
 ```
 i6300esb watchdog 8086:25ab at 0:N.0
-    capabilities: none
+    capability 0x05 (MSI): absent
+    capability 0x10 (PCI Express): absent
+    capability 0x11 (MSI-X): absent
     CONFIG 0x60 = 0x0000 (reboot enabled, 1 kHz scale, stage-1 int type 0)
     LOCK   0x68 = 0x00 (enabled 0, locked 0, free-run 0)
     BAR0: addr 0x... size 0x10 ...

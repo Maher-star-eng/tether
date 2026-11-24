@@ -29,10 +29,11 @@
 #define NIRQ_MAX  8
 #define DUMP_MAX  4096u
 
-/* Standard PCI configuration-space offsets (PCI Local Bus Specification 3.0, section 6.1). */
-#define CFG_STATUS          0x06
-#define CFG_STATUS_CAPLIST  0x10
-#define CFG_CAP_PTR         0x34
+/*
+ * Note: pci_device_cfg_rd*() only reads device-specific config space, offsets 0x40 and up
+ * (QNX 8.0 docs, docs/decisions.md QNX-DOC-02). Capabilities are found with
+ * pci_device_find_capid() instead of walking the list from offset 0x34.
+ */
 
 /* i6300esb configuration registers (docs/decisions.md QEMU-WDT-03, -04). */
 #define ESB_CONFIG_REG  0x60 /* 16-bit */
@@ -55,50 +56,23 @@ static const struct target targets[] = {
     { "ivshmem",           0x1af4, 0x1110, DEV_IVSHMEM }, /* QEMU-IVSHMEM-01 */
 };
 
-static const char *cap_name(uint8_t id)
-{
-    switch (id) {
-    case 0x01: return "power management";
-    case 0x05: return "MSI";
-    case 0x09: return "vendor specific";
-    case 0x10: return "PCI Express";
-    case 0x11: return "MSI-X";
-    default:   return "other";
-    }
-}
+/* Standard PCI capability IDs (PCI Local Bus Specification 3.0, appendix H). */
+static const struct { uint8_t id; const char *name; } caps[] = {
+    { 0x05, "MSI" },
+    { 0x10, "PCI Express" },
+    { 0x11, "MSI-X" },   /* ivshmem-doorbell only (QEMU-IVSHMEM-04) */
+};
 
 static void print_caps(pci_bdf_t bdf)
 {
-    uint16_t status = 0;
-    pci_err_t err = pci_device_cfg_rd16(bdf, CFG_STATUS, &status);
-    if (err != PCI_ERR_OK) {
-        printf("    capabilities: status read failed: %s\n", pci_strerror(err));
-        return;
-    }
-    if ((status & CFG_STATUS_CAPLIST) == 0) {
-        printf("    capabilities: none\n");
-        return;
-    }
-
-    uint8_t ptr = 0;
-    err = pci_device_cfg_rd8(bdf, CFG_CAP_PTR, &ptr);
-    if (err != PCI_ERR_OK) {
-        printf("    capabilities: pointer read failed: %s\n", pci_strerror(err));
-        return;
-    }
-
-    /* Walk the list; the guard stops a malformed list from looping forever. */
-    ptr &= 0xfc;
-    for (int guard = 0; ptr >= 0x40 && guard < 48; guard++) {
-        uint8_t id = 0;
-        uint8_t next = 0;
-        if (pci_device_cfg_rd8(bdf, ptr, &id) != PCI_ERR_OK ||
-            pci_device_cfg_rd8(bdf, ptr + 1u, &next) != PCI_ERR_OK) {
-            printf("    capability at 0x%02x: read failed\n", ptr);
-            return;
+    for (size_t i = 0; i < sizeof caps / sizeof caps[0]; i++) {
+        int_t idx = pci_device_find_capid(bdf, (pci_capid_t)caps[i].id);
+        if (idx < 0) {
+            printf("    capability 0x%02x (%s): absent\n", caps[i].id, caps[i].name);
+        } else {
+            printf("    capability 0x%02x (%s): present, index %d\n", caps[i].id, caps[i].name,
+                   (int)idx);
         }
-        printf("    capability 0x%02x (%s) at 0x%02x\n", id, cap_name(id), ptr);
-        ptr = next & 0xfc;
     }
 }
 

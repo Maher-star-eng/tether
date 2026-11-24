@@ -42,4 +42,6 @@ Run all host tests: `scripts/test-host.sh` (on Windows: `PYTHON=python bash scri
 - The working copy on Windows moved from `Desktop\New folder` to `Desktop\tether` (no spaces: QNX makefiles dislike them). The old folder is a stale copy.
 - This repo's git `user.email` is the GitHub noreply address; keep it that way.
 - On Windows, `time.monotonic_ns()` ticks every ~15.6 ms; host timing code uses `time.perf_counter_ns()`.
-- Gemini (Antigravity, `gemini-4-carbon-high`) was asked to research the QNX 8.0 API names behind the VERIFY-QNX items. Its findings, once reviewed, go into `docs/decisions.md` with URLs. Treat them as documentation leads until a real `qcc` compile confirms them.
+- Gemini (Antigravity, `gemini-4-carbon-high`) researched the VERIFY-QNX items: `docs/research/qnx80-api-gemini.md`. The parts we re-checked on the QNX pages are facts in `decisions.md` (QNX-DOC-01 to -05). The rest are leads until `qcc` compiles them.
+- Watch on the first boot: QNX's documented QEMU command may use the `pc` machine with an IDE disk and bridge networking (unconfirmed). If q35 cannot find the boot disk, compare with `pc` and ask Maher before changing the plan's q35.
+- 1 kHz loop: `ClockPeriod()` cannot change the tick in 8.0 (confirmed). Record the guest's tick before kill test (b).

@@ -74,18 +74,41 @@ The plan wants native Ubuntu + KVM and avoids WSL2 for timing (Part D, Part E). 
 
 ---
 
+## QNX-DOC: QNX SDP 8.0 documentation (read 2026-11-24)
+
+Pages fetched from `https://www.qnx.com/developers/docs/8.0/` and read directly. Documentation is
+not a compile: each item still closes for good only when `qcc` accepts it on the Ubuntu host.
+
+| ID | Fact | Source page | Status |
+|---|---|---|---|
+| QNX-DOC-01 | `pci_device_cfg_wr8/16/32/64(pci_devhdl_t hdl, uint_t offset, uintN_t val, uintN_t *val_p)`: takes the **attach handle**, plus `val_p` = NULL or where to store the register's read-back value. Writes need a successful attach. | `com.qnx.doc.pci_server/topic/pci_device_cfg_wr.html` | VERIFIED (docs) |
+| QNX-DOC-02 | `pci_device_cfg_rd*()` and `_wr*()` only reach **device-specific** config space, offsets `0x40`–`0xFF` (PCI) or `0x40`–`0xFFF` (PCIe); lower offsets fail with `PCI_ERR_EINVAL`. The i6300esb registers `0x60`/`0x68` are in range. | `pci_device_cfg_rd.html`, `pci_device_cfg_wr.html` | VERIFIED (docs) |
+| QNX-DOC-03 | `pci_attachFlags_DEFAULT = pci_attachFlags_OWNER = (pci_attachFlags_e_SHARED \| pci_attachFlags_e_OWNER)`; `pci_attachFlags_EXCLUSIVE_OWNER` also exists. | `pci_device_attach.html` | VERIFIED (docs) |
+| QNX-DOC-04 | `int_t pci_device_find_capid(pci_bdf_t bdf, pci_capid_t capid)` returns the capability index, or -1 if absent. | `pci_device_find_capid.html` | VERIFIED (docs) |
+| QNX-DOC-05 | `ClockPeriod()`: the `new` argument "is not used", so the clock period **cannot be changed at runtime** in 8.0. | `com.qnx.doc.neutrino.lib_ref/topic/c/clockperiod.html` | VERIFIED (docs) |
+
+**Leads, not yet checked by us:** Gemini (Antigravity, `gemini-4-carbon-high`, web search only) researched
+every VERIFY-QNX item on 2026-11-24; its report, with a URL per claim, is in
+`docs/research/qnx80-api-gemini.md`. The five rows above are the ones we confirmed on the pages
+themselves. Two of its claims matter soon and are **unconfirmed** (the page returned 404 for us):
+- the default tick is 1 ms (`clock_freq:1000`), changed only with `procnto -C` in the buildfile, with
+  sub-tick timers via `TIMER_TOLERANCE` (needs `PROCMGR_AID_HIGH_RESOLUTION_TIMER`);
+- QNX's documented QEMU command for this image uses the **default `pc` machine** (not q35), an
+  `if=ide` disk and `-netdev bridge,br=virbr0`. If true, q35 may not find the boot disk, and bridge
+  networking needs host setup (see VERIFY-QNX-03, -04).
+
 ## VERIFY: open items (do not build on these until checked)
 
 | ID | Item | How to check | Needed by |
 |---|---|---|---|
 | VERIFY-QEMU-INSTALLED | Installed QEMU version matches the behaviour above | `qemu-system-x86_64 --version`; diff its `wdt_i6300esb.c` and `ivshmem*.c` against this table | Nov 24 |
-| VERIFY-QNX-01 | QNX 8.0 names and signatures used by `tools/probe/pci-probe.c`. PCI: `<pci/pci.h>`, `pci_device_find`, `pci_device_attach`, `pci_attachFlags_DEFAULT`, `pci_device_read_ba`, `pci_reqType_e_UNSPECIFIED`, `pci_ba_t` fields (`addr`, `size`, `type`, `attr`, `bar_num`), `pci_device_read_irq`, `pci_device_cfg_rd8/16` (taking a `pci_bdf_t`), `pci_device_detach`, `pci_strerror`, `PCI_ERR_OK`, `PCI_BDF_NONE`, `PCI_CCODE_ANY`, `PCI_BUS/DEV/FUNC`, types `pci_vid_t`, `pci_did_t`, `pci_irq_t`, `int_t`, library `-lpci`. Memory: `mmap_device_memory`, `munmap_device_memory`, `PROT_NOCACHE`. (2026-11-23: the file compiles with `-Wall -Wextra -Werror` against a hand-written **mock** of these names on the Windows box. That proves only that the C is self-consistent, not that the names are right.) | Compile against the SDP headers; read `<pci/pci.h>` and the 8.0 PCI server docs | Nov 24 |
+| VERIFY-QNX-01 | (Docs agree for every name except where QNX-DOC-01/02 forced a fix; still needs a real compile.) QNX 8.0 names and signatures used by `tools/probe/pci-probe.c`. PCI: `<pci/pci.h>`, `pci_device_find`, `pci_device_attach`, `pci_attachFlags_DEFAULT`, `pci_device_read_ba`, `pci_reqType_e_UNSPECIFIED`, `pci_ba_t` fields (`addr`, `size`, `type`, `attr`, `bar_num`), `pci_device_read_irq`, `pci_device_cfg_rd8/16` (taking a `pci_bdf_t`), `pci_device_detach`, `pci_strerror`, `PCI_ERR_OK`, `PCI_BDF_NONE`, `PCI_CCODE_ANY`, `PCI_BUS/DEV/FUNC`, types `pci_vid_t`, `pci_did_t`, `pci_irq_t`, `int_t`, library `-lpci`. Memory: `mmap_device_memory`, `munmap_device_memory`, `PROT_NOCACHE`. (2026-11-23: the file compiles with `-Wall -Wextra -Werror` against a hand-written **mock** of these names on the Windows box. That proves only that the C is self-consistent, not that the names are right.) | Compile against the SDP headers; read `<pci/pci.h>` and the 8.0 PCI server docs | Nov 24 |
 | VERIFY-QNX-02 | `mkqnximage` options used by `scripts/build-image.sh` (`--type`, `--arch`, `--graphics`, `--build`) and what files it produces for QEMU | `mkqnximage --help`; the script refuses to run if an option is missing | Nov 24 |
 | VERIFY-QNX-03 | The QEMU command line mkqnximage uses to boot its image (kernel/IFS, disk, NIC model, machine type) | Run the image once with mkqnximage and copy its command into `build/image/qemu-base.args` | Nov 24 |
-| VERIFY-QNX-04 | QNX 8.0 boots and enumerates PCI on `-machine q35` | Boot; run `pci-tool -v` and `tools/probe/pci-probe` | Nov 24 |
+| VERIFY-QNX-04 | QNX 8.0 boots and enumerates PCI on `-machine q35`. Risk: QNX's own QEMU command may use the `pc` machine with an IDE disk (QNX-DOC leads); if q35 cannot find the disk, compare with `pc` and ask Maher before switching | Boot; run `pci-tool -v` and `tools/probe/pci-probe` | Nov 24 |
 | VERIFY-QNX-05 | `qcc` target name for x86_64 on SDP 8.0 (`-Vgcc_ntox86_64` assumed) | `qcc -V` | Nov 24 |
-| VERIFY-QNX-06 | `mmap_device_memory()` on a 64-bit prefetchable BAR address returned by `pci_device_read_ba()` | `pci-probe -x` on BAR2 | Nov 24 |
-| VERIFY-QNX-07 | Clock period and timer options for a 1 kHz loop | `ClockPeriod()` docs and a measurement | Nov 25 |
+| VERIFY-QNX-06 | `mmap_device_memory()` on a 64-bit prefetchable BAR address returned by `pci_device_read_ba()` | `pci-probe -d` on BAR2 | Nov 24 |
+| VERIFY-QNX-07 | Clock period and timer options for a 1 kHz loop. `ClockPeriod()` cannot change it (QNX-DOC-05); tick and `TIMER_TOLERANCE` are leads | `cat /proc/config` (or equivalent) in the guest, then the kill-test (b) wake-up numbers | Nov 25 |
 | VERIFY-QNX-08 | Enabling MSI-X with `pci_device_cfg_cap_enable()` and vector numbering | 8.0 PCI server MSI docs | Nov 25 (c) |
 | VERIFY-QNX-09 | `SCHED_SPORADIC` parameter names | 8.0 docs | Dec 1 |
 | VERIFY-QNX-10 | HAM API names (`ham_attach`, `ham_condition`, `ham_action_restart`, `ham_heartbeat`, ...) | 8.0 HAM docs | Dec 4 |
