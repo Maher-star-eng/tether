@@ -37,6 +37,8 @@ DEFAULT_START_DELAY_S: float = 3.0
 SAT_EPS: float = 1e-6
 VIEW_SYNC_STRIDE: int = 16  # ~62.5 Hz viewer refresh at 1 kHz physics
 SW_MAXIMIZE: int = 3
+VK_MENU: int = 0x12
+KEYEVENTF_KEYUP: int = 0x0002
 
 
 def _focus_viewer_window(timeout_s: float = 3.0) -> bool:
@@ -46,30 +48,49 @@ def _focus_viewer_window(timeout_s: float = 3.0) -> bool:
     try:
         from ctypes import wintypes
 
+        hwnd_t = ctypes.c_void_p
         user32 = ctypes.WinDLL("user32", use_last_error=True)
-        enum_proc_t = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        enum_proc_t = ctypes.WINFUNCTYPE(wintypes.BOOL, hwnd_t, wintypes.LPARAM)
 
         user32.EnumWindows.argtypes = [enum_proc_t, wintypes.LPARAM]
         user32.EnumWindows.restype = wintypes.BOOL
         user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
-        user32.FindWindowW.restype = wintypes.HWND
-        user32.IsWindowVisible.argtypes = [wintypes.HWND]
+        user32.FindWindowW.restype = hwnd_t
+        user32.IsWindowVisible.argtypes = [hwnd_t]
         user32.IsWindowVisible.restype = wintypes.BOOL
-        user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+        user32.GetWindowTextLengthW.argtypes = [hwnd_t]
         user32.GetWindowTextLengthW.restype = ctypes.c_int
-        user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetWindowTextW.argtypes = [hwnd_t, wintypes.LPWSTR, ctypes.c_int]
         user32.GetWindowTextW.restype = ctypes.c_int
         user32.GetWindowThreadProcessId.argtypes = [
-            wintypes.HWND,
+            hwnd_t,
             ctypes.POINTER(wintypes.DWORD),
         ]
         user32.GetWindowThreadProcessId.restype = wintypes.DWORD
-        user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+        user32.ShowWindow.argtypes = [hwnd_t, ctypes.c_int]
         user32.ShowWindow.restype = wintypes.BOOL
-        user32.BringWindowToTop.argtypes = [wintypes.HWND]
+        user32.BringWindowToTop.argtypes = [hwnd_t]
         user32.BringWindowToTop.restype = wintypes.BOOL
-        user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+        user32.SetForegroundWindow.argtypes = [hwnd_t]
         user32.SetForegroundWindow.restype = wintypes.BOOL
+        user32.GetForegroundWindow.argtypes = []
+        user32.GetForegroundWindow.restype = hwnd_t
+        user32.keybd_event.argtypes = [
+            wintypes.BYTE,
+            wintypes.BYTE,
+            wintypes.DWORD,
+            ctypes.c_size_t,
+        ]
+        user32.keybd_event.restype = None
+        user32.AttachThreadInput.argtypes = [
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.BOOL,
+        ]
+        user32.AttachThreadInput.restype = wintypes.BOOL
+        kernel32.GetCurrentThreadId.argtypes = []
+        kernel32.GetCurrentThreadId.restype = wintypes.DWORD
 
         my_pid = os.getpid()
         deadline = time.perf_counter() + max(0.0, timeout_s)
@@ -114,24 +135,47 @@ def _focus_viewer_window(timeout_s: float = 3.0) -> bool:
             if target is not None:
                 hwnd_val, win_title = target
                 user32.ShowWindow(hwnd_val, SW_MAXIMIZE)
-                user32.BringWindowToTop(hwnd_val)
+
+                # Synthesize an Alt tap so Windows grants foreground permission to this process.
+                user32.keybd_event(VK_MENU, 0, 0, 0)
+                user32.keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0)
                 fg_ok = bool(user32.SetForegroundWindow(hwnd_val))
-                status = (
-                    "maximized and brought to foreground"
-                    if fg_ok
-                    else "maximized (SetForegroundWindow returned false)"
-                )
+
+                fg_now = user32.GetForegroundWindow()
+                if not fg_ok or fg_now is None or int(fg_now) != hwnd_val:
+                    fg_hwnd = user32.GetForegroundWindow()
+                    dummy_pid = wintypes.DWORD(0)
+                    fg_tid = (
+                        int(user32.GetWindowThreadProcessId(fg_hwnd, ctypes.byref(dummy_pid)))
+                        if fg_hwnd
+                        else 0
+                    )
+                    cur_tid = int(kernel32.GetCurrentThreadId())
+                    attached = False
+                    if fg_tid != 0 and cur_tid != 0 and fg_tid != cur_tid:
+                        attached = bool(user32.AttachThreadInput(cur_tid, fg_tid, True))
+                    try:
+                        user32.ShowWindow(hwnd_val, SW_MAXIMIZE)
+                        user32.BringWindowToTop(hwnd_val)
+                        user32.SetForegroundWindow(hwnd_val)
+                    finally:
+                        if attached:
+                            user32.AttachThreadInput(cur_tid, fg_tid, False)
+                    fg_now = user32.GetForegroundWindow()
+
+                in_front = fg_now is not None and int(fg_now) == hwnd_val
                 print(
-                    f"[run_hover] Viewer window '{win_title}' {status}.",
+                    f"[run_hover] Viewer window '{win_title}' brought to front: "
+                    f"{'yes' if in_front else 'no'}",
                     file=sys.stderr,
                     flush=True,
                 )
-                return fg_ok
+                return in_front
 
             if time.perf_counter() >= deadline:
                 print(
-                    "[run_hover] Viewer window not found within "
-                    f"{timeout_s:.1f}s; continuing without focus.",
+                    f"[run_hover] Viewer window not found within {timeout_s:.1f}s; "
+                    "brought to front: no",
                     file=sys.stderr,
                     flush=True,
                 )
@@ -140,7 +184,7 @@ def _focus_viewer_window(timeout_s: float = 3.0) -> bool:
             time.sleep(0.05)
     except Exception as exc:
         print(
-            f"[run_hover] Viewer window focus failed ({exc}); continuing.",
+            f"[run_hover] Viewer window focus failed ({exc}); brought to front: no",
             file=sys.stderr,
             flush=True,
         )
