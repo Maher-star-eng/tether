@@ -20,7 +20,7 @@ W="$REPO/drivers/wdt-i6300esb"
 "$OUT/test_esb_hw"
 
 # host/sim and tools/ftti need the mujoco package (host/requirements.txt); their tests skip without it.
-for d in host/qmp host/bridge tools/killtest host/sim tools/ftti; do
+for d in host/qmp host/bridge host/dashboard tools/killtest host/sim tools/ftti; do
     echo "== Python: $d"
     (cd "$REPO/$d" && "$PY" -m unittest discover -s . -p "test_*.py")
 done

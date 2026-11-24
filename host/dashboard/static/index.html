@@ -1,0 +1,235 @@
+<!-- Copyright 2026 The TETHER authors. SPDX-License-Identifier: Apache-2.0 -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TETHER · 1 kHz Safety &amp; Telemetry Scope</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar: ESC Mode Pill, Sim Clock, Environment Label, Connection Status -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-mark">TETHER</span>
+          <span class="brand-sub">1 kHz SAFETY MONITOR</span>
+        </div>
+        <div class="mode-group">
+          <div id="mode-pill" class="mode-pill mode-disarmed">DISARMED</div>
+          <span id="mode-since" class="mode-since">since 0.00 s</span>
+        </div>
+      </div>
+
+      <div class="topbar-center">
+        <div class="sim-clock-box">
+          <span class="sim-clock-label">SIM TIME</span>
+          <span id="sim-time" class="sim-clock-val">0.000 s</span>
+        </div>
+        <div class="env-label-box" title="Runtime timing context from STATS">
+          <span class="env-label-tag">CONTEXT</span>
+          <span id="stats-label" class="env-label-val">MuJoCo sim on host</span>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <span id="conn-sse" class="status-chip chip-warn">SSE: CONNECTING</span>
+        <span id="conn-shm" class="status-chip chip-wait">SHM: WAITING</span>
+        <span id="conn-log" class="status-chip chip-wait">LOG: WAITING</span>
+      </div>
+    </header>
+
+    <!-- Red Reset Banner (hidden until a WATCHDOG or BOOT_CAUSE event occurs) -->
+    <section id="reset-banner" class="reset-banner hidden" role="alert" aria-live="polite">
+      <div class="reset-banner-main">
+        <span class="reset-icon" aria-hidden="true">!</span>
+        <span id="reset-title" class="reset-title">LAST RESET: WATCHDOG</span>
+        <span id="reset-meta" class="reset-meta">src: — · sim t = —</span>
+      </div>
+      <div class="reset-banner-badges">
+        <span id="reset-emulation-badge" class="emulation-badge hidden">HOST EMULATION (no QEMU)</span>
+        <span id="reset-extra" class="reset-extra"></span>
+      </div>
+    </section>
+
+    <!-- Main 1920x1080 Workspace -->
+    <main class="workspace">
+      <!-- Left Column: 1 kHz Scope + Counters + Inter-Arrival Histogram -->
+      <section class="col-left">
+        <div class="panel scope-panel">
+          <div class="panel-header scope-header">
+            <div class="panel-title-group">
+              <h2 class="panel-title">1 kHz FLIGHT &amp; ESC SCOPE</h2>
+              <span class="panel-subtitle">last 10.0 s · shaded by ESC mode</span>
+            </div>
+            <div class="scope-legend" aria-label="Scope trace legend">
+              <span class="leg-item"><i class="leg-line leg-alt"></i>Alt z (m)</span>
+              <span class="leg-item"><i class="leg-line leg-ref"></i>1.0 m ref</span>
+              <span class="leg-item"><i class="leg-line leg-tilt"></i>Tilt (°)</span>
+              <span class="leg-sep">|</span>
+              <span class="leg-item leg-item-strong"><i class="leg-line leg-applied"></i>applied (ESC output)</span>
+              <span class="leg-item">
+                <span class="leg-dots" aria-hidden="true">
+                  <i class="leg-dot leg-m0"></i>
+                  <i class="leg-dot leg-m1"></i>
+                  <i class="leg-dot leg-m2"></i>
+                  <i class="leg-dot leg-m3"></i>
+                </span>
+                guest cmd
+              </span>
+            </div>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="scope-canvas"></canvas>
+          </div>
+        </div>
+
+        <!-- 8-Tile Telemetry & Safety Counters -->
+        <div class="counters-grid">
+          <div id="tile-missed" class="counter-tile">
+            <span class="counter-label">DEADLINE MISSES</span>
+            <span id="cnt-missed" class="counter-val">0</span>
+            <span id="cnt-stale-sub" class="counter-sub">max stale: 0.0 ms</span>
+          </div>
+          <div id="tile-unsafe" class="counter-tile">
+            <span class="counter-label">UNSAFE CMDS</span>
+            <span id="cnt-unsafe" class="counter-val">0</span>
+            <span class="counter-sub">NaN / out-of-range</span>
+          </div>
+          <div id="tile-safe" class="counter-tile">
+            <span class="counter-label">SAFE ENTRIES</span>
+            <span id="cnt-safe" class="counter-val">0</span>
+            <span id="cnt-phase-sub" class="counter-sub">phase: IDLE</span>
+          </div>
+          <div class="counter-tile">
+            <span class="counter-label">RE-ARMS</span>
+            <span id="cnt-rearms" class="counter-val">0</span>
+            <span class="counter-sub">200 ms fresh recovery</span>
+          </div>
+          <div id="tile-overruns" class="counter-tile">
+            <span class="counter-label">HOST OVERRUNS</span>
+            <span id="cnt-overruns" class="counter-val">0</span>
+            <span class="counter-sub">1 kHz bridge loop</span>
+          </div>
+          <div class="counter-tile">
+            <span class="counter-label">CMD AGE (FRAMES)</span>
+            <span id="cnt-age" class="counter-val counter-val-compact">— / — / —</span>
+            <span class="counter-sub">p50 / p99 / max</span>
+          </div>
+          <div class="counter-tile">
+            <span class="counter-label">TRACE SAMPLED</span>
+            <span id="cnt-sampled" class="counter-val">0.0%</span>
+            <span id="cnt-sampled-sub" class="counter-sub">0 / 0 frames</span>
+          </div>
+          <div class="counter-tile">
+            <span class="counter-label">FRESH GUEST CMDS</span>
+            <span id="cnt-fresh" class="counter-val">0</span>
+            <span id="cnt-motors-sub" class="counter-sub">plant u: 0.00 0.00 0.00 0.00</span>
+          </div>
+        </div>
+
+        <!-- Guest Command Inter-Arrival Jitter Histogram -->
+        <div class="panel hist-panel">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <h2 class="panel-title">GUEST CMD INTER-ARRIVAL JITTER</h2>
+              <span class="panel-subtitle">cmd.guest_mono_ns Δ (µs) · cumulative 11-bin distribution</span>
+            </div>
+            <span id="hist-total" class="panel-meta">0 intervals</span>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="hist-canvas"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Last Fault & Recovery Card + Event Feed -->
+      <section class="col-right">
+        <div class="panel fault-panel">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <h2 class="panel-title">LAST FAULT &amp; RECOVERY</h2>
+              <span id="fault-sub" class="panel-subtitle">awaiting fault / safe takeover</span>
+            </div>
+            <span id="fault-tier-badge" class="tier-pill tier-none">NO FAULT</span>
+          </div>
+          <div class="fault-grid">
+            <div class="fault-cell">
+              <span class="fault-k">TRIGGER SOURCE</span>
+              <span id="flt-src" class="fault-v">—</span>
+            </div>
+            <div class="fault-cell">
+              <span class="fault-k">DETECTION LATENCY</span>
+              <span id="flt-det" class="fault-v">—</span>
+            </div>
+            <div class="fault-cell">
+              <span class="fault-k">TIME TO TOUCHDOWN</span>
+              <span id="flt-td" class="fault-v">—</span>
+            </div>
+            <div class="fault-cell">
+              <span class="fault-k">TIME TO LANDED</span>
+              <span id="flt-landed" class="fault-v">—</span>
+            </div>
+            <div class="fault-cell">
+              <span class="fault-k">TIME TO RE-ARM</span>
+              <span id="flt-rearm" class="fault-v">—</span>
+            </div>
+            <div class="fault-cell">
+              <span class="fault-k">TOUCHDOWN |vz|</span>
+              <span id="flt-vz" class="fault-v">—</span>
+            </div>
+            <div class="fault-cell">
+              <span class="fault-k">TOUCHDOWN TILT</span>
+              <span id="flt-tilt" class="fault-v">—</span>
+            </div>
+            <div class="fault-cell">
+              <span class="fault-k">CRASHED (&gt;60°)</span>
+              <span id="flt-crashed" class="fault-v">—</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel feed-panel">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <h2 class="panel-title">SEU, FAULT &amp; MODE EVENT FEED</h2>
+              <span class="panel-subtitle">newest first · last 50 · STATS excluded</span>
+            </div>
+            <span id="feed-meta" class="panel-meta">0 events · 0 malformed</span>
+          </div>
+          <div class="feed-table-wrap">
+            <table class="feed-table">
+              <thead>
+                <tr>
+                  <th class="col-time">SIM TIME</th>
+                  <th class="col-src">SRC</th>
+                  <th class="col-ev">EVENT</th>
+                  <th class="col-tier">TIER</th>
+                  <th class="col-fid">FAULT ID</th>
+                  <th class="col-detail">DETAIL</th>
+                </tr>
+              </thead>
+              <tbody id="feed-tbody">
+                <tr class="feed-empty-row">
+                  <td colspan="6">Waiting for events…</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Honest Timing Footer -->
+    <footer class="footer-bar">
+      <span id="footer-label">All timings: MuJoCo sim on host</span>
+      <span class="footer-sep">·</span>
+      <span>Read-only shared memory (ACCESS_READ) + JSONL tailer · Separate host process · UI redraw capped at 30 fps</span>
+    </footer>
+  </div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

@@ -152,6 +152,24 @@ No layout change; ABI version stays 1.
 - **Provenance and test strength:** `esc.py`, `safe_descent.py`, `sim_bridge.py`, `fake_flightctl.py`, `tools/ftti/` and their tests were written by Gemini (`gemini-4-carbon-high`) from Claude's spec, in two rounds, the second fixing six review findings. Claude ran all 38 Python host tests and the 65 C checks, plus 15 deliberate mutations (wrong arming count, accepting NaN, ignoring the QMP event, a too-fast descent, never disarming, no crash cutoff, ignoring wind, ...); all 15 were caught. A 20 s realtime run with the separate-process guest did stall → fake-wdt at +300 ms → touchdown at 0.14 m/s → re-arm 200 ms after resume → back at 1.03 m.
 - **DECISION (ESC-02, fake watchdog):** for runs without QEMU (the Windows box, tests), `sim_bridge --fake-wdt-ms N` emulates the i6300esb on the host. It is logged as `src: "fake-wdt"`, and its numbers are never reported as watchdog measurements.
 
+## DASH: host dashboard (2026-11-24)
+
+- **DECISION (DASH-01, separate read-only process):** `host/dashboard/dashboard.py` runs as its own process, so it never takes the GIL from the 1 kHz loop. It works unchanged when the guest is real QNX, because `sim_bridge` stays on the host either way.
+  - It maps the shared memory read-only (`mmap.ACCESS_READ`, its own struct-based seqlock reader) and follows the JSONL event log. It never writes to either.
+  - It binds to 127.0.0.1 only; another address needs `--allow-remote`.
+  - Stdlib server, plain HTML/CSS/JS, no CDN or external fonts.
+- **DECISION (DASH-02, STATS events):** `sim_bridge` writes a `STATS` event every 100 ms of sim time with:
+  - the ESC counters;
+  - the motors actually applied;
+  - the safe-descent phase;
+  - a cumulative 11-bin histogram of guest command inter-arrival (from `cmd.guest_mono_ns`, so in guest time).
+  - Command-age percentiles come from a fixed-size histogram, not a growing list.
+- **DECISION (DASH-03, detection latency):** shown as trigger sim time minus the sim time of the last fresh valid command before it. With the fake watchdog this equals the configured timeout by construction (300 ms), so it only becomes a measurement with the real i6300esb and QMP.
+- **Checked:**
+  - 7 of 7 deliberate mutations in `dashboard.py` caught: accepting an odd seqlock, a writable mapping, no truncation handling, emitting partial lines, serving files outside the whitelist, binding remotely, a wrong latency.
+  - In a browser at exactly 1920x1080 the page fits with no scroll during a live stall-and-recover run. The sampler saw 99.1–99.5% of frames on Windows.
+  - Written by Gemini from Claude's spec, plus one round of visual fixes. Claude fixed a test helper and lengthened a smoke test that raced under load.
+
 ## Design notes derived from the facts above
 
 - **DECISION (driver register access):** `wdt-i6300esb` uses 8-bit config writes for LOCK, 16-bit config writes for CONFIG, 32-bit MMIO writes for preloads, 16-bit MMIO writes for kick and flag clear, and a 16-bit MMIO read for boot cause (QEMU-WDT-03, -04, -07, -08).

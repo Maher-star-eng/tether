@@ -9,6 +9,7 @@ into a single 1 kHz loop.
 from __future__ import annotations
 
 import argparse
+import bisect
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 import json
@@ -17,11 +18,13 @@ import os
 from pathlib import Path
 import platform
 import shlex
+import socket
 import subprocess
 import sys
 import tempfile
 import time
 from typing import Any, TextIO
+import webbrowser
 
 _HERE = Path(__file__).resolve().parent
 _BRIDGE_DIR = _HERE.parents[0] / "bridge"
@@ -45,6 +48,13 @@ clock_ns = time.perf_counter_ns
 VIEW_SYNC_STRIDE: int = 16
 HOST_LAG_REANCHOR_NS: int = 50_000_000  # 50 ms
 SLEEP_GUARD_NS: int = 1_500_000         # spin final ~1.5 ms for 1 kHz accuracy
+
+AGE_HIST_BUCKETS: int = 256  # exact frame-age bins 0..255 + overflow bin 256
+INTERARRIVAL_FINITE_EDGES_US: tuple[int, ...] = (
+    0, 800, 900, 950, 1000, 1050, 1100, 1200, 1500, 2000, 5000
+)
+INTERARRIVAL_UPPER_EDGES_US: tuple[int, ...] = INTERARRIVAL_FINITE_EDGES_US[1:]
+INTERARRIVAL_EDGES_JSON: list[int | str] = [*INTERARRIVAL_FINITE_EDGES_US, "inf"]
 
 
 def default_shm_path() -> Path:
@@ -87,17 +97,26 @@ class SimBridge:
         *,
         qmp: qmp_watch.QmpClient | None = None,
         fake_wdt_ms: float = 0.0,
+        stats_ms: float = 100.0,
         log_file: TextIO | None = None,
         print_modes: bool = False,
         lib_path: str | Path | None = None,
     ) -> None:
         if fake_wdt_ms < 0.0:
             raise ValueError(f"fake_wdt_ms must be >= 0, got {fake_wdt_ms}")
+        if stats_ms < 0.0:
+            raise ValueError(f"stats_ms must be >= 0, got {stats_ms}")
 
         self.plant = plant
         self.bridge = bridge
         self.qmp = qmp
         self.fake_wdt_ms = float(fake_wdt_ms)
+        self.stats_ms = float(stats_ms)
+        self._stats_stride: int = (
+            max(1, int(round((self.stats_ms / 1000.0) / self.plant.dt)))
+            if self.stats_ms > 0.0
+            else 0
+        )
         self._log_file = log_file
         self._print_modes = print_modes
         self._had_qmp = qmp is not None
@@ -112,6 +131,12 @@ class SimBridge:
         self.steps: int = 0
         self.host_overruns: int = 0
         self.cmd_ages: list[int] = []
+        self._age_hist: list[int] = [0] * (AGE_HIST_BUCKETS + 1)
+        self._age_count: int = 0
+        self._age_max: int | None = None
+        self._interarrival_counts: list[int] = [0] * len(INTERARRIVAL_FINITE_EDGES_US)
+        self._prev_guest_mono_ns: int | None = None
+        self._last_fresh_sim_ns: int | None = None
         self.last_motors: tuple[float, float, float, float] = esc_mod.ZERO_MOTORS
         self.touchdowns: list[dict[str, Any]] = []
 
@@ -149,7 +174,101 @@ class SimBridge:
             self._owned_tmp.cleanup()
             self._owned_tmp = None
 
+    def _current_label(self) -> str:
+        if self.fake_wdt_ms > 0.0:
+            return "MuJoCo sim on host (fake-wdt host emulation; no QEMU)"
+        if self._had_qmp:
+            return "MuJoCo sim on host + QMP"
+        return "MuJoCo sim on host"
+
+    def _record_age_and_interarrival(
+        self,
+        age_frames: int,
+        guest_mono_ns: int,
+        sim_ns: int,
+    ) -> None:
+        self.cmd_ages.append(age_frames)
+        bucket = 0 if age_frames <= 0 else min(AGE_HIST_BUCKETS, age_frames)
+        self._age_hist[bucket] += 1
+        self._age_count += 1
+        if self._age_max is None or age_frames > self._age_max:
+            self._age_max = age_frames
+
+        if self._prev_guest_mono_ns is not None:
+            delta_us = max(0.0, (guest_mono_ns - self._prev_guest_mono_ns) / 1000.0)
+            bin_idx = bisect.bisect_right(INTERARRIVAL_UPPER_EDGES_US, delta_us)
+            self._interarrival_counts[bin_idx] += 1
+        self._prev_guest_mono_ns = guest_mono_ns
+        self._last_fresh_sim_ns = sim_ns
+
+    def _age_summary_from_hist(self) -> dict[str, int | None]:
+        if self._age_count == 0:
+            return {"p50": None, "p99": None, "max": None}
+
+        def _rank_pct(p: float) -> int:
+            want = min(
+                self._age_count,
+                max(1, int(round(p / 100.0 * self._age_count + 0.5))),
+            )
+            seen = 0
+            for idx, count in enumerate(self._age_hist):
+                seen += count
+                if seen >= want:
+                    if idx == AGE_HIST_BUCKETS and self._age_max is not None:
+                        return self._age_max
+                    return idx
+            return self._age_max if self._age_max is not None else 0
+
+        return {
+            "p50": _rank_pct(50.0),
+            "p99": _rank_pct(99.0),
+            "max": self._age_max,
+        }
+
+    def _emit_stats(self, sim_ns: int) -> None:
+        esc_st = self.esc.stats()
+        safe_phase = self.safe.phase if self.esc.mode == esc_mod.EscMode.SAFE else "IDLE"
+        self._record_event(
+            {
+                "t_mono_ns": clock_ns(),
+                "sim_time_ns": sim_ns,
+                "src": "sim-bridge",
+                "event": "STATS",
+                "fault_id": None,
+                "tier": None,
+                "label": self._current_label(),
+                "mode": esc_st["mode"],
+                "fresh_cmds": esc_st["fresh_cmds"],
+                "missed_frames": esc_st["missed_frames"],
+                "max_stale_ms": esc_st["max_stale_ms"],
+                "unsafe_cmds": esc_st["unsafe_cmds"],
+                "safe_entries": esc_st["safe_entries"],
+                "rearms": esc_st["rearms"],
+                "host_overruns": self.host_overruns,
+                "cmd_age_frames": self._age_summary_from_hist(),
+                "motors_applied": [
+                    float(self.last_motors[0]),
+                    float(self.last_motors[1]),
+                    float(self.last_motors[2]),
+                    float(self.last_motors[3]),
+                ],
+                "safe_phase": safe_phase,
+                "last_fresh_sim_ns": self._last_fresh_sim_ns,
+                "interarrival_hist": {
+                    "edges": list(INTERARRIVAL_EDGES_JSON),
+                    "counts": list(self._interarrival_counts),
+                },
+            }
+        )
+
     def _record_event(self, rec: dict[str, Any]) -> None:
+        if (
+            rec.get("src") == "esc"
+            and rec.get("event") == "MODE"
+            and rec.get("to") == "SAFE"
+            and "last_fresh_sim_ns" not in rec
+        ):
+            rec["last_fresh_sim_ns"] = self._last_fresh_sim_ns
         self.events.append(rec)
         if self._log_file is not None:
             line = json.dumps(rec, separators=(",", ":"))
@@ -227,7 +346,11 @@ class SimBridge:
             safe_state_req=safe_req,
         )
         if self.esc.fresh_cmds > prev_fresh and cmd is not None:
-            self.cmd_ages.append(current_frame - int(cmd.heartbeat))
+            self._record_age_and_interarrival(
+                age_frames=current_frame - int(cmd.heartbeat),
+                guest_mono_ns=int(cmd.guest_mono_ns),
+                sim_ns=sim_ns,
+            )
 
         # 3. Drain QMP events (non-blocking) and trigger SAFE on WATCHDOG.
         self._drain_qmp(sim_ns)
@@ -291,8 +414,10 @@ class SimBridge:
                 self.esc.notify_landed(sim_time_ns=self.plant.time_ns())
                 self.last_motors = self.esc.motors
 
-        # 6. Publish latest plant state into shared memory.
+        # 6. Publish latest plant state into shared memory and periodic STATS.
         self.bridge.write_state(self.plant.state())
+        if self._stats_stride > 0 and self.steps % self._stats_stride == 0:
+            self._emit_stats(self.plant.time_ns())
         return self.last_motors
 
     def _pace_step(self, deadline_ns: int) -> int:
@@ -364,14 +489,8 @@ class SimBridge:
     def metrics(self) -> dict[str, Any]:
         """Build final summary metrics dictionary."""
         esc_st = self.esc.stats()
-        sorted_ages = sorted(self.cmd_ages)
         st_final = self.plant.state()
-        if self.fake_wdt_ms > 0.0:
-            label = "MuJoCo sim on host (fake-wdt host emulation; no QEMU)"
-        elif self._had_qmp:
-            label = "MuJoCo sim on host + QMP"
-        else:
-            label = "MuJoCo sim on host"
+        label = self._current_label()
 
         return {
             "tool": "sim_bridge.py",
@@ -389,11 +508,7 @@ class SimBridge:
             "unsafe_cmds": esc_st["unsafe_cmds"],
             "safe_entries": esc_st["safe_entries"],
             "rearms": esc_st["rearms"],
-            "cmd_age_frames": {
-                "p50": percentile(sorted_ages, 50),
-                "p99": percentile(sorted_ages, 99),
-                "max": sorted_ages[-1] if sorted_ages else None,
-            },
+            "cmd_age_frames": self._age_summary_from_hist(),
             "host_overruns": self.host_overruns,
             "mode_changes": list(self.esc.mode_changes),
             "touchdown": self.safe.touchdown,
@@ -441,6 +556,17 @@ def _terminate_proc(proc: subprocess.Popen[Any] | None) -> None:
         proc.wait(timeout=2.0)
 
 
+def _wait_tcp_listening(host: str, port: int, timeout_s: float = 3.0) -> bool:
+    deadline = time.perf_counter() + timeout_s
+    while time.perf_counter() < deadline:
+        try:
+            with socket.create_connection((host, port), timeout=0.1):
+                return True
+        except OSError:
+            time.sleep(0.03)
+    return False
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Run the 1 kHz host MuJoCo <-> shared-memory safety bridge."
@@ -466,6 +592,13 @@ def main(argv: list[str] | None = None) -> int:
         help="host-emulated watchdog timeout in ms when no QEMU is attached (0 = off)",
     )
     parser.add_argument(
+        "--stats-ms",
+        type=float,
+        default=100.0,
+        metavar="MS",
+        help="emit STATS JSONL events every MS of sim time (default: 100; 0 = off)",
+    )
+    parser.add_argument(
         "--fake-guest",
         action="store_true",
         help="spawn host/sim/fake_flightctl.py on the same shared-memory file",
@@ -482,6 +615,20 @@ def main(argv: list[str] | None = None) -> int:
         metavar="S",
         help="seconds to step DISARMED on the ground before spawning --fake-guest "
         "(default: 2.0 with --view, 0.0 otherwise)",
+    )
+    parser.add_argument(
+        "--dashboard",
+        nargs="?",
+        const=8765,
+        default=None,
+        type=int,
+        metavar="PORT",
+        help="spawn host/dashboard/dashboard.py on PORT (default: 8765)",
+    )
+    parser.add_argument(
+        "--open-browser",
+        action="store_true",
+        help="with --dashboard, open the dashboard URL in the default browser",
     )
     parser.add_argument(
         "--view",
@@ -502,17 +649,27 @@ def main(argv: list[str] | None = None) -> int:
     br: abi.Bridge | None = None
     qmp_client: qmp_watch.QmpClient | None = None
     log_fp: TextIO | None = None
+    auto_temp_log: Path | None = None
     guest_proc: subprocess.Popen[Any] | None = None
+    dash_proc: subprocess.Popen[Any] | None = None
     sb: SimBridge | None = None
 
     try:
         shm_file, mm = open_shm_file(args.shm, abi.SHM_SIZE)
         br = abi.Bridge(mm)
 
+        effective_log_path: Path | None = None
         if args.log:
-            log_path = Path(args.log)
-            log_path.parent.mkdir(parents=True, exist_ok=True)
-            log_fp = open(log_path, "w", encoding="utf-8")
+            effective_log_path = Path(args.log)
+        elif args.dashboard is not None:
+            effective_log_path = (
+                Path(tempfile.gettempdir()) / f"tether_bridge_{os.getpid()}.jsonl"
+            )
+            auto_temp_log = effective_log_path
+
+        if effective_log_path is not None:
+            effective_log_path.parent.mkdir(parents=True, exist_ok=True)
+            log_fp = open(effective_log_path, "w", encoding="utf-8")
 
         if args.qmp:
             qmp_client = qmp_watch.QmpClient(qmp_watch.connect(args.qmp, timeout=5.0))
@@ -524,13 +681,39 @@ def main(argv: list[str] | None = None) -> int:
             bridge=br,
             qmp=qmp_client,
             fake_wdt_ms=float(args.fake_wdt_ms),
+            stats_ms=float(args.stats_ms),
             log_file=log_fp,
             print_modes=True,
         )
 
-        # Publish initial state before any guest starts so frame 1 is immediately ready.
+        # Publish initial state before any guest or dashboard starts so frame 1 is ready.
         if br.header()["host_seq"] == 0:
             br.write_state(plant.state())
+
+        if args.dashboard is not None:
+            assert effective_log_path is not None
+            dash_port = int(args.dashboard)
+            dash_script = _HERE.parents[0] / "dashboard" / "dashboard.py"
+            dash_cmd = [
+                sys.executable,
+                str(dash_script),
+                "--shm",
+                str(args.shm),
+                "--log",
+                str(effective_log_path),
+                "--port",
+                str(dash_port),
+            ]
+            dash_proc = subprocess.Popen(
+                dash_cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            dash_url = f"http://127.0.0.1:{dash_port}/"
+            _wait_tcp_listening("127.0.0.1", dash_port, timeout_s=3.0)
+            print(f"[sim_bridge] Dashboard: {dash_url}", file=sys.stderr, flush=True)
+            if args.open_browser:
+                webbrowser.open(dash_url)
 
         guest_delay_s = (
             (2.0 if args.view else 0.0)
@@ -620,6 +803,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     finally:
         _terminate_proc(guest_proc)
+        _terminate_proc(dash_proc)
         if sb is not None:
             sb.close()
         if qmp_client is not None:
@@ -629,6 +813,11 @@ def main(argv: list[str] | None = None) -> int:
                 pass
         if log_fp is not None:
             log_fp.close()
+        if auto_temp_log is not None:
+            try:
+                auto_temp_log.unlink(missing_ok=True)
+            except OSError:
+                pass
         if br is not None:
             br.release()
         if mm is not None:

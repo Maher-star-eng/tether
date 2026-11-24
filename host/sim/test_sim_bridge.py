@@ -20,6 +20,7 @@ import threading
 import time
 from typing import Any
 import unittest
+import urllib.request
 
 _HERE = Path(__file__).resolve().parent
 _BRIDGE_DIR = _HERE.parents[0] / "bridge"
@@ -96,6 +97,7 @@ class SimBridgeTests(unittest.TestCase):
         *,
         fake_wdt_ms: float = 0.0,
         qmp: qmp_watch.QmpClient | None = None,
+        stats_ms: float = 100.0,
     ) -> tuple[Any, abi.Bridge, Any, hover_c.HoverController]:
         assert _LIB_PATH is not None
         buf = bytearray(abi.SHM_MIN)
@@ -106,6 +108,7 @@ class SimBridgeTests(unittest.TestCase):
             bridge=br,
             qmp=qmp,
             fake_wdt_ms=fake_wdt_ms,
+            stats_ms=stats_ms,
             lib_path=_LIB_PATH,
         )
         guest_ctl = hover_c.HoverController(_LIB_PATH, plant.params())
@@ -625,6 +628,209 @@ class SimBridgeTests(unittest.TestCase):
         finally:
             sb.close()
             br.release()
+
+    def test_11_stats_events_and_interarrival_hist(self) -> None:
+        # Part A: 1.0 s in-process run with stats_ms = 100 produces 10 STATS events (+-1),
+        # monotonic counters, and sum(interarrival_hist.counts) == fresh_cmds - 1 within 1.
+        plant, br, sb, guest_ctl = self._new_bridge_env(stats_ms=100.0)
+        ref = (0.0, 0.0, 1.0)
+        dt = plant.dt
+        if br.header()["host_seq"] == 0:
+            br.write_state(plant.state())
+
+        guest_mono = 1_000_000_000
+        try:
+            for step_idx in range(1_000):
+                got = br.read_state()
+                assert got is not None
+                st, sseq = got
+                u = guest_ctl.step(st, ref, 0.0, dt)
+                # Deterministic ~1000 us inter-arrival with small jitter across bins.
+                jitter_ns = ((step_idx % 7) - 3) * 25_000
+                guest_mono += 1_000_000 + jitter_ns
+                br.write_cmd(
+                    abi.Cmd(
+                        guest_mono_ns=guest_mono,
+                        motor=u,
+                        heartbeat=int(sseq // 2),
+                    )
+                )
+                sb.step()
+
+            stats_1s = [ev for ev in sb.events if ev.get("event") == "STATS"]
+            self.assertGreaterEqual(len(stats_1s), 9)
+            self.assertLessEqual(len(stats_1s), 11)
+
+            prev_ev: dict[str, Any] | None = None
+            for ev in stats_1s:
+                # Must serialize cleanly as strict JSON (no Infinity/NaN).
+                roundtrip = json.loads(json.dumps(ev, allow_nan=False))
+                self.assertEqual(roundtrip["src"], "sim-bridge")
+                hist = ev["interarrival_hist"]
+                self.assertEqual(len(hist["edges"]), 12)
+                self.assertEqual(len(hist["counts"]), 11)
+                expected_intervals = max(0, int(ev["fresh_cmds"]) - 1)
+                self.assertLessEqual(abs(sum(hist["counts"]) - expected_intervals), 1)
+
+                if prev_ev is not None:
+                    for cnt_key in (
+                        "fresh_cmds",
+                        "missed_frames",
+                        "unsafe_cmds",
+                        "safe_entries",
+                        "rearms",
+                        "host_overruns",
+                    ):
+                        self.assertGreaterEqual(ev[cnt_key], prev_ev[cnt_key])
+                    for b_prev, b_cur in zip(
+                        prev_ev["interarrival_hist"]["counts"], hist["counts"], strict=True
+                    ):
+                        self.assertGreaterEqual(b_cur, b_prev)
+                prev_ev = ev
+        finally:
+            sb.close()
+            br.release()
+
+        # Part B: SAFE -> LANDED verifies motors_applied equals SafeDescent output in SAFE
+        # (not the stale guest command in shm) and [0, 0, 0, 0] in LANDED.
+        plant2, br2, sb2, guest_ctl2 = self._new_bridge_env(stats_ms=100.0)
+        if br2.header()["host_seq"] == 0:
+            br2.write_state(plant2.state())
+
+        safe_step_applied: dict[int, list[float]] = {}
+        try:
+            # Fly up for 2.5 s so drone is airborne (~0.9 m).
+            for step_idx in range(2_500):
+                got = br2.read_state()
+                assert got is not None
+                st, sseq = got
+                u = guest_ctl2.step(st, ref, 0.0, dt)
+                br2.write_cmd(
+                    abi.Cmd(
+                        guest_mono_ns=(step_idx + 1) * 1_000_000,
+                        motor=u,
+                        heartbeat=int(sseq // 2),
+                    )
+                )
+                sb2.step()
+            self.assertGreater(plant2.state().pos[2], 0.5)
+
+            # Write a distinctive guest command in shm, then trigger SAFE and stall the guest.
+            got_pre = br2.read_state()
+            assert got_pre is not None
+            stale_guest_motor = [0.88, 0.12, 0.88, 0.12]
+            br2.write_cmd(
+                abi.Cmd(
+                    guest_mono_ns=2_501_000_000,
+                    motor=(0.88, 0.12, 0.88, 0.12),
+                    heartbeat=int(got_pre[1] // 2),
+                )
+            )
+            sb2.esc.trigger_safe(
+                source="stats_test",
+                fault_id="st-01",
+                tier=3,
+                sim_time_ns=plant2.time_ns(),
+            )
+
+            for _ in range(5_000):  # 5.0 s: enough to descend, land, and sit in LANDED
+                u_applied = sb2.step()
+                if str(sb2.esc.mode) == "SAFE":
+                    safe_step_applied[plant2.time_ns()] = [float(x) for x in u_applied]
+
+            stats_2 = [ev for ev in sb2.events if ev.get("event") == "STATS"]
+            safe_stats = [ev for ev in stats_2 if ev["mode"] == "SAFE"]
+            landed_stats = [ev for ev in stats_2 if ev["mode"] == "LANDED"]
+            self.assertGreaterEqual(len(safe_stats), 5)
+            self.assertGreaterEqual(len(landed_stats), 3)
+
+            for ev in safe_stats:
+                expected_u = safe_step_applied[int(ev["sim_time_ns"])]
+                self.assertEqual(ev["motors_applied"], expected_u)
+                self.assertNotEqual(ev["motors_applied"], stale_guest_motor)
+            for ev in landed_stats:
+                self.assertEqual(ev["motors_applied"], [0.0, 0.0, 0.0, 0.0])
+
+            print(
+                f"  [sb 11 stats] 1s_count={len(stats_1s)} "
+                f"safe_stats={len(safe_stats)} landed_stats={len(landed_stats)}"
+            )
+        finally:
+            sb2.close()
+            br2.release()
+
+    def test_12_smoke_dashboard_subprocess(self) -> None:
+        assert _TMP_DIR is not None
+        shm_path = Path(_TMP_DIR.name) / "dash_smoke_shm.bin"
+        log_path = Path(_TMP_DIR.name) / "dash_smoke.jsonl"
+        json_path = Path(_TMP_DIR.name) / "dash_smoke_metrics.json"
+
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = int(sock.getsockname()[1])
+
+        stop_poll = threading.Event()
+        observed_guest_snap: dict[str, Any] = {}
+
+        def _poll_snapshot() -> None:
+            url = f"http://127.0.0.1:{port}/api/snapshot"
+            while not stop_poll.is_set():
+                try:
+                    with urllib.request.urlopen(url, timeout=0.4) as resp:
+                        if resp.status == 200:
+                            snap = json.loads(resp.read().decode("utf-8"))
+                            if (
+                                snap.get("derived", {}).get("mode") == "GUEST"
+                                and len(snap.get("trace", [])) > 0
+                            ):
+                                observed_guest_snap.update(snap)
+                                return
+                except Exception:
+                    pass
+                stop_poll.wait(0.05)
+
+        poller = threading.Thread(target=_poll_snapshot, daemon=True)
+        poller.start()
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+                rc = sim_bridge_mod.main(
+                    [
+                        "--shm", str(shm_path),
+                        "--log", str(log_path),
+                        # 6 s, not 3: under full-suite load the dashboard process can take
+                        # >3 s to start and deliver its first GUEST snapshot (seen once).
+                        "--seconds", "6",
+                        "--pace", "realtime",
+                        "--fake-guest",
+                        "--dashboard", str(port),
+                        "--json", str(json_path),
+                    ]
+                )
+        finally:
+            stop_poll.set()
+            poller.join(timeout=2.0)
+
+        self.assertEqual(rc, 0, err_buf.getvalue())
+        self.assertEqual(observed_guest_snap.get("derived", {}).get("mode"), "GUEST")
+        self.assertGreater(len(observed_guest_snap.get("trace", [])), 0)
+
+        # Verify the dashboard subprocess is terminated and the port is closed after exit.
+        still_open = True
+        for _ in range(20):
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=0.15):
+                    still_open = True
+            except OSError:
+                still_open = False
+                break
+            time.sleep(0.05)
+        self.assertFalse(still_open, f"dashboard port {port} still accepting connections after exit")
+        print(
+            f"  [sb 12 dash_smoke] port={port} "
+            f"trace_samples={len(observed_guest_snap.get('trace', []))} closed_after_exit=True"
+        )
 
 
 if __name__ == "__main__":
