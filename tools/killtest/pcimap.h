@@ -1,0 +1,32 @@
+/*
+ * pcimap: find a PCI device through the QNX PCI server and map one of its BARs.
+ * Copyright 2026 The TETHER authors. SPDX-License-Identifier: Apache-2.0
+ *
+ * Shared by the Nov 25 kill-test programs. UNTESTED on QNX: the PCI server API names are
+ * VERIFY-QNX-01 in docs/decisions.md until they compile against the SDP 8.0 headers.
+ */
+#ifndef PCIMAP_H
+#define PCIMAP_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include <pci/pci.h>
+
+struct pcimap {
+    pci_bdf_t    bdf;
+    pci_devhdl_t hdl;
+    void        *ptr;
+    size_t       len;
+    uint64_t     phys;
+};
+
+/*
+ * Finds vid:did, attaches, and maps BAR `bar` (at most max_len bytes; 0 = whole BAR).
+ * `uncached` selects PROT_NOCACHE: use it for registers, not for ivshmem's RAM-backed BAR2.
+ * Returns 0, or -1 after printing the reason to stderr.
+ */
+int  pcimap_open(struct pcimap *m, uint16_t vid, uint16_t did, int bar, size_t max_len,
+                 int uncached);
+void pcimap_close(struct pcimap *m);
+
+#endif /* PCIMAP_H */

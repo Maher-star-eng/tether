@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Run every host-side test. Needs a host C compiler and Python >= 3.10; no QNX, no QEMU.
+# Copyright 2026 The TETHER authors. SPDX-License-Identifier: Apache-2.0
+set -euo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CC="${CC:-$(command -v cc || command -v gcc || true)}"
+PY="${PYTHON:-$(command -v python3 || command -v python || true)}"
+OUT="$REPO/build/host-tests"
+
+[ -n "$CC" ] || { echo "test-host: no C compiler (set CC)" >&2; exit 1; }
+[ -n "$PY" ] || { echo "test-host: no Python (set PYTHON)" >&2; exit 1; }
+mkdir -p "$OUT"
+export CC
+
+echo "== C: wdt-i6300esb register sequences (fake device)"
+W="$REPO/drivers/wdt-i6300esb"
+"$CC" -std=c11 -O2 -Wall -Wextra -Werror -Wconversion -I"$W" -I"$W/test" \
+    -o "$OUT/test_esb_hw" "$W/test/test_esb_hw.c" "$W/test/fake_esb.c" "$W/esb_hw.c"
+"$OUT/test_esb_hw"
+
+for d in host/qmp host/bridge tools/killtest; do
+    echo "== Python: $d"
+    (cd "$REPO/$d" && "$PY" -m unittest discover -s . -p "test_*.py")
+done
+echo "== all host tests passed"
