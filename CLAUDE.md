@@ -12,7 +12,7 @@
 ---
 
 ## 1. Hard constraints
-- **Zero budget.** QEMU/KVM only (x86_64, q35, Ubuntu host). No hardware and no paid services.
+- **Zero budget, except Google Ultra credits.** No spending of Maher's own money. Credits included in Maher's Google Ultra subscription (for example Google Cloud credits) may be used; stop and ask before anything could bill beyond those credits. QEMU/KVM only (x86_64, q35, Ubuntu host), no hardware.
 - **QNX SDP 8.0** under the QNX Everywhere non-commercial licence. Never commit SDP files or the licence. Never put the SDP in CI.
 - **Public open-source repo** (Apache-2.0) with build/run instructions and a demo video under 3 minutes.
 - **Space story:** use public LRO/CRaTER event rates and a *standard threshold detector only*. No private research method goes in this repo.

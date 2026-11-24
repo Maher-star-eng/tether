@@ -19,6 +19,8 @@ Line numbers below refer to **master** unless stated. The installed QEMU version
 
 **SCHED-01 (2026-11-24, decided by Maher).** Ubuntu goes on a second SSD instead of a partition of the Windows disk, so the environment milestone extends to Nov 25 and the kill test moves from Nov 25 to Nov 26. CLAUDE.md section 6 and plan Part D were updated to match. Later milestones keep their dates: work planned for Nov 26–30 was partly done early (watchdog register layer with tests, bridge ABI with its Python mirror, QMP listener, kill-test tools), which absorbs the day. The Dec 5 gate is unchanged.
 
+**BUDGET-01 (2026-11-24, decided by Maher).** The zero-budget rule now allows credits included in Maher's Google Ultra subscription (for example Google Cloud credits). Nothing may bill beyond those credits: stop and ask first. Hardware and the QEMU/KVM-only rule are unchanged. CLAUDE.md section 1 updated.
+
 ## ENV: host environment
 
 **ENV-01 (open, blocks the environment exit check).** The development machine on 2026-11-23 runs **Windows 11 Home 10.0.26300**, not Ubuntu.
