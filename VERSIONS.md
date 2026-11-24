@@ -12,5 +12,5 @@ Every results JSON also records these values at run time (CLAUDE.md §5 item 6).
 | QNX SDP | 8.0 (exact build TBD) | `qcc -V`, `uname -a` in the guest |
 | qcc / gcc target | TBD | `qcc -V` |
 | Python (host) | TBD on the Ubuntu host (Windows dev box: 3.12.10) | `python3 --version` |
-| MuJoCo | TBD | `python3 -c "import mujoco; print(mujoco.__version__)"` |
+| MuJoCo | 4.0.1 (Windows dev box venv; numpy 2.5.5); pinned in `host/requirements.txt` | `python3 -c "import mujoco; print(mujoco.__version__)"` |
 | Host CPU | Intel Core i7-14650HX (16 cores / 24 threads), 31.6 GB RAM | Windows `Win32_Processor`, 2026-11-23 |

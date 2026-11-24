@@ -1,0 +1,2 @@
+# Copyright 2026 The TETHER authors. SPDX-License-Identifier: Apache-2.0
+mujoco==4.0.1

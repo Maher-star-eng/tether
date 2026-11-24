@@ -24,6 +24,7 @@ Environment milestone runs to **Nov 25**; the kill test is **Nov 26** (`docs/dec
 | `include/tether_bridge.h` + `host/bridge/abi.py` | Bridge ABI (plan B6) + Python mirror | Layout match, C↔Python round trip, 2-thread seqlock stress (0 torn) |
 | `tools/killtest/` | `wdt-bite` (a), `shm-pingpong` (b), host `shm_pingpong.py` | Guest programs: mock compile only. Host side: protocol test with a fake guest |
 | `docs/gates/2026-11-26.md` | Kill-test runbook | Status NOT RUN |
+| `host/sim/` + `apps/flightctl/hover_ctl.c` | MuJoCo drone + portable C hover controller | 5 closed-loop tests pass in MuJoCo 4.0.1; mutation check (decisions.md SIM) |
 
 Run all host tests: `scripts/test-host.sh` (on Windows: `PYTHON=python bash scripts/test-host.sh`).
 

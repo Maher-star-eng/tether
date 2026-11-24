@@ -1,0 +1,88 @@
+<!-- Copyright 2026 The TETHER authors. SPDX-License-Identifier: Apache-2.0 -->
+<mujoco model="tether_quad">
+  <compiler angle="radian" autolimits="true"/>
+
+  <option timestep="0.001" gravity="0 0 -9.81"/>
+
+  <visual>
+    <headlight ambient="0.35 0.35 0.35" diffuse="0.55 0.55 0.55" specular="0.15 0.15 0.15"/>
+  </visual>
+
+  <asset>
+    <texture name="floor_tex" type="2d" builtin="checker" width="256" height="256"
+             rgb1="0.86 0.88 0.90" rgb2="0.74 0.77 0.80"/>
+    <material name="floor_mat" texture="floor_tex" texrepeat="5 5" texuniform="true"
+              reflectance="0.05"/>
+  </asset>
+
+  <worldbody>
+    <light name="top_light" pos="0 0 4.0" dir="0 0 -1" diffuse="0.85 0.85 0.85"
+           specular="0.2 0.2 0.2"/>
+    <geom name="floor" type="plane" size="5 5 0.1" material="floor_mat"
+          condim="3" friction="0.8 0.005 0.0001"/>
+
+    <!--
+      1.000 kg symmetric X-frame quadrotor (+x forward, +y left, +z up).
+      Leg tips sit at z = -0.055 m in body frame (capsule end -0.050 m, radius 0.005 m),
+      so resting height on the z = 0 floor is 0.055 m.
+      Component masses sum to 1.000 kg with CoM at (0, 0, 0):
+        - core box:      0.720 kg at z =  0.000 m
+        - 2 arm caps:    0.120 kg at z =  0.000 m (0.060 kg each)
+        - 4 rotor cyls:  0.100 kg at z = +0.015 m (0.025 kg each, non-colliding)
+        - 4 leg caps:    0.060 kg at z = -0.025 m (0.015 kg each)
+      Explicit <inertial> matches the exact analytical principal moments of the geoms
+      in body (x, y, z) order so MuJoCo keeps body_iquat = (1, 0, 0, 0) instead of
+      sorting eigenvalues in descending order via mju_eig3 (since Jzz > Jxx = Jyy).
+    -->
+    <body name="quad" pos="0 0 0.055">
+      <freejoint name="root"/>
+      <inertial pos="0 0 0" quat="1 0 0 0" mass="1.0" diaginertia="0.00342 0.00342 0.00650"/>
+
+      <geom name="core" type="box" pos="0 0 0" size="0.055 0.055 0.020"
+            mass="0.720" rgba="0.18 0.22 0.28 1"/>
+
+      <geom name="arm_diag_a" type="capsule" fromto="-0.12 -0.12 0 0.12 0.12 0"
+            size="0.007" mass="0.060" rgba="0.30 0.34 0.40 1"/>
+      <geom name="arm_diag_b" type="capsule" fromto="-0.12 0.12 0 0.12 -0.12 0"
+            size="0.007" mass="0.060" rgba="0.30 0.34 0.40 1"/>
+
+      <geom name="rotor0_geom" type="cylinder" pos="0.12 -0.12 0.015" size="0.060 0.003"
+            contype="0" conaffinity="0" mass="0.025" rgba="0.90 0.35 0.15 0.85"/>
+      <geom name="rotor1_geom" type="cylinder" pos="0.12 0.12 0.015" size="0.060 0.003"
+            contype="0" conaffinity="0" mass="0.025" rgba="0.90 0.35 0.15 0.85"/>
+      <geom name="rotor2_geom" type="cylinder" pos="-0.12 0.12 0.015" size="0.060 0.003"
+            contype="0" conaffinity="0" mass="0.025" rgba="0.15 0.65 0.85 0.85"/>
+      <geom name="rotor3_geom" type="cylinder" pos="-0.12 -0.12 0.015" size="0.060 0.003"
+            contype="0" conaffinity="0" mass="0.025" rgba="0.15 0.65 0.85 0.85"/>
+
+      <geom name="leg0" type="capsule" fromto="0.08 -0.08 0 0.08 -0.08 -0.050"
+            size="0.005" mass="0.015" rgba="0.22 0.25 0.30 1"/>
+      <geom name="leg1" type="capsule" fromto="0.08 0.08 0 0.08 0.08 -0.050"
+            size="0.005" mass="0.015" rgba="0.22 0.25 0.30 1"/>
+      <geom name="leg2" type="capsule" fromto="-0.08 0.08 0 -0.08 0.08 -0.050"
+            size="0.005" mass="0.015" rgba="0.22 0.25 0.30 1"/>
+      <geom name="leg3" type="capsule" fromto="-0.08 -0.08 0 -0.08 -0.08 -0.050"
+            size="0.005" mass="0.015" rgba="0.22 0.25 0.30 1"/>
+
+      <site name="rotor0" pos="0.12 -0.12 0.015" size="0.008" rgba="0.95 0.40 0.20 0.6"/>
+      <site name="rotor1" pos="0.12 0.12 0.015" size="0.008" rgba="0.95 0.40 0.20 0.6"/>
+      <site name="rotor2" pos="-0.12 0.12 0.015" size="0.008" rgba="0.20 0.70 0.95 0.6"/>
+      <site name="rotor3" pos="-0.12 -0.12 0.015" size="0.008" rgba="0.20 0.70 0.95 0.6"/>
+    </body>
+  </worldbody>
+
+  <actuator>
+    <general name="motor0" site="rotor0" dyntype="filter" dynprm="0.02"
+             gaintype="fixed" gainprm="6" biastype="none"
+             ctrllimited="true" ctrlrange="0 1" gear="0 0 1 0 0 -0.016"/>
+    <general name="motor1" site="rotor1" dyntype="filter" dynprm="0.02"
+             gaintype="fixed" gainprm="6" biastype="none"
+             ctrllimited="true" ctrlrange="0 1" gear="0 0 1 0 0 0.016"/>
+    <general name="motor2" site="rotor2" dyntype="filter" dynprm="0.02"
+             gaintype="fixed" gainprm="6" biastype="none"
+             ctrllimited="true" ctrlrange="0 1" gear="0 0 1 0 0 -0.016"/>
+    <general name="motor3" site="rotor3" dyntype="filter" dynprm="0.02"
+             gaintype="fixed" gainprm="6" biastype="none"
+             ctrllimited="true" ctrlrange="0 1" gear="0 0 1 0 0 0.016"/>
+  </actuator>
+</mujoco>

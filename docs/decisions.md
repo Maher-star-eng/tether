@@ -123,6 +123,14 @@ themselves. Two of its claims matter soon and are **unconfirmed** (the page retu
 | VERIFY-QNX-11 | `procmgr_ability()` ability names for dropping privileges | 8.0 docs | Dec 8 |
 | VERIFY-QNX-12 | Simplest correct way to hand BAR2 to clients (shared-memory object vs read/write) | 8.0 docs | Nov 28 |
 
+## SIM: host plant and hover controller (2026-11-24)
+
+- **DECISION (own model):** `host/sim/quad.xml` is our own MJCF quadrotor, not a third-party model: no meshes, no licence questions, every parameter known. 1.000 kg, X layout, arm 0.12 m, 4 rotors at f_max 6 N each, 20 ms first-order motor lag (MuJoCo `filter` actuator dynamics), yaw torque coefficient 0.016 m with signs (-, +, -, +). Explicit `<inertial>` keeps the inertial frame aligned with the body frame. The plan's "use a ready model if available" was traded for this.
+- **DECISION (controller):** `apps/flightctl/hover_ctl.c` is portable C11 (no heap, no I/O, no hidden state), so QNX `flightctl` can reuse it unchanged. Position PID in the world frame, geometric attitude PD on SO(3), closed-form mixer. Gains: kp 4, kd 3.6, ki **0.15** (Gemini lowered it from 0.5 to keep takeoff error under 5 cm at 6 s), attitude 15 rad/s roll/pitch and 6 rad/s yaw, damping 0.9, tilt limit 30 deg.
+- **Result (MuJoCo sim on the Windows host, controller at 1 kHz, 2026-11-24):** takeoff to 1 m error 2.9 cm at 6 s; step to (1, -0.5, 1.5) error 3.4 cm at 8 s, max tilt 18.1 deg; 2 N push for 0.2 s: peak error 10.1 cm, back to 0.3 cm 3 s later, max tilt 7.3 deg; 90 deg yaw: 0.0 deg error at 5 s. The plan's Dec 2 risk "quadrotor hover unstable" is retired for the plant; it reopens only if the QNX loop timing degrades it.
+- **Test strength:** a deliberately broken drone (yaw signs flipped in the model only) ends 159 deg off target, against a 5 deg test limit, so the yaw test detects sign errors. `plant.params()` also refuses a model with wrong yaw signs.
+- **Provenance:** model, plant, controller and tests were written by Gemini (Antigravity, `gemini-4-carbon-high`) from Claude's spec; Claude compiled them with `-Wall -Wextra -Werror -Wconversion`, ran the tests and the mutation check.
+
 ## Design notes derived from the facts above
 
 - **DECISION (driver register access):** `wdt-i6300esb` uses 8-bit config writes for LOCK, 16-bit config writes for CONFIG, 32-bit MMIO writes for preloads, 16-bit MMIO writes for kick and flag clear, and a 16-bit MMIO read for boot cause (QEMU-WDT-03, -04, -07, -08).

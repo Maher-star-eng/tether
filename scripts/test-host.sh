@@ -19,7 +19,8 @@ W="$REPO/drivers/wdt-i6300esb"
     -o "$OUT/test_esb_hw" "$W/test/test_esb_hw.c" "$W/test/fake_esb.c" "$W/esb_hw.c"
 "$OUT/test_esb_hw"
 
-for d in host/qmp host/bridge tools/killtest; do
+# host/sim needs the mujoco package (host/requirements.txt); its tests skip without it.
+for d in host/qmp host/bridge tools/killtest host/sim; do
     echo "== Python: $d"
     (cd "$REPO/$d" && "$PY" -m unittest discover -s . -p "test_*.py")
 done
