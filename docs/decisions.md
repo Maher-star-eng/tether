@@ -11,7 +11,7 @@ QEMU sources were read from <https://gitlab.com/qemu-project/qemu> on 2026-11-23
 | latest release | `v11.1.3` | same | same |
 | Ubuntu 24.04's QEMU | `v8.2.2` | same | `hw/misc/ivshmem.c` (older name) |
 
-Line numbers below refer to **master** unless stated. The installed QEMU version is not known yet (no Ubuntu host). Re-check against the installed version once it exists (VERIFY-QEMU-INSTALLED).
+Line numbers below refer to **master** unless stated. The installed QEMU is Ubuntu 24.04's 8.2.2 (ENV-02), the third row of the table. What was re-checked against it is in VERIFY-QEMU-INSTALLED.
 
 ---
 
@@ -23,17 +23,36 @@ Line numbers below refer to **master** unless stated. The installed QEMU version
 
 ## ENV: host environment
 
-**ENV-01 (open, blocks the environment exit check).** The development machine on 2026-11-23 runs **Windows 11 Home 10.0.26300**, not Ubuntu.
+**ENV-01 (superseded by ENV-02 on 2026-11-24; kept as the record of what was found on 2026-11-23).** The development machine runs **Windows 11 Home 10.0.26300**, not Ubuntu.
 - CPU: Intel Core i7-14650HX, 16 cores / 24 threads. RAM: 31.6 GB (under the 32 GB Screen issue threshold, but the image stays headless anyway).
 - Disk: one 954 GB NVMe (GPT), 471 GB free on C:.
 - VT-x is on: Windows reports a running hypervisor and VBS status 2 (running), which needs VT-x. `Win32_Processor.VirtualizationFirmwareEnabled` reads False only because the Windows hypervisor hides VMX from the root partition.
-- WSL2 has no distribution and fails to start: the "Virtual Machine Platform" component is not installed.
+- WSL2 had no distribution and failed to start: the "Virtual Machine Platform" component was not installed (fixed by ENV-02).
 - Not installed: QEMU, QNX SDP 8.0 (`~/qnx800` absent), Ubuntu.
 - Installed: Python 3.12.10 (Windows), Git 2.56.0. Git's system config has `core.autocrlf=true`, so `.gitattributes` forces LF.
 
 The plan wants native Ubuntu + KVM and avoids WSL2 for timing (Part D, Part E).
 
-**DECISION (2026-11-24, Maher):** native Ubuntu on a **second SSD**. The laptop is an ASUS TUF Gaming F16 (FX608JMR); ASUS and a teardown list two M.2 2280 NVMe slots for this series (PCIe generation of the second slot not confirmed for this exact model). Windows stays untouched on its own disk.
+**DECISION (2026-11-24, Maher), withdrawn the same day, see ENV-02:** native Ubuntu on a **second SSD**. The laptop is an ASUS TUF Gaming F16 (FX608JMR); ASUS and a teardown list two M.2 2280 NVMe slots for this series (PCIe generation of the second slot not confirmed for this exact model). Windows stays untouched on its own disk.
+
+**ENV-02 (2026-11-24, decided by Maher): Ubuntu 24.04 under WSL2 instead of a second SSD.** Maher's father asked him not to open the laptop, so the second-SSD plan cannot happen. TETHER's Linux host is now Ubuntu 24.04 in WSL2 on the Windows 11 box, and QEMU runs with KVM **nested** under Windows' Hyper-V. SCHED-01's dates do not change (the kill test stays on Nov 26); the day saved is buffer for the SDP install.
+
+- **Platform (WSL).** `wsl --install -d Ubuntu-24.04`, run by Maher (the first run only enabled Virtual Machine Platform and needed a reboot; the second installed the distro). WSL 3.0.5.0, kernel `6.18.58.1-microsoft-standard-WSL2`, Ubuntu 24.04.5 LTS, 20 CPUs and 23 GB RAM visible. The existing `%UserProfile%\.wslconfig` (from another project: `memory=24GB`, `swap=32GB`, `processors=20`) was **not changed**: it has no `nestedVirtualization=false`, and nested virtualization is on by default.
+- **KVM works (measured, 2026-11-24).** `/dev/kvm` is `crw-rw---- root:kvm`; `kvm_intel` is loaded. A raw-ioctl probe as root got `KVM_GET_API_VERSION` = 12, `KVM_CREATE_VM` OK, `KVM_CAP_MAX_VCPUS` = 4096. After Maher approved the group change, `kvm-ok` says "KVM acceleration can be used" and the normal user can open `/dev/kvm`.
+- **Packages (Maher approved; installed as root with `wsl -u root`):** `qemu-system-x86`, `qemu-utils`, `socat`, `build-essential`, `python3-venv`, `cpu-checker`, plus Ubuntu's dependencies. The WSL user was added to group `kvm`.
+- **QEMU:** `QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)`; gcc 13.3.0; Python 3.12.3. Machines `q35` (= `pc-q35-8.2`) and `pc` exist; devices `i6300esb`, `ivshmem-plain`, `ivshmem-doorbell` exist.
+- **Smoke test, no QNX (passes).** `tools/envcheck/qmp_smoke.py` boots QEMU through `scripts/run-qemu.sh` (first time that script ran against a real QEMU; it worked unchanged) with no disk and talks QMP. Result file: `results/env-wsl2-smoke.json`.
+  - `query-kvm`: `enabled: true, present: true`. `query-status`: `running`.
+  - `query-pci` lists 8086:25ab and 1af4:1110.
+  - `info pci` BARs match the source facts on the installed binary: i6300esb `BAR0: 32 bit memory ... [0xfebd500f]` = 16 bytes (QEMU-WDT-02); ivshmem-plain `BAR0` 256 bytes and `BAR2: 64 bit prefetchable memory 0xfe000000-0xfe3fffff` = 4 MiB (QEMU-IVSHMEM-03), with no BAR1 in plain mode (QEMU-IVSHMEM-04).
+  - The command line is the plan's, with `-accel kvm -machine q35 -cpu host -smp 2 -device i6300esb -action watchdog=reset -qmp unix:... -object memory-backend-file,...,share=on,...,size=4M -device ivshmem-plain,memdev=hm`.
+- **Host tests inside WSL pass:** `scripts/test-host.sh` = 65 C checks + 53 Python tests (one skipped: the Chrome video end-to-end test, because Chrome and ffmpeg are not installed in WSL; QNX work does not need them). The venv uses `mujoco==4.0.1`, numpy 2.5.5. The sim numbers match the Windows run (takeoff error 2.86 cm at 6 s, push peak 10.06 cm, and so on).
+- **Working copy.** A clone in the Linux filesystem, `~/tether`, made from the Windows folder (a local clone, so no GitHub login was needed). `origin` is the GitHub URL and a second remote `win` points at the Windows folder. Reason for not working on `/mnt/c/Users/asus/Desktop/tether`: that path goes through WSL's Windows file bridge, which is slower for compiles and mmap and does not keep Linux permissions or line endings reliably; ext4 is the safer base for the QNX makefiles and `qcc`. (Not benchmarked.) Until a GitHub login exists in WSL, commits and pushes are made from the Windows folder, and `git pull win main` brings them into `~/tether`.
+- **What this costs: timing.** The guest now runs inside QEMU/KVM, inside WSL2's utility VM, inside Hyper-V (VBS is on), so expect more jitter than native KVM. From now on **every timing number is labelled "QEMU/KVM nested in WSL2"** and is reported as a comparison (tier against tier, idle against stress), never as an absolute µs claim. If kill test (b) fails because of this jitter, the result is reported as it is, and the 500 Hz fallback or a different host is Maher's call. Thresholds are not loosened silently. The plan's risk "KVM or timing issues under WSL2" (TETHER_PLAN.md risk table) is therefore live. The fallbacks that do not open the laptop: Ubuntu on an external USB SSD, or a dual boot on the same disk after a backup and with the BitLocker recovery key saved.
+- **Not changed:** QEMU/KVM only, x86_64, q35, zero budget, the SDP and its licence never committed.
+- **Open (Maher):** CLAUDE.md sections 1, 3 and 6 and TETHER_PLAN.md (the diagram, the Nov 23-25 row and the risk table) still say native Ubuntu. A wording change is proposed in `docs/HANDOFF.md`.
+
+**ENV-03 (2026-11-24, measured): `ivshmem-server` is not installed by Ubuntu 24.04's QEMU 8.2.2 packages.** `command -v ivshmem-server` finds nothing, `dpkg -L qemu-system-common qemu-system-x86 qemu-utils` lists no such file, and `apt-cache search ivshmem` returns nothing. So `scripts/run-qemu.sh --doorbell` stops at "ivshmem-server not found", and kill test (c) needs the server built from QEMU 8.2.2's `contrib/ivshmem-server` or the test skipped. (The Debian changelog says an old version moved the tool between packages; why it is absent now was not investigated.) (c) is optional; decide only after (a) and (b) pass.
 
 ---
 
@@ -85,7 +104,7 @@ The plan wants native Ubuntu + KVM and avoids WSL2 for timing (Part D, Part E).
 ## QNX-DOC: QNX SDP 8.0 documentation (read 2026-11-24)
 
 Pages fetched from `https://www.qnx.com/developers/docs/8.0/` and read directly. Documentation is
-not a compile: each item still closes for good only when `qcc` accepts it on the Ubuntu host.
+not a compile: each item still closes for good only when `qcc` accepts it on the Linux host (Ubuntu under WSL2, ENV-02).
 
 | ID | Fact | Source page | Status |
 |---|---|---|---|
@@ -109,7 +128,7 @@ themselves. Two of its claims matter soon and are **unconfirmed** (the page retu
 
 | ID | Item | How to check | Needed by |
 |---|---|---|---|
-| VERIFY-QEMU-INSTALLED | Installed QEMU version matches the behaviour above | `qemu-system-x86_64 --version`; diff its `wdt_i6300esb.c` and `ivshmem*.c` against this table | Nov 25 |
+| VERIFY-QEMU-INSTALLED | Installed QEMU version matches the behaviour above. **Version part DONE 2026-11-24:** installed QEMU is 8.2.2 (`1:8.2.2+ds-0ubuntu1.18`), the v8.2.2 row that the QEMU-* facts already cover (QEMU-WDT-15 is its one difference). `info pci` on the installed binary shows the BARs of QEMU-WDT-02, QEMU-IVSHMEM-03 and -04. The Ubuntu changelog mentions the i6300esb only for an old CVE patch (`watchdog-6300esb-add-exit-function-CVE-2016-10155`, already upstream) and has no ivshmem device patch. Not compared line by line: the Ubuntu-patched source was not fetched. **Behaviour check stays with kill test (a).** | `qemu-system-x86_64 --version`; diff its `wdt_i6300esb.c` and `ivshmem*.c` against this table | Nov 25 (version); Nov 26 (behaviour) |
 | VERIFY-QNX-01 | (Docs agree for every name except where QNX-DOC-01/02 forced a fix; still needs a real compile.) QNX 8.0 names and signatures used by `tools/probe/pci-probe.c`. PCI: `<pci/pci.h>`, `pci_device_find`, `pci_device_attach`, `pci_attachFlags_DEFAULT`, `pci_device_read_ba`, `pci_reqType_e_UNSPECIFIED`, `pci_ba_t` fields (`addr`, `size`, `type`, `attr`, `bar_num`), `pci_device_read_irq`, `pci_device_cfg_rd8/16` (taking a `pci_bdf_t`), `pci_device_detach`, `pci_strerror`, `PCI_ERR_OK`, `PCI_BDF_NONE`, `PCI_CCODE_ANY`, `PCI_BUS/DEV/FUNC`, types `pci_vid_t`, `pci_did_t`, `pci_irq_t`, `int_t`, library `-lpci`. Memory: `mmap_device_memory`, `munmap_device_memory`, `PROT_NOCACHE`. (2026-11-23: the file compiles with `-Wall -Wextra -Werror` against a hand-written **mock** of these names on the Windows box. That proves only that the C is self-consistent, not that the names are right.) | Compile against the SDP headers; read `<pci/pci.h>` and the 8.0 PCI server docs | Nov 25 |
 | VERIFY-QNX-02 | `mkqnximage` options used by `scripts/build-image.sh` (`--type`, `--arch`, `--graphics`, `--build`) and what files it produces for QEMU | `mkqnximage --help`; the script refuses to run if an option is missing | Nov 25 |
 | VERIFY-QNX-03 | The QEMU command line mkqnximage uses to boot its image (kernel/IFS, disk, NIC model, machine type) | Run the image once with mkqnximage and copy its command into `build/image/qemu-base.args` | Nov 25 |

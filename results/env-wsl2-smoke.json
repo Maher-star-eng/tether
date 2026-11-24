@@ -1,0 +1,64 @@
+{
+  "label": "QEMU/KVM nested in WSL2 (Ubuntu 24.04 on Windows 11 Hyper-V)",
+  "qemu_version": "8.2.2",
+  "qemu_package": "Debian 1:8.2.2+ds-0ubuntu1.18",
+  "qmp_greeting_qemu": {
+    "micro": 2,
+    "minor": 2,
+    "major": 8
+  },
+  "query_kvm": {
+    "enabled": true,
+    "present": true
+  },
+  "query_status": {
+    "status": "running",
+    "singlestep": false,
+    "running": true
+  },
+  "i6300esb_regions": [
+    {
+      "type": "memory",
+      "size": 16,
+      "address": 4273819648,
+      "prefetch": false,
+      "mem_type_64": false
+    }
+  ],
+  "ivshmem_regions": [
+    {
+      "type": "memory",
+      "size": 256,
+      "address": 4273823744,
+      "prefetch": false,
+      "mem_type_64": false
+    },
+    {
+      "type": "memory",
+      "size": 4194304,
+      "address": 4261412864,
+      "prefetch": true,
+      "mem_type_64": true
+    }
+  ],
+  "i6300esb_info_pci_bars": [
+    "BAR0: 32 bit memory at 0xfebd5000 [0xfebd500f]."
+  ],
+  "ivshmem_info_pci_bars": [
+    "BAR0: 32 bit memory at 0xfebd6000 [0xfebd60ff].",
+    "BAR2: 64 bit prefetchable memory at 0xfe000000 [0xfe3fffff]."
+  ],
+  "checks": {
+    "kvm_enabled": true,
+    "kvm_present": true,
+    "vm_running": true,
+    "pci_8086_25ab_i6300esb": true,
+    "pci_1af4_1110_ivshmem": true
+  },
+  "qemu_command": "qemu-system-x86_64 -nographic -m 256 -accel kvm -machine q35 -cpu host -smp 2 -device i6300esb -action watchdog=reset -qmp unix:/tmp/tether-qmp-smoke.sock\\,server=on\\,wait=off -object memory-backend-file\\,id=hm\\,share=on\\,mem-path=/dev/shm/tether-smoke\\,size=4M -device ivshmem-plain\\,memdev=hm",
+  "host": {
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "python": "3.12.3"
+  },
+  "pass": true
+}
