@@ -1,0 +1,99 @@
+# Decisions and verified facts
+
+Every hardware or API assumption goes here with its source (plan Part G rule 3).
+Status values: **VERIFIED** (read in source or measured), **VERIFY** (not yet checked; do not build on it), **DECISION** (a choice, with the reason).
+
+QEMU sources were read from <https://gitlab.com/qemu-project/qemu> on 2026-11-23:
+
+| Ref | Commit or tag | Watchdog model file | ivshmem file |
+|---|---|---|---|
+| master | `2bfbe39d0fff8af881cffe2bab9b615e77807c35` | `hw/watchdog/wdt_i6300esb.c` | `hw/misc/ivshmem-pci.c` |
+| latest release | `v11.1.3` | same | same |
+| Ubuntu 24.04's QEMU | `v8.2.2` | same | `hw/misc/ivshmem.c` (older name) |
+
+Line numbers below refer to **master** unless stated. The installed QEMU version is not known yet (no Ubuntu host). Re-check against the installed version once it exists (VERIFY-QEMU-INSTALLED).
+
+---
+
+## ENV: host environment
+
+**ENV-01 (open, blocks Nov 24 exit check).** The development machine on 2026-11-23 runs **Windows 11 Home 10.0.26300**, not Ubuntu.
+- CPU: Intel Core i7-14650HX, 16 cores / 24 threads. RAM: 31.6 GB (under the 32 GB Screen issue threshold, but the image stays headless anyway).
+- Disk: one 954 GB NVMe (GPT), 471 GB free on C:.
+- VT-x is on: Windows reports a running hypervisor and VBS status 2 (running), which needs VT-x. `Win32_Processor.VirtualizationFirmwareEnabled` reads False only because the Windows hypervisor hides VMX from the root partition.
+- WSL2 has no distribution and fails to start: the "Virtual Machine Platform" component is not installed.
+- Not installed: QEMU, QNX SDP 8.0 (`~/qnx800` absent), Ubuntu.
+- Installed: Python 3.12.10 (Windows), Git 2.56.0. Git's system config has `core.autocrlf=true`, so `.gitattributes` forces LF.
+
+The plan wants native Ubuntu + KVM and avoids WSL2 for timing (Part D, Part E). Which host to use is Maher's decision.
+
+---
+
+## QEMU-WDT: Intel 6300ESB watchdog model
+
+| ID | Fact | Source | Status |
+|---|---|---|---|
+| QEMU-WDT-01 | PCI IDs: vendor `0x8086` (`PCI_VENDOR_ID_INTEL`), device `0x25ab` (`PCI_DEVICE_ID_INTEL_ESB_9`), class `PCI_CLASS_SYSTEM_OTHER` | `wdt_i6300esb.c:469-471`; `include/hw/pci/pci_ids.h:245,251` | VERIFIED |
+| QEMU-WDT-02 | BAR0 is a 16-byte MMIO region; there are no other BARs | `wdt_i6300esb.c:448-450` | VERIFIED |
+| QEMU-WDT-03 | Config register `0x60` (CONFIG) is handled **only for 16-bit accesses**. Bit 5 set = reboot **disabled**; bit 2 set = 1 MHz scale (clear = 1 kHz); bits 0–1 = stage-1 interrupt type (0 IRQ, 2 SMI, 3 disabled). Other widths fall through to generic config space. | `wdt_i6300esb.c:41,56-58,219-223,247-252` | VERIFIED |
+| QEMU-WDT-04 | Config register `0x68` (LOCK) is handled **only for 8-bit accesses**. Bit 0 = lock (nowayout), bit 1 = enable, bit 2 = free-run. Once locked, further LOCK writes are ignored until device reset. Enable 0→1 starts stage 1; clearing enable stops the timer. | `wdt_i6300esb.c:42,51-53,224-234` | VERIFIED |
+| QEMU-WDT-05 | MMIO: `0x00` timer1 preload, `0x04` timer2 preload, `0x08` GINTSR, `0x0c` reload. | `wdt_i6300esb.c:45-48` | VERIFIED |
+| QEMU-WDT-06 | **Unlock:** write `0x80` then `0x86` to `0x0c` (any width). The next write that is not part of the unlock sequence is accepted and consumes the unlock, whatever it does. | `wdt_i6300esb.c:302-305,314-317,336,347-350,358` | VERIFIED |
+| QEMU-WDT-07 | **Access widths (not in the plan):** after unlock, **kick (`0x100`) and boot-flag clear (`0x200`) only work as 16-bit writes to `0x0c`**. **Preloads only work as 32-bit writes to `0x00`/`0x04`**. A write of the wrong width still consumes the unlock but does nothing. Preloads are masked to 20 bits. | `wdt_i6300esb.c:319-337` (writew), `352-358` (writel) | VERIFIED |
+| QEMU-WDT-08 | **Boot cause (not in the plan):** `0x1200` is returned **only by a 16-bit read of `0x0c`**. 32-bit and 8-bit reads always return 0. Writing `0x200` or `0x1000` (16-bit, after unlock) clears it. The flag survives the VM reset because device reset does not touch it. | `wdt_i6300esb.c:157,264-294,331-333` | VERIFIED |
+| QEMU-WDT-09 | Stage-1 interrupt is **not implemented**: QEMU only prints `i6300esb_timer_expired: I would send APIC 1 INT 10 here...` (IRQ type) or an SMI line to **its own stderr**, then starts stage 2. With type 3 (disabled) nothing is printed. | `wdt_i6300esb.c:184-196` | VERIFIED |
+| QEMU-WDT-10 | Stage-2 expiry with reboot enabled: sets the previous-reboot flag, calls `watchdog_perform_action()`, then resets the device. In free-run mode stage 1 restarts. | `wdt_i6300esb.c:197-208` | VERIFIED |
+| QEMU-WDT-11 | Timeout per stage, in ns: `preload << 15` (1 kHz) or `preload << 5` (1 MHz), times 30. So 1 MHz: 0.96 µs per count, max ≈ 1.007 s per stage. 1 kHz: ≈ 0.983 ms per count, max ≈ 1031 s per stage. A bite takes stage 1 + stage 2. | `wdt_i6300esb.c:121-133` | VERIFIED |
+| QEMU-WDT-12 | A kick restarts **stage 1**, even during stage 2. | `wdt_i6300esb.c:321-325` | VERIFIED |
+| QEMU-WDT-13 | The timer runs on `QEMU_CLOCK_VIRTUAL`: it advances while the VM runs and stops while the VM is paused (for example `stop` in QMP). A stall *inside* the guest does not stop it, which is what tier 3 needs. | `wdt_i6300esb.c:137,445` | VERIFIED |
+| QEMU-WDT-14 | Reset defaults: reboot enabled, 1 kHz scale, IRQ type, not locked, not enabled, both preloads `0xfffff`. | `wdt_i6300esb.c:159-168` | VERIFIED |
+| QEMU-WDT-15 | **v8.2.2 difference:** `ESB_WDT_INTTYPE` is `0x11` instead of `0x03`, so on v8.2.2 the stored interrupt type is `data & 0x11`. Writing type 3 stores 1 (prints nothing either way). Fixed in later versions. Everything else in the device logic is the same in master, v11.1.3 and v8.2.2. | `v8.2.2:wdt_i6300esb.c:58` vs master `:58`; diff of the three files | VERIFIED |
+
+## QEMU-ACT: watchdog action and QMP event
+
+| ID | Fact | Source | Status |
+|---|---|---|---|
+| QEMU-ACT-01 | Every watchdog action first sends the QMP `WATCHDOG` event with `data.action`, then acts. For `reset`: event, then `qemu_system_reset_request(SHUTDOWN_CAUSE_GUEST_RESET)`. | `hw/watchdog/watchdog.c:45-90` (reset at `:51-52`); same order in v8.2.2 | VERIFIED |
+| QEMU-ACT-02 | The default action is `reset`. | `hw/watchdog/watchdog.c:35` | VERIFIED |
+| QEMU-ACT-03 | Event schema: `{ 'event': 'WATCHDOG', 'data': { 'action': 'WatchdogAction' } }`; actions: reset, shutdown, poweroff, pause, debug, none, inject-nmi. | `qapi/run-state.json:285-286,313-315` | VERIFIED |
+| QEMU-ACT-04 | Both `-action watchdog=reset` and `-watchdog-action reset` exist on master. **DECISION:** use `-action watchdog=reset`. | `qemu-options.hx:5272,5411` | VERIFIED |
+
+## QEMU-IVSHMEM: shared-memory device
+
+| ID | Fact | Source | Status |
+|---|---|---|---|
+| QEMU-IVSHMEM-01 | PCI IDs: vendor `0x1af4` (`PCI_VENDOR_ID_REDHAT_QUMRANET`), device `0x1110`. | `ivshmem-pci.c:43-44,1014-1015`; `include/hw/pci/pci.h:80` | VERIFIED |
+| QEMU-IVSHMEM-02 | BAR0: 256-byte MMIO registers. `0x00` INTRMASK, `0x04` INTRSTATUS, `0x08` IVPOSITION (read-only, VM id), `0x0c` DOORBELL. | `ivshmem-pci.c:50,124-127,223-232,871` | VERIFIED |
+| QEMU-IVSHMEM-03 | BAR2 = shared memory, registered as **64-bit prefetchable** memory. The QNX side must handle a 64-bit BAR. | `ivshmem-pci.c:929-933` | VERIFIED |
+| QEMU-IVSHMEM-04 | BAR1 = MSI-X table and PBA, only on `ivshmem-doorbell` (`msix_init_exclusive_bar(..., 1, ...)`). | `ivshmem-pci.c:751-756`; spec `docs/specs/ivshmem-spec.rst:31-33` | VERIFIED |
+| QEMU-IVSHMEM-05 | `ivshmem-doorbell` **always** sets the MSI feature in its instance init. Its properties are `chardev`, `vectors` (default 1), `ioeventfd`, `master`. There is no `msi=off`. | `ivshmem-pci.c:1103-1116` | VERIFIED |
+| QEMU-IVSHMEM-06 | With the MSI feature, a peer interrupt is delivered **only if the guest has enabled MSI-X**; otherwise it is silently dropped (no INTx fallback). INTx via INTRSTATUS is used only by devices without the MSI feature. | `ivshmem-pci.c:253-273` (`:267` msix_enabled check, `:271` INTx path) | VERIFIED |
+| QEMU-IVSHMEM-07 | Doorbell write: high 16 bits = destination peer id; the code uses only the **low 8 bits** as the vector (`val & 0xff`), although the spec says low 16 bits. | `ivshmem-pci.c:177-178`; spec `:99-101` | VERIFIED |
+| QEMU-IVSHMEM-08 | ioeventfd requires MSI (realize fails otherwise). | `ivshmem-pci.c:857-862` | VERIFIED |
+| QEMU-IVSHMEM-09 | The ivshmem spec is identical in master and v8.2.2; the device code differs only in error handling and renamed internals. | diff of the three versions | VERIFIED |
+
+---
+
+## VERIFY: open items (do not build on these until checked)
+
+| ID | Item | How to check | Needed by |
+|---|---|---|---|
+| VERIFY-QEMU-INSTALLED | Installed QEMU version matches the behaviour above | `qemu-system-x86_64 --version`; diff its `wdt_i6300esb.c` and `ivshmem*.c` against this table | Nov 24 |
+| VERIFY-QNX-01 | QNX 8.0 names and signatures used by `tools/probe/pci-probe.c`. PCI: `<pci/pci.h>`, `pci_device_find`, `pci_device_attach`, `pci_attachFlags_DEFAULT`, `pci_device_read_ba`, `pci_reqType_e_UNSPECIFIED`, `pci_ba_t` fields (`addr`, `size`, `type`, `attr`, `bar_num`), `pci_device_read_irq`, `pci_device_cfg_rd8/16` (taking a `pci_bdf_t`), `pci_device_detach`, `pci_strerror`, `PCI_ERR_OK`, `PCI_BDF_NONE`, `PCI_CCODE_ANY`, `PCI_BUS/DEV/FUNC`, types `pci_vid_t`, `pci_did_t`, `pci_irq_t`, `int_t`, library `-lpci`. Memory: `mmap_device_memory`, `munmap_device_memory`, `PROT_NOCACHE`. (2026-11-23: the file compiles with `-Wall -Wextra -Werror` against a hand-written **mock** of these names on the Windows box. That proves only that the C is self-consistent, not that the names are right.) | Compile against the SDP headers; read `<pci/pci.h>` and the 8.0 PCI server docs | Nov 24 |
+| VERIFY-QNX-02 | `mkqnximage` options used by `scripts/build-image.sh` (`--type`, `--arch`, `--graphics`, `--build`) and what files it produces for QEMU | `mkqnximage --help`; the script refuses to run if an option is missing | Nov 24 |
+| VERIFY-QNX-03 | The QEMU command line mkqnximage uses to boot its image (kernel/IFS, disk, NIC model, machine type) | Run the image once with mkqnximage and copy its command into `build/image/qemu-base.args` | Nov 24 |
+| VERIFY-QNX-04 | QNX 8.0 boots and enumerates PCI on `-machine q35` | Boot; run `pci-tool -v` and `tools/probe/pci-probe` | Nov 24 |
+| VERIFY-QNX-05 | `qcc` target name for x86_64 on SDP 8.0 (`-Vgcc_ntox86_64` assumed) | `qcc -V` | Nov 24 |
+| VERIFY-QNX-06 | `mmap_device_memory()` on a 64-bit prefetchable BAR address returned by `pci_device_read_ba()` | `pci-probe -x` on BAR2 | Nov 24 |
+| VERIFY-QNX-07 | Clock period and timer options for a 1 kHz loop | `ClockPeriod()` docs and a measurement | Nov 25 |
+| VERIFY-QNX-08 | Enabling MSI-X with `pci_device_cfg_cap_enable()` and vector numbering | 8.0 PCI server MSI docs | Nov 25 (c) |
+| VERIFY-QNX-09 | `SCHED_SPORADIC` parameter names | 8.0 docs | Dec 1 |
+| VERIFY-QNX-10 | HAM API names (`ham_attach`, `ham_condition`, `ham_action_restart`, `ham_heartbeat`, ...) | 8.0 HAM docs | Dec 4 |
+| VERIFY-QNX-11 | `procmgr_ability()` ability names for dropping privileges | 8.0 docs | Dec 8 |
+| VERIFY-QNX-12 | Simplest correct way to hand BAR2 to clients (shared-memory object vs read/write) | 8.0 docs | Nov 28 |
+
+## Design notes derived from the facts above
+
+- **DECISION (driver register access):** `wdt-i6300esb` uses 8-bit config writes for LOCK, 16-bit config writes for CONFIG, 32-bit MMIO writes for preloads, 16-bit MMIO writes for kick and flag clear, and a 16-bit MMIO read for boot cause (QEMU-WDT-03, -04, -07, -08).
+- **DECISION (stage-1 interrupt type):** set CONFIG bits 0–1 to 3 (disabled), because stage 1 has no guest-visible effect in QEMU anyway (QEMU-WDT-09). Whether to keep type 0 for the stderr marker is in `docs/future-work.md`.
+- **DECISION (never set LOCK bit 0 in development):** once locked, the watchdog cannot be disabled until VM reset (QEMU-WDT-04).

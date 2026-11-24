@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# TETHER command-line entry point: build | run | demo | judge
+# Copyright 2026 The TETHER authors. SPDX-License-Identifier: Apache-2.0
+set -euo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+usage() {
+    cat <<'EOF'
+Usage: ./tether <command> [args]
+
+  build   Build the headless QNX 8.0 QEMU image   (scripts/build-image.sh)
+  run     Boot the image with the TETHER devices  (scripts/run-qemu.sh)
+  demo    Scripted demo                           (not implemented yet: Dec 5 milestone)
+  judge   One-command judge mode                  (not implemented yet: Dec 10 milestone)
+EOF
+}
+
+cmd="${1:-}"
+[ $# -gt 0 ] && shift
+case "$cmd" in
+    build) exec "$REPO/scripts/build-image.sh" "$@" ;;
+    run)   exec "$REPO/scripts/run-qemu.sh" "$@" ;;
+    demo|judge)
+        echo "tether: '$cmd' is not implemented yet (see docs/TETHER_PLAN.md Part D)." >&2
+        exit 2 ;;
+    ""|-h|--help|help) usage ;;
+    *)  echo "tether: unknown command '$cmd'" >&2; usage >&2; exit 2 ;;
+esac

@@ -1,0 +1,56 @@
+# ---- QNX SDP and licence: never commit (CLAUDE.md §1, plan Part G rule 5) ----
+qnx800/
+qnxsdp-env.sh
+.qnx/
+*.qlic
+license/
+licenses/
+**/qnx_license*
+**/*license.key
+
+# ---- Build outputs ----
+build/
+output/
+*.o
+*.a
+*.so
+*.so.*
+*.d
+*.map
+*.ifs
+*.bin
+*.vmdk
+*.qcow2
+*.img
+x86_64/
+aarch64/
+aarch64le/
+tools/probe/pci-probe
+
+# ---- Results: commit the summaries, not the raw logs ----
+results/raw/
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+*.egg-info/
+
+# ---- Secrets and keys ----
+.env
+.env.*
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+*.token
+
+# ---- Editors and OS ----
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

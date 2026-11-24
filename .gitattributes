@@ -1,0 +1,14 @@
+# Everything text is stored and checked out with LF, so scripts written on Windows run on Linux and QNX.
+* text=auto eol=lf
+
+*.sh   text eol=lf
+tether text eol=lf
+
+*.png  binary
+*.gif  binary
+*.jpg  binary
+*.pdf  binary
+*.ifs  binary
+*.bin  binary
+*.vmdk binary
+*.qcow2 binary
