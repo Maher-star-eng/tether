@@ -98,6 +98,8 @@ class SimBridgeTests(unittest.TestCase):
         fake_wdt_ms: float = 0.0,
         qmp: qmp_watch.QmpClient | None = None,
         stats_ms: float = 100.0,
+        traj_file: Any = None,
+        record_traj_ms: float = 4.0,
     ) -> tuple[Any, abi.Bridge, Any, hover_c.HoverController]:
         assert _LIB_PATH is not None
         buf = bytearray(abi.SHM_MIN)
@@ -109,6 +111,8 @@ class SimBridgeTests(unittest.TestCase):
             qmp=qmp,
             fake_wdt_ms=fake_wdt_ms,
             stats_ms=stats_ms,
+            traj_file=traj_file,
+            record_traj_ms=record_traj_ms,
             lib_path=_LIB_PATH,
         )
         guest_ctl = hover_c.HoverController(_LIB_PATH, plant.params())
@@ -831,6 +835,80 @@ class SimBridgeTests(unittest.TestCase):
             f"  [sb 12 dash_smoke] port={port} "
             f"trace_samples={len(observed_guest_snap.get('trace', []))} closed_after_exit=True"
         )
+
+    def test_13_record_traj_every_4ms_monotonic_and_exact_qpos(self) -> None:
+        traj_buf = io.StringIO()
+        plant, br, sb, guest_ctl = self._new_bridge_env(
+            traj_file=traj_buf,
+            record_traj_ms=4.0,
+        )
+        ref = (0.2, -0.1, 1.0)
+        dt = plant.dt
+        if br.header()["host_seq"] == 0:
+            br.write_state(plant.state())
+
+        qpos_by_sim_ns: dict[int, list[float]] = {}
+        try:
+            for step_idx in range(1_200):  # 1.2 s -> 300 trajectory samples
+                got = br.read_state()
+                assert got is not None
+                st, sseq = got
+                u = guest_ctl.step(st, ref, 0.25, dt)
+                br.write_cmd(
+                    abi.Cmd(
+                        guest_mono_ns=(step_idx + 1) * 1_000_000,
+                        motor=u,
+                        heartbeat=int(sseq // 2),
+                    )
+                )
+                sb.step()
+                qpos_by_sim_ns[plant.time_ns()] = [
+                    float(plant.data.joint("root").qpos[i]) for i in range(7)
+                ]
+        finally:
+            sb.close()
+            br.release()
+
+        rows = [json.loads(line) for line in traj_buf.getvalue().splitlines() if line.strip()]
+        self.assertEqual(len(rows), 300)
+        self.assertGreater(rows[-1]["qpos"][2], 0.3)
+
+        prev_sim_ns: int | None = None
+        prev_mono_ns: int | None = None
+        for row in rows:
+            sim_ns = int(row["sim_time_ns"])
+            mono_ns = int(row["t_mono_ns"])
+            self.assertIn(sim_ns, qpos_by_sim_ns)
+            self.assertEqual(row["qpos"], qpos_by_sim_ns[sim_ns])
+            self.assertEqual(len(row["motors_applied"]), 4)
+            self.assertIn(row["mode"], ("DISARMED", "GUEST", "SAFE", "LANDED"))
+
+            if prev_sim_ns is not None:
+                dt_ns = sim_ns - prev_sim_ns
+                self.assertGreaterEqual(dt_ns, 3_000_000)
+                self.assertLessEqual(dt_ns, 5_000_000)
+            if prev_mono_ns is not None:
+                self.assertGreaterEqual(mono_ns, prev_mono_ns)
+            prev_sim_ns = sim_ns
+            prev_mono_ns = mono_ns
+
+        # Also verify CLI --record-traj flushes < 250 lines cleanly on exit with --pace none.
+        assert _TMP_DIR is not None
+        cli_shm = Path(_TMP_DIR.name) / "traj_cli_shm.bin"
+        cli_traj = Path(_TMP_DIR.name) / "traj_cli.jsonl"
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            rc = sim_bridge_mod.main(
+                [
+                    "--shm", str(cli_shm),
+                    "--seconds", "0.2",
+                    "--pace", "none",
+                    "--record-traj", str(cli_traj),
+                ]
+            )
+        self.assertEqual(rc, 0)
+        cli_rows = [json.loads(ln) for ln in cli_traj.read_text(encoding="utf-8").splitlines() if ln]
+        self.assertEqual(len(cli_rows), 50)
+        print(f"  [sb 13 record_traj] inproc_rows={len(rows)} cli_rows={len(cli_rows)}")
 
 
 if __name__ == "__main__":

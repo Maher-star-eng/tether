@@ -1,0 +1,3 @@
+# Copyright 2026 The TETHER authors. SPDX-License-Identifier: Apache-2.0
+# Video tooling only (tools/video). Bundles an ffmpeg binary (here: ffmpeg 9.0.2, gyan.dev essentials build).
+imageio-ffmpeg==0.8.1

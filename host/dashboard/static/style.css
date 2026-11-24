@@ -735,17 +735,124 @@ body {
   color: var(--border-strong);
 }
 
-/* Allow scroll fallback only on small laptop/split screens; 1920x1080 stays locked with zero scroll */
+/* ---- Explicit Compact 1280x1080 Side-Pane Layout (/?layout=compact) ---- */
+html.layout-compact,
+body.layout-compact {
+  overflow: hidden !important;
+  width: 100%;
+  height: 100%;
+}
+
+.layout-compact .topbar {
+  padding: 6px 12px;
+  gap: 10px;
+}
+
+.layout-compact .topbar-left,
+.layout-compact .topbar-center,
+.layout-compact .topbar-right {
+  gap: 8px;
+}
+
+.layout-compact .brand {
+  padding-right: 8px;
+}
+
+.layout-compact .brand-mark {
+  font-size: 18px;
+}
+
+.layout-compact .mode-pill {
+  font-size: 15px;
+  padding: 5px 11px;
+}
+
+.layout-compact .sim-clock-val {
+  font-size: 17px;
+}
+
+/* Keep the full honesty CONTEXT label completely visible (2-line wrap allowed, never ellipsis) */
+.layout-compact .env-label-box {
+  flex: 1 1 250px;
+  max-width: none;
+  align-items: center;
+  padding: 4px 10px;
+}
+
+.layout-compact .env-label-val {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.22;
+  font-size: 12px;
+}
+
+.layout-compact .hist-panel,
+.layout-compact .feed-panel,
+.layout-compact .compact-hide {
+  display: none !important;
+}
+
+.layout-compact .workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "scope scope"
+    "fault counters";
+  gap: 10px;
+}
+
+.layout-compact .col-left,
+.layout-compact .col-right {
+  display: contents;
+}
+
+.layout-compact .scope-panel {
+  grid-area: scope;
+}
+
+.layout-compact .fault-panel {
+  grid-area: fault;
+}
+
+.layout-compact .fault-grid {
+  padding: 8px 10px;
+  gap: 6px 9px;
+}
+
+.layout-compact .fault-cell {
+  padding: 6px 9px;
+}
+
+.layout-compact .counters-grid {
+  grid-area: counters;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.layout-compact .counter-tile {
+  padding: 9px 12px;
+  justify-content: center;
+  gap: 4px;
+}
+
+.layout-compact .counter-val {
+  font-size: 26px;
+}
+
+/* Allow scroll fallback only on small laptop/split screens in DEFAULT layout; 1920x1080 and compact stay locked */
 @media (max-width: 1280px), (max-height: 800px) {
-  html,
-  body {
+  html:not(.layout-compact),
+  body:not(.layout-compact) {
     overflow: auto;
   }
-  .app-shell {
+  body:not(.layout-compact) .app-shell {
     height: auto;
     min-height: 100vh;
   }
-  .workspace {
+  body:not(.layout-compact) .workspace {
     grid-template-columns: 1fr;
   }
 }

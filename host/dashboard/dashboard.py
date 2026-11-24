@@ -44,7 +44,7 @@ STATIC_WHITELIST: dict[str, tuple[str, str]] = {
 POLL_SLEEP_S: float = 0.0002
 WAITING_RETRY_S: float = 1.0
 TAIL_SLEEP_S: float = 0.025
-SSE_TRACE_INTERVAL_S: float = 0.05
+SSE_TRACE_INTERVAL_S: float = 0.025
 SSE_STATUS_INTERVAL_S: float = 1.0
 MAX_SNAPSHOT_EVENTS: int = 200
 MAX_STREAM_RING: int = 2048
@@ -510,6 +510,8 @@ class DashboardHub:
         self.frames_seen: int = 0
         self.frames_published: int = 0
         self.sampled_pct: float = 0.0
+        self.state_read_failures: int = 0
+        self.cmd_read_failures: int = 0
         self._first_host_frame: int | None = None
         self._last_host_seq: int = 0
         self._prev_guest_seq: int | None = None
@@ -538,101 +540,115 @@ class DashboardHub:
             self._tailer_thread.join(timeout=2.0)
         self.reader.close()
 
+    def _sample_once(self) -> str:
+        """Poll shared memory once. Returns 'waiting', 'idle', or 'sampled'."""
+        if not self.reader.open_if_valid():
+            with self._lock:
+                self.bridge_status = "waiting"
+            return "waiting"
+
+        hdr = self.reader.header()
+        if hdr is None or hdr["magic"] != abi.MAGIC or hdr["version"] != abi.ABI_VERSION:
+            with self._lock:
+                self.bridge_status = "waiting"
+            return "waiting"
+
+        with self._lock:
+            self.bridge_status = "ok"
+
+        hseq = hdr["host_seq"]
+        if hseq == 0 or hseq == self._last_host_seq:
+            return "idle"
+
+        got_st = self.reader.read_state()
+        if got_st is None:
+            with self._lock:
+                self.state_read_failures += 1
+            return "idle"
+        st, st_seq = got_st
+        if st_seq == 0 or st_seq == self._last_host_seq:
+            return "idle"
+
+        got_cmd = self.reader.read_cmd()
+        cur_frame = st_seq // 2
+
+        if st_seq < self._last_host_seq:
+            # Shared memory restarted with a new run.
+            self._first_host_frame = cur_frame
+            self.frames_seen = 0
+            self._prev_guest_seq = None
+            with self._lock:
+                self._trace.clear()
+
+        self._last_host_seq = st_seq
+        if self._first_host_frame is None:
+            self._first_host_frame = cur_frame
+
+        cmd_failed = False
+        if got_cmd is None:
+            # Seqlock read failed (guest held guest_seq odd / mid-write): record null, never 0.
+            motors: list[float | None] = [None, None, None, None]
+            cmd_age: int | None = None
+            gseq_changed = False
+            cmd_failed = True
+        elif got_cmd[1] == 0:
+            # No guest command has ever been published yet.
+            motors = [None, None, None, None]
+            cmd_age = None
+            gseq_changed = False
+        else:
+            cmd, gseq = got_cmd
+            motors = [
+                round(cmd.motor[0], 4),
+                round(cmd.motor[1], 4),
+                round(cmd.motor[2], 4),
+                round(cmd.motor[3], 4),
+            ]
+            cmd_age = cur_frame - int(cmd.heartbeat)
+            gseq_changed = self._prev_guest_seq is None or gseq != self._prev_guest_seq
+            self._prev_guest_seq = gseq
+
+        tilt = tilt_deg_from_quat(*st.quat)
+        sample = [
+            st.sim_time_ns,
+            round(st.pos[0], 4),
+            round(st.pos[1], 4),
+            round(st.pos[2], 4),
+            round(st.vel[2], 4),
+            round(tilt, 3),
+            motors[0],
+            motors[1],
+            motors[2],
+            motors[3],
+            cmd_age,
+            gseq_changed,
+        ]
+
+        with self._lock:
+            if cmd_failed:
+                self.cmd_read_failures += 1
+            if self._trace and st.sim_time_ns < self._trace[-1][1][0]:
+                self._trace.clear()
+            self.frames_seen += 1
+            self.frames_published = max(1, cur_frame - self._first_host_frame + 1)
+            self.sampled_pct = round(
+                100.0 * min(1.0, self.frames_seen / self.frames_published), 1
+            )
+            sid = self._next_sample_id
+            self._next_sample_id += 1
+            self._trace.append((sid, sample))
+            cutoff_ns = st.sim_time_ns - self._trace_window_ns
+            while self._trace and self._trace[0][1][0] < cutoff_ns:
+                self._trace.popleft()
+        return "sampled"
+
     def _sampler_loop(self) -> None:
         while not self.stop_event.is_set():
-            if not self.reader.open_if_valid():
-                with self._lock:
-                    self.bridge_status = "waiting"
+            outcome = self._sample_once()
+            if outcome == "waiting":
                 self.stop_event.wait(WAITING_RETRY_S)
-                continue
-
-            hdr = self.reader.header()
-            if hdr is None or hdr["magic"] != abi.MAGIC or hdr["version"] != abi.ABI_VERSION:
-                with self._lock:
-                    self.bridge_status = "waiting"
-                self.stop_event.wait(WAITING_RETRY_S)
-                continue
-
-            with self._lock:
-                self.bridge_status = "ok"
-
-            hseq = hdr["host_seq"]
-            if hseq == 0 or (hseq & 1) or hseq == self._last_host_seq:
-                time.sleep(POLL_SLEEP_S)
-                continue
-
-            got_st = self.reader.read_state()
-            if got_st is None:
-                time.sleep(POLL_SLEEP_S)
-                continue
-            st, st_seq = got_st
-            if st_seq == 0 or st_seq == self._last_host_seq:
-                time.sleep(POLL_SLEEP_S)
-                continue
-
-            got_cmd = self.reader.read_cmd()
-            cur_frame = st_seq // 2
-
-            if st_seq < self._last_host_seq:
-                # Shared memory restarted with a new run.
-                self._first_host_frame = cur_frame
-                self.frames_seen = 0
-                self._prev_guest_seq = None
-                with self._lock:
-                    self._trace.clear()
-
-            self._last_host_seq = st_seq
-            if self._first_host_frame is None:
-                self._first_host_frame = cur_frame
-
-            if got_cmd is not None and got_cmd[1] > 0:
-                cmd, gseq = got_cmd
-                motors = [
-                    round(cmd.motor[0], 4),
-                    round(cmd.motor[1], 4),
-                    round(cmd.motor[2], 4),
-                    round(cmd.motor[3], 4),
-                ]
-                cmd_age = cur_frame - int(cmd.heartbeat)
-                gseq_changed = self._prev_guest_seq is None or gseq != self._prev_guest_seq
-                self._prev_guest_seq = gseq
             else:
-                motors = [0.0, 0.0, 0.0, 0.0]
-                cmd_age = 0
-                gseq_changed = False
-
-            tilt = tilt_deg_from_quat(*st.quat)
-            sample = [
-                st.sim_time_ns,
-                round(st.pos[0], 4),
-                round(st.pos[1], 4),
-                round(st.pos[2], 4),
-                round(st.vel[2], 4),
-                round(tilt, 3),
-                motors[0],
-                motors[1],
-                motors[2],
-                motors[3],
-                cmd_age,
-                gseq_changed,
-            ]
-
-            with self._lock:
-                if self._trace and st.sim_time_ns < self._trace[-1][1][0]:
-                    self._trace.clear()
-                self.frames_seen += 1
-                self.frames_published = max(1, cur_frame - self._first_host_frame + 1)
-                self.sampled_pct = round(
-                    100.0 * min(1.0, self.frames_seen / self.frames_published), 1
-                )
-                sid = self._next_sample_id
-                self._next_sample_id += 1
-                self._trace.append((sid, sample))
-                cutoff_ns = st.sim_time_ns - self._trace_window_ns
-                while self._trace and self._trace[0][1][0] < cutoff_ns:
-                    self._trace.popleft()
-
-            time.sleep(POLL_SLEEP_S)
+                time.sleep(POLL_SLEEP_S)
 
     def _record_applied_point(self, sim_ns: int, motors: list[float]) -> None:
         if self._applied_trace and sim_ns < int(self._applied_trace[-1][0]) - 500_000_000:
@@ -702,6 +718,8 @@ class DashboardHub:
                 "frames_seen": self.frames_seen,
                 "frames_published": self.frames_published,
                 "sampled_pct": self.sampled_pct,
+                "state_read_failures": self.state_read_failures,
+                "cmd_read_failures": self.cmd_read_failures,
                 "log": self.tailer.status,
                 "malformed_lines": self.tailer.malformed_lines,
                 "derived": self.tracker.snapshot_derived(),
@@ -717,6 +735,8 @@ class DashboardHub:
                     "frames_seen": self.frames_seen,
                     "frames_published": self.frames_published,
                     "sampled_pct": self.sampled_pct,
+                    "state_read_failures": self.state_read_failures,
+                    "cmd_read_failures": self.cmd_read_failures,
                     "log": self.tailer.status,
                     "malformed_lines": self.tailer.malformed_lines,
                 },
@@ -752,6 +772,13 @@ class DashboardHttpServer(ThreadingHTTPServer):
     def __init__(self, server_address: tuple[str, int], hub: DashboardHub) -> None:
         self.hub = hub
         super().__init__(server_address, DashboardRequestHandler)
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        """Ignore clients that disconnect (browser closed, test probe); report anything else."""
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ConnectionResetError, ConnectionAbortedError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
 
 
 class DashboardRequestHandler(BaseHTTPRequestHandler):

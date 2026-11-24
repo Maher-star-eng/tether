@@ -458,6 +458,94 @@ class TestDashboard(unittest.TestCase):
                 mm_rw.close()
                 f_rw.close()
 
+    def test_6_failed_cmd_and_state_reads_record_null_and_count_failures(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            shm_path = Path(tmp) / "null_cmd_shm.bin"
+            log_path = Path(tmp) / "null_cmd.jsonl"
+            log_path.write_text("", encoding="utf-8")
+            f_rw, mm_rw, br = _create_writable_shm(shm_path)
+            hub = dashboard.DashboardHub(shm_path=shm_path, log_path=log_path)
+            try:
+                # 1. Valid guest command + state frame -> exact values, 0 failures.
+                br.write_cmd(
+                    abi.Cmd(
+                        guest_mono_ns=1_000_000,
+                        motor=(0.42, 0.43, 0.44, 0.45),
+                        heartbeat=1,
+                    )
+                )
+                br.write_state(abi.State(sim_time_ns=1_000_000, pos=(0.0, 0.0, 1.0)))
+                self.assertEqual(hub._sample_once(), "sampled")
+                snap1 = hub.snapshot_dict()
+                self.assertEqual(len(snap1["trace"]), 1)
+                self.assertEqual(snap1["trace"][0][6:10], [0.42, 0.43, 0.44, 0.45])
+                self.assertEqual(snap1["trace"][0][10], 0)
+                self.assertEqual(snap1["status"]["cmd_read_failures"], 0)
+                self.assertEqual(snap1["status"]["state_read_failures"], 0)
+
+                # 2. Writer holds guest_seq odd while sampler runs on a live background thread.
+                hub.start()
+                br._guest_seq.value = 3  # odd -> in-flight guest write
+                br.write_state(abi.State(sim_time_ns=2_000_000, pos=(0.0, 0.0, 1.0)))
+
+                deadline = time.perf_counter() + 2.0
+                while time.perf_counter() < deadline:
+                    snap2 = hub.snapshot_dict()
+                    if len(snap2["trace"]) >= 2:
+                        break
+                    time.sleep(0.01)
+
+                snap2 = hub.snapshot_dict()
+                st2 = hub.status_dict()
+                self.assertGreaterEqual(len(snap2["trace"]), 2)
+                odd_sample = snap2["trace"][1]
+                # Must be null (None), NEVER 0 or 0.0!
+                self.assertEqual(odd_sample[6:10], [None, None, None, None])
+                self.assertIsNone(odd_sample[10])
+                self.assertGreaterEqual(snap2["status"]["cmd_read_failures"], 1)
+                self.assertGreaterEqual(st2["cmd_read_failures"], 1)
+
+                # 3. Holding host_seq odd increments state_read_failures without adding a torn sample.
+                trace_len_before = len(snap2["trace"])
+                br._host_seq.value = 5  # odd -> in-flight host state write
+                deadline_st = time.perf_counter() + 2.0
+                while time.perf_counter() < deadline_st:
+                    if hub.status_dict()["state_read_failures"] >= 1:
+                        break
+                    time.sleep(0.01)
+                self.assertGreaterEqual(hub.snapshot_dict()["status"]["state_read_failures"], 1)
+                self.assertEqual(len(hub.snapshot_dict()["trace"]), trace_len_before)
+
+                # 4. Restoring even sequences and writing a fresh command restores motor values.
+                br._host_seq.value = 4
+                br._guest_seq.value = 4
+                br.write_cmd(
+                    abi.Cmd(
+                        guest_mono_ns=3_000_000,
+                        motor=(0.61, 0.62, 0.63, 0.64),
+                        heartbeat=3,
+                    )
+                )
+                br.write_state(abi.State(sim_time_ns=3_000_000, pos=(0.0, 0.0, 1.0)))
+
+                deadline_rec = time.perf_counter() + 2.0
+                while time.perf_counter() < deadline_rec:
+                    snap3 = hub.snapshot_dict()
+                    if len(snap3["trace"]) >= 3:
+                        break
+                    time.sleep(0.01)
+
+                snap3 = hub.snapshot_dict()
+                self.assertGreaterEqual(len(snap3["trace"]), 3)
+                recovered = snap3["trace"][-1]
+                self.assertEqual(recovered[6:10], [0.61, 0.62, 0.63, 0.64])
+                self.assertIsInstance(recovered[10], int)
+            finally:
+                hub.stop()
+                br.release()
+                mm_rw.close()
+                f_rw.close()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

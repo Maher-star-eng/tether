@@ -5,7 +5,16 @@
   const TRACE_WINDOW_NS = 10_000_000_000; // 10.0 s
   const MAX_FEED_EVENTS = 50;
   const MAX_MARKER_EVENTS = 256;
-  const FRAME_BUDGET_MS = 1000 / 30; // 30 fps redraw cap
+  // Use 30.0 ms (not 33.33 ms) so 60 Hz requestAnimationFrame (~16.67 ms ticks)
+  // reliably hits 30 fps on every 2nd vblank instead of beating down to 20 fps.
+  const FRAME_BUDGET_MS = 30.0;
+
+  const urlParams = new URLSearchParams(window.location.search);
+  const isCompactLayout = urlParams.get("layout") === "compact";
+  if (isCompactLayout) {
+    document.documentElement.classList.add("layout-compact");
+    document.body.classList.add("layout-compact");
+  }
 
   const HIST_BIN_LABELS = [
     "<800",
@@ -39,11 +48,13 @@
 
   const state = {
     sseConnected: false,
-    status: {
+      status: {
       bridge: "waiting",
       frames_seen: 0,
       frames_published: 0,
       sampled_pct: 0.0,
+      state_read_failures: 0,
+      cmd_read_failures: 0,
       log: "waiting",
       malformed_lines: 0,
     },
@@ -861,24 +872,64 @@
       }
       ctx.stroke();
 
-      // Helper to stroke the 4 guest motor command lines inside the active clip region
+      // Helper to stroke the 4 guest motor command lines inside the active clip region.
+      // Breaks paths cleanly on null readings (never draws a segment through null or as 0).
       const strokeGuestMotors = (alpha, lineDash, lineWidth) => {
         ctx.globalAlpha = alpha;
         ctx.setLineDash(lineDash);
         ctx.lineWidth = lineWidth;
+        const lastIdx = samples.length - 1;
         for (let m = 0; m < 4; m += 1) {
+          const col = 6 + m;
           ctx.strokeStyle = MOTOR_COLORS[m];
           ctx.beginPath();
+          let penDown = false;
+          let prevI = 0;
           for (let i = 0; i < samples.length; i += stride) {
-            const s = samples[i];
-            const x = xOfNs(Number(s[0]));
-            const y = yOfMotor(Number(s[6 + m]));
-            if (i === 0) ctx.moveTo(x, y);
-            else ctx.lineTo(x, y);
+            if (penDown) {
+              for (let k = prevI + 1; k < i; k += 1) {
+                if (samples[k][col] == null) {
+                  penDown = false;
+                  break;
+                }
+              }
+            }
+            const raw = samples[i][col];
+            if (raw == null || typeof raw !== "number" || !Number.isFinite(raw)) {
+              penDown = false;
+              prevI = i;
+              continue;
+            }
+            const x = xOfNs(Number(samples[i][0]));
+            const y = yOfMotor(raw);
+            if (!penDown) {
+              ctx.moveTo(x, y);
+              penDown = true;
+            } else {
+              ctx.lineTo(x, y);
+            }
+            prevI = i;
           }
-          if ((samples.length - 1) % stride !== 0) {
-            const s = samples[samples.length - 1];
-            ctx.lineTo(xOfNs(Number(s[0])), yOfMotor(Number(s[6 + m])));
+          if (lastIdx >= 0 && lastIdx % stride !== 0) {
+            if (penDown) {
+              for (let k = prevI + 1; k < lastIdx; k += 1) {
+                if (samples[k][col] == null) {
+                  penDown = false;
+                  break;
+                }
+              }
+            }
+            const rawLast = samples[lastIdx][col];
+            if (
+              rawLast != null &&
+              typeof rawLast === "number" &&
+              Number.isFinite(rawLast)
+            ) {
+              const x = xOfNs(Number(samples[lastIdx][0]));
+              const y = yOfMotor(rawLast);
+              if (!penDown) ctx.moveTo(x, y);
+              else ctx.lineTo(x, y);
+            }
           }
           ctx.stroke();
         }
@@ -1208,6 +1259,8 @@
           frames_seen: st.frames_seen || 0,
           frames_published: st.frames_published || 0,
           sampled_pct: st.sampled_pct || 0.0,
+          state_read_failures: st.state_read_failures || 0,
+          cmd_read_failures: st.cmd_read_failures || 0,
           log: st.log || "waiting",
           malformed_lines: st.malformed_lines || 0,
         };
@@ -1259,7 +1312,7 @@
         drawScope();
         state.dirtyScope = false;
       }
-      if (state.dirtyHist) {
+      if (state.dirtyHist && !isCompactLayout) {
         drawHistogram();
         state.dirtyHist = false;
       }

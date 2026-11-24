@@ -170,6 +170,18 @@ No layout change; ABI version stays 1.
   - In a browser at exactly 1920x1080 the page fits with no scroll during a live stall-and-recover run. The sampler saw 99.1–99.5% of frames on Windows.
   - Written by Gemini from Claude's spec, plus one round of visual fixes. Claude fixed a test helper and lengthened a smoke test that raced under load.
 
+## VIDEO: demo recording (2026-11-24)
+
+- **DECISION (VIDEO-01, no screen recording):** `tools/video/record_demo.py` never captures the screen, so nothing else on the desktop (other windows, notifications, browser bookmarks) can leak into a video, and it works the same on any monitor or DPI.
+  - The drone is rendered offscreen with `mujoco.Renderer` from a trajectory `sim_bridge --record-traj` writes during the run. A gradient skybox is added at render time via `MjSpec`; `quad.xml` is unchanged.
+  - The dashboard is captured from headless Chrome with a throwaway profile through the DevTools Protocol (`Page.startScreencast`), using a stdlib WebSocket client.
+- **DECISION (VIDEO-02, one wall-clock timeline):** all three videos (drone, dashboard, combined) share one `perf_counter_ns` timeline, so they line up frame for frame. `manifest.json` gives each ESC mode change as a video timecode and uses only relative paths.
+- **DECISION (VIDEO-03, compact dashboard layout):** `/?layout=compact` serves a 1280x1080 layout for the right pane of `combined.mp4`: scope, last-fault card, 4 counters, and the full honesty label. The default layout is unchanged.
+- **Fixed along the way:**
+  - The dashboard sampler recorded a failed (contended) command read as motors = 0, which drew a fake drop to zero. It now records null and counts the failures; a test plus a mutation check cover it.
+  - Dashboard capture went from about 17 to about 28 unique fps: the SSE push interval was quantised to 58 ms by the Windows 15.6 ms timer.
+- **Checked:** a 30 s run produced three 1009-frame, 30 fps 1080p videos. Frames at hover, mid-descent and landed agree between the drone and the dashboard. 6 video tests, including a real Chrome + ffmpeg end-to-end run, pass. Written by Gemini from Claude's spec in two rounds. Claude fixed a duplicate `startScreencast` call, tuned the drone camera from rendered stills, and silenced client-disconnect tracebacks in the dashboard server.
+
 ## Design notes derived from the facts above
 
 - **DECISION (driver register access):** `wdt-i6300esb` uses 8-bit config writes for LOCK, 16-bit config writes for CONFIG, 32-bit MMIO writes for preloads, 16-bit MMIO writes for kick and flag clear, and a 16-bit MMIO read for boot cause (QEMU-WDT-03, -04, -07, -08).

@@ -32,9 +32,10 @@ By default `dashboard.py` binds `127.0.0.1` only and refuses non-loopback `--hos
 
 ## HTTP & SSE Endpoints
 
-- `GET /` and `GET /static/{index.html,app.js,style.css}` — whitelisted static assets (`Cache-Control: no-store`, zero external dependencies).
-- `GET /api/snapshot` — current sampler/log status, server-computed `derived` state (current ESC mode, `mode_history`, `last_fault` recovery timings, `last_reset` banner), latest `STATS`, last 200 non-`STATS` events, and the 10 s trace window.
-- `GET /stream` — Server-Sent Events (`trace` batches at ~20 Hz, live `event` records including `STATS`, and 1 Hz `status` updates).
+- `GET /` (default `1920x1080` layout) and `GET /?layout=compact` (`1280x1080` side-pane layout showing the full `CONTEXT` honesty label, optional reset banner, scope, compact Last Fault card, and the 4 safety counters without histogram/event feed).
+- `GET /static/{index.html,app.js,style.css}` — whitelisted static assets (`Cache-Control: no-store`, zero external dependencies).
+- `GET /api/snapshot` — current sampler/log status (including `state_read_failures` and `cmd_read_failures`; failed `tether_cmd` seqlock reads record `null` rather than `0`), server-computed `derived` state (current ESC mode, `mode_history`, `last_fault` recovery timings, `last_reset` banner), latest `STATS`, last 200 non-`STATS` events, and the 10 s trace window.
+- `GET /stream` — Server-Sent Events (`trace` batches at ~30–40 Hz, live `event` records including `STATS`, and 1 Hz `status` updates).
 
 ## Tests
 

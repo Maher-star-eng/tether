@@ -99,6 +99,8 @@ class SimBridge:
         fake_wdt_ms: float = 0.0,
         stats_ms: float = 100.0,
         log_file: TextIO | None = None,
+        traj_file: TextIO | None = None,
+        record_traj_ms: float = 4.0,
         print_modes: bool = False,
         lib_path: str | Path | None = None,
     ) -> None:
@@ -106,6 +108,8 @@ class SimBridge:
             raise ValueError(f"fake_wdt_ms must be >= 0, got {fake_wdt_ms}")
         if stats_ms < 0.0:
             raise ValueError(f"stats_ms must be >= 0, got {stats_ms}")
+        if record_traj_ms < 0.0:
+            raise ValueError(f"record_traj_ms must be >= 0, got {record_traj_ms}")
 
         self.plant = plant
         self.bridge = bridge
@@ -118,6 +122,14 @@ class SimBridge:
             else 0
         )
         self._log_file = log_file
+        self._traj_file = traj_file
+        self.record_traj_ms = float(record_traj_ms)
+        self._traj_stride: int = (
+            max(1, int(round((self.record_traj_ms / 1000.0) / self.plant.dt)))
+            if (self._traj_file is not None and self.record_traj_ms > 0.0)
+            else 0
+        )
+        self._traj_lines_written: int = 0
         self._print_modes = print_modes
         self._had_qmp = qmp is not None
 
@@ -170,6 +182,11 @@ class SimBridge:
             self.lib_path = None if lib_path is None else Path(lib_path)
 
     def close(self) -> None:
+        if self._traj_file is not None:
+            try:
+                self._traj_file.flush()
+            except (OSError, ValueError):
+                pass
         if self._owned_tmp is not None:
             self._owned_tmp.cleanup()
             self._owned_tmp = None
@@ -389,9 +406,16 @@ class SimBridge:
                 self.safe.disengage()
             motors = self.esc.motors
 
+        motors_sent = (
+            float(motors[0]),
+            float(motors[1]),
+            float(motors[2]),
+            float(motors[3]),
+        )
         self.last_motors = motors
         self.plant.set_motors(motors)
         self.plant.step(1)
+        step_mono_ns = clock_ns()
         self.steps += 1
 
         if self.esc.mode == esc_mod.EscMode.SAFE:
@@ -413,6 +437,24 @@ class SimBridge:
             if landed:
                 self.esc.notify_landed(sim_time_ns=self.plant.time_ns())
                 self.last_motors = self.esc.motors
+
+        if (
+            self._traj_file is not None
+            and self._traj_stride > 0
+            and self.steps % self._traj_stride == 0
+        ):
+            qpos = self.plant.data.joint("root").qpos
+            traj_rec = {
+                "sim_time_ns": self.plant.time_ns(),
+                "t_mono_ns": step_mono_ns,
+                "qpos": [float(qpos[i]) for i in range(7)],
+                "motors_applied": list(motors_sent),
+                "mode": str(self.esc.mode),
+            }
+            self._traj_file.write(json.dumps(traj_rec, separators=(",", ":")) + "\n")
+            self._traj_lines_written += 1
+            if self._traj_lines_written % 250 == 0:
+                self._traj_file.flush()
 
         # 6. Publish latest plant state into shared memory and periodic STATS.
         self.bridge.write_state(self.plant.state())
@@ -642,6 +684,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--log", metavar="PATH", help="write JSONL events to PATH")
     parser.add_argument("--json", metavar="PATH", help="write final JSON metrics to PATH")
+    parser.add_argument(
+        "--record-traj",
+        metavar="PATH",
+        help="write quadrotor trajectory JSONL (qpos, motors, mode, t_mono_ns) to PATH",
+    )
+    parser.add_argument(
+        "--record-traj-ms",
+        type=float,
+        default=4.0,
+        metavar="MS",
+        help="trajectory sampling period in ms of sim time (default: 4.0)",
+    )
     args = parser.parse_args(argv)
 
     shm_file: Any = None
@@ -649,6 +703,7 @@ def main(argv: list[str] | None = None) -> int:
     br: abi.Bridge | None = None
     qmp_client: qmp_watch.QmpClient | None = None
     log_fp: TextIO | None = None
+    traj_fp: TextIO | None = None
     auto_temp_log: Path | None = None
     guest_proc: subprocess.Popen[Any] | None = None
     dash_proc: subprocess.Popen[Any] | None = None
@@ -671,6 +726,11 @@ def main(argv: list[str] | None = None) -> int:
             effective_log_path.parent.mkdir(parents=True, exist_ok=True)
             log_fp = open(effective_log_path, "w", encoding="utf-8")
 
+        if args.record_traj:
+            traj_path = Path(args.record_traj)
+            traj_path.parent.mkdir(parents=True, exist_ok=True)
+            traj_fp = open(traj_path, "w", encoding="utf-8")
+
         if args.qmp:
             qmp_client = qmp_watch.QmpClient(qmp_watch.connect(args.qmp, timeout=5.0))
             qmp_client.handshake(timeout=5.0)
@@ -683,6 +743,8 @@ def main(argv: list[str] | None = None) -> int:
             fake_wdt_ms=float(args.fake_wdt_ms),
             stats_ms=float(args.stats_ms),
             log_file=log_fp,
+            traj_file=traj_fp,
+            record_traj_ms=float(args.record_traj_ms),
             print_modes=True,
         )
 
@@ -811,6 +873,9 @@ def main(argv: list[str] | None = None) -> int:
                 qmp_client.close()
             except OSError:
                 pass
+        if traj_fp is not None:
+            traj_fp.flush()
+            traj_fp.close()
         if log_fp is not None:
             log_fp.close()
         if auto_temp_log is not None:
