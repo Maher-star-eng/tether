@@ -137,8 +137,8 @@ tether (CLI: build | run | demo | judge)   VERSIONS.md   LICENSE
 ## 6. Milestones and gates
 | Date | Work | Exit check |
 |---|---|---|
-| Nov 23–24 | Ubuntu + KVM, SDP 8.0, headless image, `scripts/run-qemu.sh` with both devices + QMP | `pci-tool` lists 8086:25ab and 1af4:1110; guest reads bytes the host wrote into BAR2 |
-| **Nov 25: KILL TEST** | (a) enable i6300esb, don't kick → QMP `WATCHDOG` + VM reset → `0x0c` reads `0x1200` after reboot. (b) 1 kHz host↔guest exchange through BAR2 by polling. (c) *Nice-to-have:* MSI-X doorbell → pulse | (a) or (b) fails → fall back to **RadGuard-RT** (Robotics & Medical). (c) fails → keep the polling design and don't fight it |
+| Nov 23–25 | Ubuntu + KVM, SDP 8.0, headless image, `scripts/run-qemu.sh` with both devices + QMP | `pci-tool` lists 8086:25ab and 1af4:1110; guest reads bytes the host wrote into BAR2 |
+| **Nov 26: KILL TEST** | (a) enable i6300esb, don't kick → QMP `WATCHDOG` + VM reset → `0x0c` reads `0x1200` after reboot. (b) 1 kHz host↔guest exchange through BAR2 by polling. (c) *Nice-to-have:* MSI-X doorbell → pulse | (a) or (b) fails → fall back to **RadGuard-RT** (Robotics & Medical). (c) fails → keep the polling design and don't fight it |
 | Nov 26–27 | `wdt-i6300esb` resmgr + tests; codelab draft written while building | `/dev/wdt0` passes tests |
 | Nov 28–30 | `devp-ivshmem` resmgr + bridge ABI + host bridge | 1 kHz exchange plus latency histogram |
 | Dec 1–3 | MuJoCo plant + `flightctl`. If a quadrotor hover isn't stable after 1 day, switch to an ROV depth-hold plant | Stable closed loop from QNX |
@@ -174,7 +174,7 @@ tether (CLI: build | run | demo | judge)   VERSIONS.md   LICENSE
 - **README:** For-judges table, a QNX-technologies table (API → file → test → trace), a Mermaid diagram and a 10-second bite GIF.
 - **Codelab:** "Your first QNX 8.0 PCI driver: a real hardware watchdog". Use the qnx/codelabs template, open a proposal issue, then the PR.
 - **SOFIE deadline-miss predictor ("AI warns, hardware decides"). APPROVED as a gated stretch.**
-  - **Pre-check (optional, ≤ 45 min, any evening after the Nov 25 gate; compile only, no training, no integration):**
+  - **Pre-check (optional, ≤ 45 min, any evening after the Nov 26 gate; compile only, no training, no integration):**
     1. Use your existing ROOT dev build of master.
     2. Generate a header for a dummy 8→16→1 MLP.
     3. `grep` it for `SOFIE_common.hxx`, which **must be absent**.

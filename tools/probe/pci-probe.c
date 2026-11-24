@@ -1,7 +1,7 @@
 /*
  * pci-probe: find the two TETHER devices through the QNX 8.0 PCI server and print their
  * location, BARs, IRQs and capability list. With -d it also dumps the start of the ivshmem
- * shared memory (BAR2), which is the Nov 24 exit check: the guest reads bytes the host wrote
+ * shared memory (BAR2), which is the environment exit check: the guest reads bytes the host wrote
  * into /dev/shm/tether.
  *
  * Copyright 2026 The TETHER authors. SPDX-License-Identifier: Apache-2.0

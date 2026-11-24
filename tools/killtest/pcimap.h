@@ -2,7 +2,7 @@
  * pcimap: find a PCI device through the QNX PCI server and map one of its BARs.
  * Copyright 2026 The TETHER authors. SPDX-License-Identifier: Apache-2.0
  *
- * Shared by the Nov 25 kill-test programs. UNTESTED on QNX: the PCI server API names are
+ * Shared by the Nov 26 kill-test programs. UNTESTED on QNX: the PCI server API names are
  * VERIFY-QNX-01 in docs/decisions.md until they compile against the SDP 8.0 headers.
  */
 #ifndef PCIMAP_H

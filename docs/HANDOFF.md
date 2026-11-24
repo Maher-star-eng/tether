@@ -8,6 +8,9 @@ Chat history stays on the machine where it happened. This file carries the state
 ## Read first
 `CLAUDE.md`, `docs/TETHER_PLAN.md` (Parts D and G), `docs/decisions.md`, this file, `docs/gates/`.
 
+## Schedule
+Environment milestone runs to **Nov 25**; the kill test is **Nov 26** (`docs/decisions.md` SCHED-01). The Dec 5 gate is unchanged.
+
 ## Where things stand
 
 | Piece | State | Tested how |
@@ -20,7 +23,7 @@ Chat history stays on the machine where it happened. This file carries the state
 | `host/qmp/qmp_watch.py` | QMP event logger (kill test a) | 3 tests against a fake QMP server |
 | `include/tether_bridge.h` + `host/bridge/abi.py` | Bridge ABI (plan B6) + Python mirror | Layout match, C↔Python round trip, 2-thread seqlock stress (0 torn) |
 | `tools/killtest/` | `wdt-bite` (a), `shm-pingpong` (b), host `shm_pingpong.py` | Guest programs: mock compile only. Host side: protocol test with a fake guest |
-| `docs/gates/2026-11-25.md` | Kill-test runbook | Status NOT RUN |
+| `docs/gates/2026-11-26.md` | Kill-test runbook | Status NOT RUN |
 
 Run all host tests: `scripts/test-host.sh` (on Windows: `PYTHON=python bash scripts/test-host.sh`).
 
@@ -30,13 +33,13 @@ Run all host tests: `scripts/test-host.sh` (on Windows: `PYTHON=python bash scri
 3. `qemu-system-x86_64 --version` → record in VERSIONS.md; close VERIFY-QEMU-INSTALLED.
 4. `scripts/test-host.sh` must pass.
 5. Source the SDP, `./tether build`, boot once with mkqnximage's own runner, copy its QEMU boot arguments into `build/image/qemu-base.args` (VERIFY-QNX-03), then `./tether run`.
-6. Build and run `tools/probe` → Nov 24 exit check (see `tools/probe/README.md`). Fix every VERIFY-QNX-01 name the real compiler rejects; record the fixes in `decisions.md`.
-7. Nov 25: follow `docs/gates/2026-11-25.md` exactly. Stop at the gate.
+6. Build and run `tools/probe` → environment exit check (by Nov 25) (see `tools/probe/README.md`). Fix every VERIFY-QNX-01 name the real compiler rejects; record the fixes in `decisions.md`.
+7. Nov 26: follow `docs/gates/2026-11-26.md` exactly. Stop at the gate.
 
 ## Waiting on Maher
 - Make the GitHub repo public? And should `docs/TETHER_PLAN.md` (rivals table, prize targets) be public?
-- Confirm the proposed kill-test (b) thresholds in `docs/gates/2026-11-25.md`.
-- Ubuntu dual-boot + QNX licence + SDP install (only Maher can do these).
+- Confirm the proposed kill-test (b) thresholds in `docs/gates/2026-11-26.md`.
+- Ubuntu on a second SSD + QNX licence + SDP install (only Maher can do these).
 
 ## Notes for whoever continues
 - The working copy on Windows moved from `Desktop\New folder` to `Desktop\tether` (no spaces: QNX makefiles dislike them). The old folder is a stale copy.

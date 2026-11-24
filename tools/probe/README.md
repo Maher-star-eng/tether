@@ -13,7 +13,7 @@ source ~/qnx800/qnxsdp-env.sh
 make -C tools/probe
 ```
 
-## Nov 24 exit check
+## Environment exit check (by Nov 25)
 
 1. On the host, before or after boot, write a marker into the shared memory:
    ```bash

@@ -1,4 +1,4 @@
-# Build the Nov 25 kill-test programs for an x86_64 QNX 8.0 guest.
+# Build the Nov 26 kill-test programs for an x86_64 QNX 8.0 guest.
 # Usage: source ~/qnx800/qnxsdp-env.sh && make -C tools/killtest
 # UNTESTED: qcc target name is VERIFY-QNX-05; PCI API names are VERIFY-QNX-01.
 CC     := qcc

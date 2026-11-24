@@ -15,9 +15,13 @@ Line numbers below refer to **master** unless stated. The installed QEMU version
 
 ---
 
+## SCHED: schedule changes
+
+**SCHED-01 (2026-11-24, decided by Maher).** Ubuntu goes on a second SSD instead of a partition of the Windows disk, so the environment milestone extends to Nov 25 and the kill test moves from Nov 25 to Nov 26. CLAUDE.md section 6 and plan Part D were updated to match. Later milestones keep their dates: work planned for Nov 26–30 was partly done early (watchdog register layer with tests, bridge ABI with its Python mirror, QMP listener, kill-test tools), which absorbs the day. The Dec 5 gate is unchanged.
+
 ## ENV: host environment
 
-**ENV-01 (open, blocks Nov 24 exit check).** The development machine on 2026-11-23 runs **Windows 11 Home 10.0.26300**, not Ubuntu.
+**ENV-01 (open, blocks the environment exit check).** The development machine on 2026-11-23 runs **Windows 11 Home 10.0.26300**, not Ubuntu.
 - CPU: Intel Core i7-14650HX, 16 cores / 24 threads. RAM: 31.6 GB (under the 32 GB Screen issue threshold, but the image stays headless anyway).
 - Disk: one 954 GB NVMe (GPT), 471 GB free on C:.
 - VT-x is on: Windows reports a running hypervisor and VBS status 2 (running), which needs VT-x. `Win32_Processor.VirtualizationFirmwareEnabled` reads False only because the Windows hypervisor hides VMX from the root partition.
@@ -25,7 +29,9 @@ Line numbers below refer to **master** unless stated. The installed QEMU version
 - Not installed: QEMU, QNX SDP 8.0 (`~/qnx800` absent), Ubuntu.
 - Installed: Python 3.12.10 (Windows), Git 2.56.0. Git's system config has `core.autocrlf=true`, so `.gitattributes` forces LF.
 
-The plan wants native Ubuntu + KVM and avoids WSL2 for timing (Part D, Part E). Which host to use is Maher's decision.
+The plan wants native Ubuntu + KVM and avoids WSL2 for timing (Part D, Part E).
+
+**DECISION (2026-11-24, Maher):** native Ubuntu on a **second SSD**. The laptop is an ASUS TUF Gaming F16 (FX608JMR); ASUS and a teardown list two M.2 2280 NVMe slots for this series (PCIe generation of the second slot not confirmed for this exact model). Windows stays untouched on its own disk.
 
 ---
 
@@ -101,15 +107,15 @@ themselves. Two of its claims matter soon and are **unconfirmed** (the page retu
 
 | ID | Item | How to check | Needed by |
 |---|---|---|---|
-| VERIFY-QEMU-INSTALLED | Installed QEMU version matches the behaviour above | `qemu-system-x86_64 --version`; diff its `wdt_i6300esb.c` and `ivshmem*.c` against this table | Nov 24 |
-| VERIFY-QNX-01 | (Docs agree for every name except where QNX-DOC-01/02 forced a fix; still needs a real compile.) QNX 8.0 names and signatures used by `tools/probe/pci-probe.c`. PCI: `<pci/pci.h>`, `pci_device_find`, `pci_device_attach`, `pci_attachFlags_DEFAULT`, `pci_device_read_ba`, `pci_reqType_e_UNSPECIFIED`, `pci_ba_t` fields (`addr`, `size`, `type`, `attr`, `bar_num`), `pci_device_read_irq`, `pci_device_cfg_rd8/16` (taking a `pci_bdf_t`), `pci_device_detach`, `pci_strerror`, `PCI_ERR_OK`, `PCI_BDF_NONE`, `PCI_CCODE_ANY`, `PCI_BUS/DEV/FUNC`, types `pci_vid_t`, `pci_did_t`, `pci_irq_t`, `int_t`, library `-lpci`. Memory: `mmap_device_memory`, `munmap_device_memory`, `PROT_NOCACHE`. (2026-11-23: the file compiles with `-Wall -Wextra -Werror` against a hand-written **mock** of these names on the Windows box. That proves only that the C is self-consistent, not that the names are right.) | Compile against the SDP headers; read `<pci/pci.h>` and the 8.0 PCI server docs | Nov 24 |
-| VERIFY-QNX-02 | `mkqnximage` options used by `scripts/build-image.sh` (`--type`, `--arch`, `--graphics`, `--build`) and what files it produces for QEMU | `mkqnximage --help`; the script refuses to run if an option is missing | Nov 24 |
-| VERIFY-QNX-03 | The QEMU command line mkqnximage uses to boot its image (kernel/IFS, disk, NIC model, machine type) | Run the image once with mkqnximage and copy its command into `build/image/qemu-base.args` | Nov 24 |
-| VERIFY-QNX-04 | QNX 8.0 boots and enumerates PCI on `-machine q35`. Risk: QNX's own QEMU command may use the `pc` machine with an IDE disk (QNX-DOC leads); if q35 cannot find the disk, compare with `pc` and ask Maher before switching | Boot; run `pci-tool -v` and `tools/probe/pci-probe` | Nov 24 |
-| VERIFY-QNX-05 | `qcc` target name for x86_64 on SDP 8.0 (`-Vgcc_ntox86_64` assumed) | `qcc -V` | Nov 24 |
-| VERIFY-QNX-06 | `mmap_device_memory()` on a 64-bit prefetchable BAR address returned by `pci_device_read_ba()` | `pci-probe -d` on BAR2 | Nov 24 |
-| VERIFY-QNX-07 | Clock period and timer options for a 1 kHz loop. `ClockPeriod()` cannot change it (QNX-DOC-05); tick and `TIMER_TOLERANCE` are leads | `cat /proc/config` (or equivalent) in the guest, then the kill-test (b) wake-up numbers | Nov 25 |
-| VERIFY-QNX-08 | Enabling MSI-X with `pci_device_cfg_cap_enable()` and vector numbering | 8.0 PCI server MSI docs | Nov 25 (c) |
+| VERIFY-QEMU-INSTALLED | Installed QEMU version matches the behaviour above | `qemu-system-x86_64 --version`; diff its `wdt_i6300esb.c` and `ivshmem*.c` against this table | Nov 25 |
+| VERIFY-QNX-01 | (Docs agree for every name except where QNX-DOC-01/02 forced a fix; still needs a real compile.) QNX 8.0 names and signatures used by `tools/probe/pci-probe.c`. PCI: `<pci/pci.h>`, `pci_device_find`, `pci_device_attach`, `pci_attachFlags_DEFAULT`, `pci_device_read_ba`, `pci_reqType_e_UNSPECIFIED`, `pci_ba_t` fields (`addr`, `size`, `type`, `attr`, `bar_num`), `pci_device_read_irq`, `pci_device_cfg_rd8/16` (taking a `pci_bdf_t`), `pci_device_detach`, `pci_strerror`, `PCI_ERR_OK`, `PCI_BDF_NONE`, `PCI_CCODE_ANY`, `PCI_BUS/DEV/FUNC`, types `pci_vid_t`, `pci_did_t`, `pci_irq_t`, `int_t`, library `-lpci`. Memory: `mmap_device_memory`, `munmap_device_memory`, `PROT_NOCACHE`. (2026-11-23: the file compiles with `-Wall -Wextra -Werror` against a hand-written **mock** of these names on the Windows box. That proves only that the C is self-consistent, not that the names are right.) | Compile against the SDP headers; read `<pci/pci.h>` and the 8.0 PCI server docs | Nov 25 |
+| VERIFY-QNX-02 | `mkqnximage` options used by `scripts/build-image.sh` (`--type`, `--arch`, `--graphics`, `--build`) and what files it produces for QEMU | `mkqnximage --help`; the script refuses to run if an option is missing | Nov 25 |
+| VERIFY-QNX-03 | The QEMU command line mkqnximage uses to boot its image (kernel/IFS, disk, NIC model, machine type) | Run the image once with mkqnximage and copy its command into `build/image/qemu-base.args` | Nov 25 |
+| VERIFY-QNX-04 | QNX 8.0 boots and enumerates PCI on `-machine q35`. Risk: QNX's own QEMU command may use the `pc` machine with an IDE disk (QNX-DOC leads); if q35 cannot find the disk, compare with `pc` and ask Maher before switching | Boot; run `pci-tool -v` and `tools/probe/pci-probe` | Nov 25 |
+| VERIFY-QNX-05 | `qcc` target name for x86_64 on SDP 8.0 (`-Vgcc_ntox86_64` assumed) | `qcc -V` | Nov 25 |
+| VERIFY-QNX-06 | `mmap_device_memory()` on a 64-bit prefetchable BAR address returned by `pci_device_read_ba()` | `pci-probe -d` on BAR2 | Nov 25 |
+| VERIFY-QNX-07 | Clock period and timer options for a 1 kHz loop. `ClockPeriod()` cannot change it (QNX-DOC-05); tick and `TIMER_TOLERANCE` are leads | `cat /proc/config` (or equivalent) in the guest, then the kill-test (b) wake-up numbers | Nov 26 |
+| VERIFY-QNX-08 | Enabling MSI-X with `pci_device_cfg_cap_enable()` and vector numbering | 8.0 PCI server MSI docs | Nov 26 (c) |
 | VERIFY-QNX-09 | `SCHED_SPORADIC` parameter names | 8.0 docs | Dec 1 |
 | VERIFY-QNX-10 | HAM API names (`ham_attach`, `ham_condition`, `ham_action_restart`, `ham_heartbeat`, ...) | 8.0 HAM docs | Dec 4 |
 | VERIFY-QNX-11 | `procmgr_ability()` ability names for dropping privileges | 8.0 docs | Dec 8 |
