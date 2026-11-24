@@ -306,10 +306,54 @@ class HoverClosedLoopTests(unittest.TestCase):
         self.assertEqual(parsed_file["label"], "MuJoCo sim on host")
         self.assertIn("mujoco_version", parsed_file)
         self.assertEqual(parsed_file["steps"], 8_000)
+        self.assertEqual(parsed_file["pushes"], 0)
         self.assertLess(parsed_file["final_error_m"], 0.05)
         print(
             f"  [7 cli_main] rc={rc} final_err={parsed_file['final_error_m']:.4f}m "
             f"max_err_settled={parsed_file['max_error_after_settling_m']:.4f}m"
+        )
+
+    def test_8_push_every_and_start_delay_headless(self) -> None:
+        rep = run_hover_mod.run_scenario(
+            seconds=12.0,
+            ref_pos=(0.0, 0.0, 1.0),
+            yaw_deg=0.0,
+            push_n=2.0,
+            view=False,
+            push_every=3.0,
+        )
+        self.assertGreaterEqual(rep["pushes"], 3)
+        self.assertEqual(rep["pushes"], 3)
+        self.assertGreater(rep["max_tilt_deg"], 3.0)
+        self.assertLess(rep["max_tilt_deg"], 30.0)
+
+        # start_delay applies only in --view mode; headless default metrics are unchanged.
+        m_default = run_hover_mod.run_scenario()
+        m_no_delay = run_hover_mod.run_scenario(start_delay=0.0)
+        m_long_delay = run_hover_mod.run_scenario(start_delay=9.0)
+        self.assertEqual(m_default, m_no_delay)
+        self.assertEqual(m_default, m_long_delay)
+        self.assertEqual(m_default["pushes"], 0)
+
+        # Verify CLI parsing of --push-every, --start-delay, and --exit-when-done.
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = run_hover_mod.main(
+                [
+                    "--seconds", "12",
+                    "--push-n", "2",
+                    "--push-every", "3",
+                    "--start-delay", "5",
+                    "--exit-when-done",
+                ]
+            )
+        self.assertEqual(rc, 0)
+        cli_rep = json.loads(buf.getvalue().strip())
+        self.assertEqual(cli_rep["pushes"], rep["pushes"])
+        self.assertEqual(cli_rep["max_tilt_deg"], rep["max_tilt_deg"])
+        print(
+            f"  [8 push_every] pushes={rep['pushes']} max_tilt={rep['max_tilt_deg']:.2f}deg "
+            f"headless_delay_invariant={m_default == m_long_delay}"
         )
 
 

@@ -3,14 +3,18 @@
 
 Usage:
   python3 host/sim/run_hover.py [--seconds 10] [--ref X Y Z] [--yaw-deg 0]
-                                [--push-n 0] [--view] [--json PATH]
+                                [--push-n 0] [--push-every S] [--view]
+                                [--start-delay 3.0] [--exit-when-done] [--json PATH]
 """
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 from contextlib import nullcontext
+import ctypes
 import json
 import math
+import os
 from pathlib import Path
 import platform
 import sys
@@ -29,8 +33,118 @@ import plant as plant_mod  # noqa: E402
 
 PUSH_START_S: float = 5.0
 PUSH_DURATION_S: float = 0.2
+DEFAULT_START_DELAY_S: float = 3.0
 SAT_EPS: float = 1e-6
 VIEW_SYNC_STRIDE: int = 16  # ~62.5 Hz viewer refresh at 1 kHz physics
+SW_MAXIMIZE: int = 3
+
+
+def _focus_viewer_window(timeout_s: float = 3.0) -> bool:
+    """Best-effort on Windows: maximize and foreground the MuJoCo viewer window."""
+    if sys.platform != "win32":
+        return False
+    try:
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        enum_proc_t = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        user32.EnumWindows.argtypes = [enum_proc_t, wintypes.LPARAM]
+        user32.EnumWindows.restype = wintypes.BOOL
+        user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+        user32.FindWindowW.restype = wintypes.HWND
+        user32.IsWindowVisible.argtypes = [wintypes.HWND]
+        user32.IsWindowVisible.restype = wintypes.BOOL
+        user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+        user32.GetWindowTextLengthW.restype = ctypes.c_int
+        user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetWindowTextW.restype = ctypes.c_int
+        user32.GetWindowThreadProcessId.argtypes = [
+            wintypes.HWND,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+        user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+        user32.ShowWindow.restype = wintypes.BOOL
+        user32.BringWindowToTop.argtypes = [wintypes.HWND]
+        user32.BringWindowToTop.restype = wintypes.BOOL
+        user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+        user32.SetForegroundWindow.restype = wintypes.BOOL
+
+        my_pid = os.getpid()
+        deadline = time.perf_counter() + max(0.0, timeout_s)
+
+        while True:
+            own_matches: list[tuple[int, str]] = []
+            any_matches: list[tuple[int, str]] = []
+
+            @enum_proc_t
+            def _visit(hwnd: int | None, _lparam: int) -> bool:
+                if not hwnd or not user32.IsWindowVisible(hwnd):
+                    return True
+                length = int(user32.GetWindowTextLengthW(hwnd))
+                if length <= 0:
+                    return True
+                buf = ctypes.create_unicode_buffer(length + 1)
+                user32.GetWindowTextW(hwnd, buf, length + 1)
+                title = buf.value
+                if title.startswith("MuJoCo"):
+                    pid = wintypes.DWORD(0)
+                    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                    if int(pid.value) == my_pid:
+                        own_matches.append((int(hwnd), title))
+                    else:
+                        any_matches.append((int(hwnd), title))
+                return True
+
+            user32.EnumWindows(_visit, 0)
+
+            target: tuple[int, str] | None = None
+            if own_matches:
+                target = own_matches[0]
+            elif any_matches:
+                target = any_matches[0]
+            else:
+                for exact_title in ("MuJoCo : tether_quad", "MuJoCo"):
+                    found = user32.FindWindowW(None, exact_title)
+                    if found and user32.IsWindowVisible(found):
+                        target = (int(found), exact_title)
+                        break
+
+            if target is not None:
+                hwnd_val, win_title = target
+                user32.ShowWindow(hwnd_val, SW_MAXIMIZE)
+                user32.BringWindowToTop(hwnd_val)
+                fg_ok = bool(user32.SetForegroundWindow(hwnd_val))
+                status = (
+                    "maximized and brought to foreground"
+                    if fg_ok
+                    else "maximized (SetForegroundWindow returned false)"
+                )
+                print(
+                    f"[run_hover] Viewer window '{win_title}' {status}.",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                return fg_ok
+
+            if time.perf_counter() >= deadline:
+                print(
+                    "[run_hover] Viewer window not found within "
+                    f"{timeout_s:.1f}s; continuing without focus.",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                return False
+
+            time.sleep(0.05)
+    except Exception as exc:
+        print(
+            f"[run_hover] Viewer window focus failed ({exc}); continuing.",
+            file=sys.stderr,
+            flush=True,
+        )
+        return False
 
 
 def _pos_err(pos: tuple[float, float, float], ref: tuple[float, float, float]) -> float:
@@ -55,9 +169,17 @@ def run_scenario(
     yaw_deg: float = 0.0,
     push_n: float = 0.0,
     view: bool = False,
+    push_every: float = 0.0,
+    start_delay: float = DEFAULT_START_DELAY_S,
+    exit_when_done: bool = False,
+    on_complete: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     if seconds <= 0.0:
         raise ValueError(f"--seconds must be > 0, got {seconds}")
+    if push_every < 0.0:
+        raise ValueError(f"--push-every must be >= 0, got {push_every}")
+    if start_delay < 0.0:
+        raise ValueError(f"--start-delay must be >= 0, got {start_delay}")
 
     p = plant_mod.QuadPlant()
     dt = p.dt
@@ -66,13 +188,29 @@ def run_scenario(
     settle_step = int(round(settle_s / dt))
     ref_yaw = math.radians(yaw_deg)
 
+    next_push_step: int | None = int(round(PUSH_START_S / dt)) if push_n != 0.0 else None
+    push_sign = 1.0
+    pushes_scheduled = 0
+
+    def _maybe_trigger_push(flight_step: int, count_metric: bool) -> int:
+        nonlocal next_push_step, push_sign, pushes_scheduled
+        if next_push_step is None or flight_step != next_push_step:
+            return 0
+        p.schedule_push((push_sign * push_n, 0.0, 0.0), duration_s=PUSH_DURATION_S)
+        push_sign = -push_sign
+        pushes_scheduled += 1
+        if push_every > 0.0:
+            next_push_s = PUSH_START_S + pushes_scheduled * push_every
+            next_push_step = int(round(next_push_s / dt))
+        else:
+            next_push_step = None
+        return 1 if count_metric else 0
+
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         lib_path = hover_c.build_lib(Path(tmp))
         ctl = hover_c.HoverController(lib_path, p.params())
         p.reset()
         ctl.reset()
-        if push_n != 0.0:
-            p.schedule_push((push_n, 0.0, 0.0), duration_s=PUSH_DURATION_S, start_s=PUSH_START_S)
 
         sat_low = [0, 0, 0, 0]
         sat_high = [0, 0, 0, 0]
@@ -81,6 +219,7 @@ def run_scenario(
         max_err_after_settle = 0.0
         settled_samples = 0
         steps_executed = 0
+        pushes = 0
 
         if view:
             from mujoco import viewer as mj_viewer
@@ -90,10 +229,32 @@ def run_scenario(
             viewer_cm = nullcontext(None)
 
         with viewer_cm as viewer:
+            if viewer is not None:
+                viewer.sync()
+                _focus_viewer_window(timeout_s=3.0)
+
+                delay_steps = int(round(start_delay / dt))
+                if delay_steps > 0:
+                    delay_wall_start = time.perf_counter()
+                    for d_idx in range(delay_steps):
+                        if not viewer.is_running():
+                            break
+                        p.set_motors((0.0, 0.0, 0.0, 0.0))
+                        p.step(1)
+                        if d_idx % VIEW_SYNC_STRIDE == 0 or d_idx + 1 == delay_steps:
+                            viewer.sync()
+                            target_wall = delay_wall_start + (d_idx + 1) * dt
+                            rem = target_wall - time.perf_counter()
+                            if rem > 0.0:
+                                time.sleep(rem)
+                ctl.reset()
+
             wall_start = time.perf_counter()
             for step_idx in range(total_steps):
                 if viewer is not None and not viewer.is_running():
                     break
+
+                pushes += _maybe_trigger_push(step_idx, count_metric=True)
 
                 u = ctl.step(p.state(), ref_pos, ref_yaw, dt)
                 step_sat = False
@@ -127,36 +288,65 @@ def run_scenario(
                     if rem > 0.0:
                         time.sleep(rem)
 
+            st_final = p.state()
+            final_err = _pos_err(st_final.pos, ref_pos)
+            final_yaw_err = _yaw_err_deg(st_final.quat, ref_yaw)
+            if settled_samples == 0:
+                max_err_after_settle = final_err
+
+            metrics: dict[str, Any] = {
+                "tool": "run_hover.py",
+                "label": "MuJoCo sim on host",
+                "mujoco_version": mujoco.__version__,
+                "python_version": platform.python_version(),
+                "seconds": round(steps_executed * dt, 6),
+                "steps": steps_executed,
+                "ref_pos": [ref_pos[0], ref_pos[1], ref_pos[2]],
+                "yaw_deg": yaw_deg,
+                "push_n": push_n,
+                "push_every_s": push_every,
+                "pushes": pushes,
+                "settle_time_s": round(settle_s, 3),
+                "final_error_m": round(final_err, 6),
+                "final_yaw_error_deg": round(final_yaw_err, 4),
+                "max_error_after_settling_m": round(max_err_after_settle, 6),
+                "max_tilt_deg": round(max_tilt, 4),
+                "motor_saturation_counts": {
+                    "low": sat_low,
+                    "high": sat_high,
+                    "total_motor_events": sum(sat_low) + sum(sat_high),
+                    "steps_with_any_motor_saturated": sat_any_steps,
+                },
+            }
+
+            if on_complete is not None:
+                on_complete(metrics)
+
+            if viewer is not None and not exit_when_done and viewer.is_running():
+                print(
+                    "[run_hover] Scenario finished; holding hover until viewer is closed "
+                    "(pass --exit-when-done to exit automatically).",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                hold_wall_start = time.perf_counter()
+                hold_idx = 0
+                while viewer.is_running():
+                    _maybe_trigger_push(total_steps + hold_idx, count_metric=False)
+                    u = ctl.step(p.state(), ref_pos, ref_yaw, dt)
+                    p.set_motors(u)
+                    p.step(1)
+                    hold_idx += 1
+                    if hold_idx % VIEW_SYNC_STRIDE == 0:
+                        viewer.sync()
+                        target_wall = hold_wall_start + hold_idx * dt
+                        rem = target_wall - time.perf_counter()
+                        if rem > 0.0:
+                            time.sleep(rem)
+
             p.clear_wrench()
 
-    st_final = p.state()
-    final_err = _pos_err(st_final.pos, ref_pos)
-    final_yaw_err = _yaw_err_deg(st_final.quat, ref_yaw)
-    if settled_samples == 0:
-        max_err_after_settle = final_err
-
-    return {
-        "tool": "run_hover.py",
-        "label": "MuJoCo sim on host",
-        "mujoco_version": mujoco.__version__,
-        "python_version": platform.python_version(),
-        "seconds": round(steps_executed * dt, 6),
-        "steps": steps_executed,
-        "ref_pos": [ref_pos[0], ref_pos[1], ref_pos[2]],
-        "yaw_deg": yaw_deg,
-        "push_n": push_n,
-        "settle_time_s": round(settle_s, 3),
-        "final_error_m": round(final_err, 6),
-        "final_yaw_error_deg": round(final_yaw_err, 4),
-        "max_error_after_settling_m": round(max_err_after_settle, 6),
-        "max_tilt_deg": round(max_tilt, 4),
-        "motor_saturation_counts": {
-            "low": sat_low,
-            "high": sat_high,
-            "total_motor_events": sum(sat_low) + sum(sat_high),
-            "steps_with_any_motor_saturated": sat_any_steps,
-        },
-    }
+    return metrics
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -180,27 +370,52 @@ def main(argv: list[str] | None = None) -> int:
         help="world-x disturbance force (N) applied at t = 5.0 s for 0.2 s",
     )
     parser.add_argument(
+        "--push-every",
+        type=float,
+        default=0.0,
+        metavar="S",
+        help="repeat the push every S seconds after the first, alternating +x and -x (0 = off)",
+    )
+    parser.add_argument(
         "--view",
         action="store_true",
         help="open interactive MuJoCo passive viewer paced to real time",
     )
+    parser.add_argument(
+        "--start-delay",
+        type=float,
+        default=DEFAULT_START_DELAY_S,
+        metavar="S",
+        help="in --view mode, hold on the ground with motors off for S seconds before takeoff",
+    )
+    parser.add_argument(
+        "--exit-when-done",
+        action="store_true",
+        help="in --view mode, close the viewer automatically when --seconds elapses",
+    )
     parser.add_argument("--json", metavar="PATH", help="also write the JSON line to PATH")
     args = parser.parse_args(argv)
 
+    def _emit_metrics(m: dict[str, Any]) -> None:
+        line = json.dumps(m)
+        print(line, flush=True)
+        if args.json:
+            out_path = Path(args.json)
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(line + "\n", encoding="utf-8")
+
     ref_tuple = (float(args.ref[0]), float(args.ref[1]), float(args.ref[2]))
-    metrics = run_scenario(
+    run_scenario(
         seconds=float(args.seconds),
         ref_pos=ref_tuple,
         yaw_deg=float(args.yaw_deg),
         push_n=float(args.push_n),
         view=bool(args.view),
+        push_every=float(args.push_every),
+        start_delay=float(args.start_delay),
+        exit_when_done=bool(args.exit_when_done),
+        on_complete=_emit_metrics,
     )
-    line = json.dumps(metrics)
-    print(line)
-    if args.json:
-        out_path = Path(args.json)
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(line + "\n", encoding="utf-8")
     return 0
 
 
