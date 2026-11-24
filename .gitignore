@@ -54,3 +54,6 @@ id_ed25519*
 *.swp
 .DS_Store
 Thumbs.db
+
+# MuJoCo writes this when the simulation goes unstable
+MUJOCO_LOG.TXT

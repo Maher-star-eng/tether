@@ -131,6 +131,27 @@ themselves. Two of its claims matter soon and are **unconfirmed** (the page retu
 - **Test strength:** a deliberately broken drone (yaw signs flipped in the model only) ends 159 deg off target, against a 5 deg test limit, so the yaw test detects sign errors. `plant.params()` also refuses a model with wrong yaw signs.
 - **Provenance:** model, plant, controller and tests were written by Gemini (Antigravity, `gemini-4-carbon-high`) from Claude's spec; Claude compiled them with `-Wall -Wextra -Werror -Wconversion`, ran the tests and the mutation check.
 
+## BRIDGE: field meanings and the host ESC (2026-11-24)
+
+No layout change; ABI version stays 1.
+
+- **DECISION (BRIDGE-01, heartbeat):** `cmd.heartbeat` = the frame number (`host_seq / 2`) of the state the guest used to compute that command, as the kill-test ping-pong already does. The host derives the command age in frames (current frame minus heartbeat). A guest that is alive but stuck on an old frame shows up as a growing age.
+- **DECISION (BRIDGE-02, safe-state flag):** `hdr.flags` bit 0 (`safe_state_req`) is written only by the guest and means "guest asks the host for safe state". The host only reads it. The host writes the header only on a fresh buffer (bad magic or version), never under a running guest, so it can't reset the sequence counters.
+- **DECISION (BRIDGE-03, fresh command):** a command is fresh when `read_cmd()` returns a `guest_seq` different from the last one the host accepted. A command is valid when all four motors are finite and within [0, 1]. Invalid commands are never applied.
+- **DECISION (ESC-01, host ESC policy):** the host ESC model holds the last valid command while the guest is silent (plan B9: tiers 1 and 2 recover in ms). It enters safe state on a QMP `WATCHDOG` event (tier 3) or on the guest's `safe_state_req` (tier 2). In safe state an independent host controller levels the drone, descends at 0.4 m/s and disarms after touchdown. Control returns to the guest only after landing, and only after 200 consecutive fresh valid commands (200 ms at 1 kHz). Three edge rules, added after review:
+  - A trigger while DISARMED or LANDED is logged and ignored, because motors off is already the safe state.
+  - Safe state entered while the drone is still on the floor outputs zero motors at once and never lifts off.
+  - Floor contact with tilt above 60 deg counts as a crash: motors go to zero immediately and stay there.
+- **Result (FTTI-01, MuJoCo sim on host, alt 1.0 m, 10 ms sweep):**
+  - cut_all: FTTI 0.31 s.
+  - motor0_dead (command fault): FTTI 0.14 s.
+  - hold_last: FTTI ≥ 2.0 s (the sweep limit), with or without a 1 N wind. Under a 1 N wind the hazard is drift (0.5 m at 1.0 s), not a crash.
+  - Consequence for the ESC-01 hold policy: a whole-system stall leaves the motors at the last command, so the watchdog's detect-and-react time is budgeted against hold_last, while cut_all (0.31 s) is the bound if the ESC ever loses its command entirely.
+  - The detection side gets measured in QEMU (C2); the safety one-pager (C4) does the comparison.
+  - Details: `tools/ftti/README.md`, `results/ftti-sim-*.json`.
+- **Provenance and test strength:** `esc.py`, `safe_descent.py`, `sim_bridge.py`, `fake_flightctl.py`, `tools/ftti/` and their tests were written by Gemini (`gemini-4-carbon-high`) from Claude's spec, in two rounds, the second fixing six review findings. Claude ran all 38 Python host tests and the 65 C checks, plus 15 deliberate mutations (wrong arming count, accepting NaN, ignoring the QMP event, a too-fast descent, never disarming, no crash cutoff, ignoring wind, ...); all 15 were caught. A 20 s realtime run with the separate-process guest did stall → fake-wdt at +300 ms → touchdown at 0.14 m/s → re-arm 200 ms after resume → back at 1.03 m.
+- **DECISION (ESC-02, fake watchdog):** for runs without QEMU (the Windows box, tests), `sim_bridge --fake-wdt-ms N` emulates the i6300esb on the host. It is logged as `src: "fake-wdt"`, and its numbers are never reported as watchdog measurements.
+
 ## Design notes derived from the facts above
 
 - **DECISION (driver register access):** `wdt-i6300esb` uses 8-bit config writes for LOCK, 16-bit config writes for CONFIG, 32-bit MMIO writes for preloads, 16-bit MMIO writes for kick and flag clear, and a 16-bit MMIO read for boot cause (QEMU-WDT-03, -04, -07, -08).
