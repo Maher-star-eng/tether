@@ -1,5 +1,5 @@
 # TETHER: Master Plan, A to Z
-**Version:** 2026-11-23 (schedule change 2026-11-24: environment milestone extended to Nov 25, kill test moved to Nov 26; see `docs/decisions.md` SCHED-01) · **Owner:** Maher · **Audience:** Claude Code, plus Maher as reviewer
+**Version:** 2026-11-23 (schedule change 2026-11-24: environment milestone extended to Nov 25, kill test moved to Nov 26; see `docs/decisions.md` SCHED-01; schedule change 2026-11-27: kill test moved to Nov 28, see SCHED-02) · **Owner:** Maher · **Audience:** Claude Code, plus Maher as reviewer
 **Put this file at:** `docs/TETHER_PLAN.md`. Keep `CLAUDE.md` in the repo root; it is the short brief.
 
 > **TETHER: a real-time robot that survives its own crash.** Two new QNX 8.0 PCI drivers tie a QNX
@@ -182,7 +182,7 @@ No winner so far has been a pure driver or BSP project. That is why TETHER wraps
 - **BARs:** BAR0 registers (0x00 interrupt mask, 0x04 interrupt status, 0x08 IVPosition, 0x0c doorbell), BAR1 MSI-X table (doorbell device only), BAR2 shared memory.
 - **Transport modes (same ABI for both):**
   1. **Polling (MVP, always works):** `ivshmem-plain`. A 1 kHz QNX timer pulse polls a sequence counter in BAR2.
-  2. **Doorbell (upgrade, only if the Nov 26 test (c) passes):** `ivshmem-doorbell` **always uses MSI-X**; there is no `msi=off`. Enable MSI-X with `pci_device_cfg_cap_enable()`, then `InterruptAttachEvent()` → pulse.
+  2. **Doorbell (upgrade, only if the Nov 28 test (c) passes):** `ivshmem-doorbell` **always uses MSI-X**; there is no `msi=off`. Enable MSI-X with `pci_device_cfg_cap_enable()`, then `InterruptAttachEvent()` → pulse.
 - **devctl API:**
 
   | devctl | Direction | Purpose |
@@ -349,7 +349,7 @@ Add a one-paragraph shift-left framing in Impact.
 
 ### C7. Codelab and PR to the official catalog (1 h · Dec 11–13)
 - **Title:** "Your first QNX 8.0 PCI driver: a real hardware watchdog".
-- **Format:** the qnx/codelabs `markdown/markdown-template.md` metadata format. Write the draft **while building** the watchdog driver (Nov 26–27).
+- **Format:** the qnx/codelabs `markdown/markdown-template.md` metadata format. Write the draft **while building** the watchdog driver (Nov 28–29).
 - **Sections:**
   1. Prerequisites
   2. Boot QNX in QEMU with an i6300esb
@@ -371,7 +371,7 @@ Add a one-paragraph shift-left framing in Impact.
   - **a test shows the controller getting `EPERM`.**
 
 ### C9. SOFIE deadline-miss predictor (approved gated stretch: "AI warns, hardware decides")
-- **Pre-check (optional, ≤45 min, any evening after Nov 26; compile only):**
+- **Pre-check (optional, ≤45 min, any evening after Nov 28; compile only):**
   1. Use Maher's ROOT master dev build to generate a dummy 8→16→1 MLP header.
   2. `grep` for `SOFIE_common.hxx`; it must be **absent**.
   3. Compile it with `qcc` for x86_64 QNX against a hand-written column-major `extern "C" sgemm_`.
@@ -412,9 +412,9 @@ Add a one-paragraph shift-left framing in Impact.
 | Date | Goal | Tasks | Exit check |
 |---|---|---|---|
 | **Nov 23–25** | Environment | Native Ubuntu + KVM (avoid WSL2 for timing); QNX SDP 8.0; `mkqnximage` headless x86_64 image; `scripts/run-qemu.sh` with i6300esb + ivshmem-plain + QMP; `tools/probe/pci-probe.c`; repo skeleton, LICENSE, `.gitignore`; read the installed QEMU's model sources → `decisions.md` | `pci-tool`/the probe lists 8086:25ab and 1af4:1110; the guest reads bytes the host wrote to `/dev/shm/tether` |
-| **Nov 26: KILL TEST** | Feasibility | **(a)** enable i6300esb and don't kick → QMP `WATCHDOG` + VM reset → 0x0c reads 0x1200 after reboot. **(b)** 1 kHz host↔guest exchange through BAR2 by polling. **(c)** *optional:* ivshmem-doorbell MSI-X → pulse | Write `docs/gates/2026-11-26.md`. **(a) or (b) fails → NO-GO → RadGuard-RT fallback** (Maher decides). (c) fails → GO with polling |
-| Nov 26–27 | Watchdog driver | `wdt-i6300esb` resmgr, devctls, boot cause, tests; **codelab draft in parallel** | Tests pass on QEMU |
-| Nov 28–30 | Bridge driver | `devp-ivshmem` resmgr, ABI header, host bridge, event ring, time sync; doorbell mode only if (c) passed | 1 kHz exchange plus jitter histogram |
+| **Nov 28: KILL TEST** | Feasibility | **(a)** enable i6300esb and don't kick → QMP `WATCHDOG` + VM reset → 0x0c reads 0x1200 after reboot. **(b)** 1 kHz host↔guest exchange through BAR2 by polling. **(c)** *optional:* ivshmem-doorbell MSI-X → pulse | Write `docs/gates/2026-11-28.md`. **(a) or (b) fails → NO-GO → RadGuard-RT fallback** (Maher decides). (c) fails → GO with polling |
+| Nov 28–29 | Watchdog driver | `wdt-i6300esb` resmgr, devctls, boot cause, tests; **codelab draft in parallel** | Tests pass on QEMU |
+| Nov 29–30 | Bridge driver | `devp-ivshmem` resmgr, ABI header, host bridge, event ring, time sync; doorbell mode only if (c) passed | 1 kHz exchange plus jitter histogram |
 | Dec 1–3 | Plant and controller | MuJoCo plant, `flightctl` (`SCHED_SPORADIC`), basic dashboard | Stable closed loop. **Dec 2 check:** if hover is unstable, switch to an ROV depth-hold plant |
 | Dec 4–5 | Safety layers | Kicker health gating, HAM config, `seu-inject`, fault channel, QMP listener + ESC safe state | **GATE Dec 5:** the full scripted demo passes 3× in a row → `docs/gates/2026-12-05.md` |
 | Dec 6–9 | Evidence | `tether-latency` (Dec 6); campaign runner + overnight runs (Dec 7–9); boot cause + least privilege (Dec 8–9) | Results committed |
@@ -435,13 +435,13 @@ Add a one-paragraph shift-left framing in Impact.
 |---|---|---|---|
 | Time overrun (MVP ≈90 of 80–110 h) | High | Gates, the cut list, the not-adding list | Dec 5 |
 | Scope creep | High | Part G rule 2; `docs/future-work.md` | Every session |
-| Doorbell MSI-X fails in the QNX 8.0 guest | Medium | Polling mode (same demo) | Nov 26 |
+| Doorbell MSI-X fails in the QNX 8.0 guest | Medium | Polling mode (same demo) | Nov 28 |
 | Quadrotor hover unstable | Medium | ROV depth-hold plant | Dec 2 |
 | KVM or timing issues under WSL2 | Medium | Native Ubuntu dual-boot | Nov 23 |
 | Timer resolution too coarse for 1 kHz | Medium | `ClockPeriod`/timer options; or run a 500 Hz loop and say so | Nov 24–25 |
 | "Why a driver for an emulated chip?" | Medium | Test-rig framing + B3 facts | Write-up |
 | A rival ships an ivshmem bridge | Medium | Push the public repo early; weekly GitHub check | Weekly |
-| Devices not enumerated, or image can't take devices | Low–medium | Raw `qemu-system-x86_64` command line; fallback RadGuard-RT | Nov 26 |
+| Devices not enumerated, or image can't take devices | Low–medium | Raw `qemu-system-x86_64` command line; fallback RadGuard-RT | Nov 28 |
 | Installed QEMU differs from master | Low | Read the installed version's source | Nov 24 |
 | "Not built with the DDK" | Low | Write-up names the QNX driver frameworks used | Write-up |
 | Screen issue on hosts with more than 32 GB of RAM | Low | Headless image | Nov 23 |
@@ -490,7 +490,7 @@ Add a one-paragraph shift-left framing in Impact.
    - the demo script is the integration test
 10. **Commits:** small and descriptive. Push the public repo **early** (to establish priority) with an Apache-2.0 LICENSE.
 11. **Gates:**
-    - Stop at Nov 26, Dec 5 and Dec 8.
+    - Stop at Nov 28, Dec 5 and Dec 8.
     - Write `docs/gates/<date>.md` with commands, outputs and a verdict.
     - **Never continue past a failed gate without Maher's decision.**
 12. **Ask before:**
@@ -501,7 +501,7 @@ Add a one-paragraph shift-left framing in Impact.
 13. **Time boxes:** at 150% of an estimate, stop and report options.
 14. **Documentation as you go:**
     - `decisions.md` updated in the same commit as the code it explains
-    - the codelab drafted during Nov 26–27
+    - the codelab drafted during Nov 28–29
     - `results/` committed with versions
 15. **End of session:** report what was done, real outputs, what's next and any blockers, in ≤10 bullets.
 
@@ -514,7 +514,7 @@ Add a one-paragraph shift-left framing in Impact.
 You are my engineering partner for TETHER, my QNX Global Hackathon 2026 entry (submission Dec 14).
 Read CLAUDE.md and docs/TETHER_PLAN.md completely before doing anything.
 
-1. Summarise back to me, in at most 10 bullets: the project, the Nov 26 kill test, and the rules in Part G.
+1. Summarise back to me, in at most 10 bullets: the project, the Nov 28 kill test, and the rules in Part G.
 2. Check my machine and report: OS, /dev/kvm, QEMU version, Python version, whether QNX SDP 8.0 is installed
    (~/qnx800) and whether qnxsdp-env.sh sources cleanly. Do not install anything yet; list what is missing.
 3. For the installed QEMU version, confirm the i6300esb and ivshmem behaviour described in Part B
@@ -542,7 +542,7 @@ Stop when the exit check passes or a step exceeds its time box by 50%, then repo
 ```
 NOV 26 KILL TEST: Run the kill test exactly as Part D defines: (a) un-kicked i6300esb -> QMP WATCHDOG + reset
 -> 0x0c reads 0x1200 after reboot; (b) 1 kHz host<->guest exchange via BAR2 polling; (c) optional MSI-X doorbell -> pulse.
-Write docs/gates/2026-11-26.md with commands, outputs and verdict GO / GO-with-polling / NO-GO. Stop there.
+Write docs/gates/2026-11-28.md with commands, outputs and verdict GO / GO-with-polling / NO-GO. Stop there.
 ```
 ```
 DEC 5 GATE: Run the full scripted demo (fly -> crash -> hang -> stall -> bite -> safe descent -> reboot -> resume)

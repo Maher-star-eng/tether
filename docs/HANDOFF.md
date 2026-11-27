@@ -9,7 +9,7 @@ Chat history stays on the machine where it happened. This file carries the state
 `CLAUDE.md`, `docs/TETHER_PLAN.md` (Parts D and G), `docs/decisions.md`, this file, `docs/gates/`.
 
 ## Schedule
-Environment milestone runs to **Nov 25**; the kill test is **Nov 26** (`docs/decisions.md` SCHED-01). The Dec 5 gate is unchanged.
+Environment milestone runs to **Nov 25**; the kill test is **Nov 28** (`docs/decisions.md` SCHED-01, SCHED-02). The Dec 5 gate is unchanged.
 
 ## Where things stand
 
@@ -23,7 +23,7 @@ Environment milestone runs to **Nov 25**; the kill test is **Nov 26** (`docs/dec
 | `host/qmp/qmp_watch.py` | QMP event logger (kill test a) | 3 tests against a fake QMP server |
 | `include/tether_bridge.h` + `host/bridge/abi.py` | Bridge ABI (plan B6) + Python mirror | Layout match, C↔Python round trip, 2-thread seqlock stress (0 torn) |
 | `tools/killtest/` | `wdt-bite` (a), `shm-pingpong` (b), host `shm_pingpong.py` | Guest programs: mock compile only. Host side: protocol test with a fake guest |
-| `docs/gates/2026-11-26.md` | Kill-test runbook | Status NOT RUN |
+| `docs/gates/2026-11-28.md` | Kill-test runbook | Status NOT RUN |
 | Linux host: Ubuntu 24.04 in WSL2 (ENV-02) | `/dev/kvm` works (nested), QEMU 8.2.2, gcc 13.3.0, venv with mujoco 4.0.1 in `~/tether/.venv` | Raw KVM ioctl probe, `kvm-ok`, `query-kvm` |
 | `tools/envcheck/qmp_smoke.py` | QNX-free smoke test: boots QEMU via `scripts/run-qemu.sh` (no disk), QMP checks, writes `results/env-wsl2-smoke.json` | Real run in WSL: PASS (KVM enabled, VM running, 8086:25ab and 1af4:1110 present, BARs as predicted) |
 | `scripts/test-host.sh` in WSL | Same 65 C checks + 53 Python tests as on Windows (1 test skipped: Chrome video e2e) | Real run in WSL, 2026-11-24 |
@@ -37,7 +37,7 @@ Open it with `wsl -d Ubuntu-24.04`, then `cd ~/tether && git pull win main`. Wor
 2. **Maher: QNX SDP 8.0 into `~/qnx800`** (the next blocker): myQNX account, non-commercial licence, QNX Software Center for Linux. Never commit SDP files or the licence (the `.gitignore` already covers `qnx800/`, `.qnx/`, `*.qlic`, `license/`, `licenses/`).
 3. `source ~/qnx800/qnxsdp-env.sh`, `qcc -V` (VERIFY-QNX-05), then `./tether build`, boot once with mkqnximage's own runner, copy its QEMU boot arguments into `build/image/qemu-base.args` (VERIFY-QNX-03), then `./tether run`.
 4. Build and run `tools/probe` → environment exit check (see `tools/probe/README.md`). Fix every VERIFY-QNX-01 name the real compiler rejects; record the fixes in `decisions.md`.
-5. Nov 26: follow `docs/gates/2026-11-26.md` exactly (its Environment section lists the WSL2 differences). Stop at the gate.
+5. Nov 28: follow `docs/gates/2026-11-28.md` exactly (its Environment section lists the WSL2 differences). Stop at the gate.
 
 ## Waiting on Maher
 - **QNX licence + SDP install in WSL** (only Maher can do these).
@@ -48,7 +48,7 @@ Open it with `wsl -d Ubuntu-24.04`, then `cd ~/tether && git pull win main`. Wor
   - CLAUDE.md §6, row Nov 23–25: `Ubuntu + KVM, SDP 8.0, ...` → `Ubuntu 24.04 under WSL2 (nested KVM), SDP 8.0, ...`.
   - `docs/TETHER_PLAN.md`: the same change in the diagram (line 239), the Nov 23–25 row ("Native Ubuntu + KVM (avoid WSL2 for timing)", line 414) and the risk table (line 440, mitigation becomes: external-SSD Ubuntu or same-disk dual boot).
 - Make the GitHub repo public? And should `docs/TETHER_PLAN.md` (rivals table, prize targets) be public?
-- Confirm the proposed kill-test (b) thresholds in `docs/gates/2026-11-26.md` (now on "QEMU/KVM nested in WSL2" numbers).
+- Confirm the proposed kill-test (b) thresholds in `docs/gates/2026-11-28.md` (now on "QEMU/KVM nested in WSL2" numbers).
 - Optional: a GitHub login inside WSL, so commits can be pushed from `~/tether`. Until then, commit and push from the Windows folder and run `git pull win main` in WSL.
 
 ## Notes for whoever continues
