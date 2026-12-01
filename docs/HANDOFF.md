@@ -3,13 +3,14 @@
 Chat history stays on the machine where it happened. This file carries the state across sessions
 (the Windows dev box and its Ubuntu 24.04 under WSL2, `docs/decisions.md` ENV-02). Update it at the end of every session (plan Part G rule 15).
 
-**Last updated:** 2026-11-24 (late evening), Windows 11 dev box plus Ubuntu 24.04 in WSL2. QEMU 8.2.2 and KVM work in WSL; **the QNX SDP is not installed yet**.
+**Last updated:** 2026-12-01, Windows 11 dev box plus Ubuntu 24.04 in WSL2. QEMU 8.2.2 and KVM work in WSL. **QNX SDP 8.0.6 is installed** (`docs/decisions.md` ENV-04). No TETHER code has been built with `qcc` and no QNX image has been booted yet.
 
 ## Read first
 `CLAUDE.md`, `docs/TETHER_PLAN.md` (Parts D and G), `docs/decisions.md`, this file, `docs/gates/`.
 
 ## Schedule
 Environment milestone runs to **Nov 25**; the kill test is **Nov 28** (`docs/decisions.md` SCHED-01, SCHED-02). The Dec 5 gate is unchanged.
+As of **Dec 1** the kill test has **not run** and its date has passed (the SDP arrived on Dec 1).
 
 ## Where things stand
 
@@ -24,6 +25,7 @@ Environment milestone runs to **Nov 25**; the kill test is **Nov 28** (`docs/dec
 | `include/tether_bridge.h` + `host/bridge/abi.py` | Bridge ABI (plan B6) + Python mirror | Layout match, C↔Python round trip, 2-thread seqlock stress (0 torn) |
 | `tools/killtest/` | `wdt-bite` (a), `shm-pingpong` (b), host `shm_pingpong.py` | Guest programs: mock compile only. Host side: protocol test with a fake guest |
 | `docs/gates/2026-11-28.md` | Kill-test runbook | Status NOT RUN |
+| QNX SDP 8.0.6 in `~/qnx800` (ENV-04) | Installed; High Availability Manager add-on missing | `qcc -V`; test builds for x86_64 and aarch64le (not run) |
 | Linux host: Ubuntu 24.04 in WSL2 (ENV-02) | `/dev/kvm` works (nested), QEMU 8.2.2, gcc 13.3.0, venv with mujoco 4.0.1 in `~/tether/.venv` | Raw KVM ioctl probe, `kvm-ok`, `query-kvm` |
 | `tools/envcheck/qmp_smoke.py` | QNX-free smoke test: boots QEMU via `scripts/run-qemu.sh` (no disk), QMP checks, writes `results/env-wsl2-smoke.json` | Real run in WSL: PASS (KVM enabled, VM running, 8086:25ab and 1af4:1110 present, BARs as predicted) |
 | `scripts/test-host.sh` in WSL | Same 65 C checks + 53 Python tests as on Windows (1 test skipped: Chrome video e2e) | Real run in WSL, 2026-11-24 |
@@ -34,13 +36,14 @@ Run all host tests: `scripts/test-host.sh`. In WSL: `cd ~/tether && PYTHON=$HOME
 ## Next session, in WSL (in order)
 Open it with `wsl -d Ubuntu-24.04`, then `cd ~/tether && git pull win main`. Work in `~/tether` (Linux filesystem), not under `/mnt/c`.
 1. **Done 2026-11-24 (ENV-02):** `/dev/kvm`, QEMU 8.2.2, packages, `kvm` group, host tests, QNX-free smoke test. Recheck only if something changed: `ls -l /dev/kvm`, `id` (kvm?), `python tools/envcheck/qmp_smoke.py`.
-2. **Maher: QNX SDP 8.0 into `~/qnx800`** (the next blocker): myQNX account, non-commercial licence, QNX Software Center for Linux. Never commit SDP files or the licence (the `.gitignore` already covers `qnx800/`, `.qnx/`, `*.qlic`, `license/`, `licenses/`).
-3. `source ~/qnx800/qnxsdp-env.sh`, `qcc -V` (VERIFY-QNX-05), then `./tether build`, boot once with mkqnximage's own runner, copy its QEMU boot arguments into `build/image/qemu-base.args` (VERIFY-QNX-03), then `./tether run`.
+2. **Done 2026-12-01 (ENV-04):** QNX SDP 8.0.6 in `~/qnx800`, VERIFY-QNX-05 closed. Never commit SDP files or the licence (the `.gitignore` already covers `qnx800/`, `.qnx/`, `*.qlic`, `license/`, `licenses/`).
+3. `source ~/qnx800/qnxsdp-env.sh`, then `./tether build`, boot once with mkqnximage's own runner, copy its QEMU boot arguments into `build/image/qemu-base.args` (VERIFY-QNX-03), then `./tether run`.
 4. Build and run `tools/probe` → environment exit check (see `tools/probe/README.md`). Fix every VERIFY-QNX-01 name the real compiler rejects; record the fixes in `decisions.md`.
 5. Nov 28: follow `docs/gates/2026-11-28.md` exactly (its Environment section lists the WSL2 differences). Stop at the gate.
 
 ## Waiting on Maher
-- **QNX licence + SDP install in WSL** (only Maher can do these).
+- **Add "QNX SDP 8.0 High Availability Manager" in the Software Center** (Available tab; ENV-04). Needed for the Dec 4 HAM work.
+- **A new date for the kill test** (Nov 28 has passed).
 - **Proposed CLAUDE.md wording change for ENV-02 (not applied; Maher says yes or no).** CLAUDE.md and `docs/TETHER_PLAN.md` still say native Ubuntu, and the plan names "KVM or timing issues under WSL2" as a risk. Proposed edits:
   - CLAUDE.md §1: `QEMU/KVM only (x86_64, q35, Ubuntu host), no hardware.` → `QEMU/KVM only (x86_64, q35; host is Ubuntu 24.04 under WSL2 with nested KVM, decisions.md ENV-02), no hardware.`
   - CLAUDE.md §1: `All timing numbers are VM numbers. Label them, ...` → add `Label them "QEMU/KVM nested in WSL2" and report comparisons ...`

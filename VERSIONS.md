@@ -1,7 +1,7 @@
 # Pinned versions
 
 Every results JSON also records these values at run time (CLAUDE.md §5 item 6).
-"TBD" means the tool is not installed yet (QNX SDP and `qcc` only). Fill it in from real command output.
+Fill every entry from real command output.
 
 | Component | Version | How it was checked |
 |---|---|---|
@@ -10,8 +10,8 @@ Every results JSON also records these values at run time (CLAUDE.md §5 item 6).
 | WSL VM resources | 20 CPUs, 23 GB RAM visible, from the user's existing `%UserProfile%\.wslconfig` (`memory=24GB`, `swap=32GB`, `processors=20`; unchanged) | `nproc`, `free -h` |
 | QEMU (installed) | 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18), run with `-accel kvm`; `query-kvm` enabled | `qemu-system-x86_64 --version`; `results/env-wsl2-smoke.json` |
 | QEMU source used to verify the device models | master `2bfbe39d0fff`, `v11.1.3`, `v8.2.2` | `docs/decisions.md` QEMU-* |
-| QNX SDP | 8.0 (exact build TBD) | `qcc -V`, `uname -a` in the guest |
-| qcc / gcc target | TBD | `qcc -V` |
+| QNX SDP | 8.0.6: baseline `com.qnx.qnx800` 8.0.0.00141T202311271501L, package versions of patch set `patchset806` 8.0.6.00398T202611040724L; 231 packages in `~/qnx800`, installed 2026-12-01 with QNX Software Center 2.0.4. High Availability Manager add-on not installed yet (`docs/decisions.md` ENV-04) | Installed profile compared with the patch set's pinned versions; guest `uname -a` still to record |
+| qcc / gcc target | 12.2.0, `gcc_ntox86_64` (default); `gcc_ntoaarch64le` also present | `qcc -V`, then a test build for both targets |
 | Host C compiler (WSL) | gcc 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04.1), from `build-essential` | `gcc --version` |
 | Python (host) | WSL: 3.12.3 (system, repo venv `~/tether/.venv`); Windows dev box: 3.12.10 | `python3 --version` |
 | MuJoCo | 4.0.1 (numpy 2.5.5) in both the WSL venv and the Windows dev box venv; pinned in `host/requirements.txt` | `python3 -c "import mujoco; print(mujoco.__version__)"` |

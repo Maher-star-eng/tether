@@ -56,6 +56,23 @@ The plan wants native Ubuntu + KVM and avoids WSL2 for timing (Part D, Part E).
 
 **ENV-03 (2026-11-24, measured): `ivshmem-server` is not installed by Ubuntu 24.04's QEMU 8.2.2 packages.** `command -v ivshmem-server` finds nothing, `dpkg -L qemu-system-common qemu-system-x86 qemu-utils` lists no such file, and `apt-cache search ivshmem` returns nothing. So `scripts/run-qemu.sh --doorbell` stops at "ivshmem-server not found", and kill test (c) needs the server built from QEMU 8.2.2's `contrib/ivshmem-server` or the test skipped. (The Debian changelog says an old version moved the tool between packages; why it is absent now was not investigated.) (c) is optional; decide only after (a) and (b) pass.
 
+**ENV-04 (2026-12-01, measured): QNX SDP 8.0.6 is installed in WSL at `~/qnx800`.** Maher accepted the non-commercial licence and installed it with QNX Software Center 2.0.4 for Linux. No SDP or licence file is in the repo.
+
+- **Version.** The Software Center reports 231 packages installed on baseline "8.0 Build 141" (`com.qnx.qnx800` 8.0.0.00141T202311271501L). All 231 installed versions equal the versions pinned by `com.qnx.qnx800.patchset806` 8.0.6.00398T202611040724L (compared package by package: 231 same, 0 newer, 0 older). Size on disk 3.6 GB.
+- **`qcc -V`** (after `source ~/qnx800/qnxsdp-env.sh`):
+  ```
+  cc: targets available in ~/qnx800/host/linux/x86_64/etc/qcc:
+          12.2.0,gcc_ntoaarch64le_gpp
+          12.2.0,gcc_ntox86_64_cxx
+          12.2.0,gcc_ntoaarch64le
+          12.2.0,gcc_ntox86_64_gpp
+          12.2.0,gcc_ntox86_64   (default)
+          12.2.0,gcc_ntoaarch64le_cxx
+  ```
+- **Test build.** A small program using `ChannelCreate()` builds with `-Wall -Werror`. `file` reports `ELF 64-bit LSB pie executable, x86-64, ... interpreter /usr/lib/ldqnx-64.so.2` for `-Vgcc_ntox86_64`, and the ARM aarch64 equivalent for `-Vgcc_ntoaarch64le`. The programs were not run (no guest yet).
+- **Present:** host `qcc`, `q++`, `mkqnximage`, `mkifs`; x86_64 target `procnto-smp-instr`, `pci-server`, `pci-tool`, `tracelogger`, `slog2info`, `slogger2`, `devc-ser8250`, `io-sock`, `sshd`, `pidin`, `libpci.so`, `libslog2.so`; headers `pci/pci.h`, `sys/neutrino.h`, `sys/resmgr.h`, `sys/iofunc.h`, `sys/slog2.h`, `sys/trace.h`, `sys/procmgr.h`, `hw/inout.h`.
+- **Missing: the High Availability Manager.** No `ham`, `hamctrl`, `ham.h` or `libham` anywhere in `~/qnx800`. In the package catalogue it is a separate add-on, "QNX SDP 8.0 High Availability Manager" (`com.qnx.qnx800.target.os_services.ham`, newest 0.0.2.02005T202411230033L), which provides `libham.so.2` and is not pinned by patch set 806. Install it from the Software Center's Available tab; the Dec 4 HAM work needs it (VERIFY-QNX-10).
+
 ---
 
 ## QEMU-WDT: Intel 6300ESB watchdog model
@@ -135,7 +152,7 @@ themselves. Two of its claims matter soon and are **unconfirmed** (the page retu
 | VERIFY-QNX-02 | `mkqnximage` options used by `scripts/build-image.sh` (`--type`, `--arch`, `--graphics`, `--build`) and what files it produces for QEMU | `mkqnximage --help`; the script refuses to run if an option is missing | Nov 25 |
 | VERIFY-QNX-03 | The QEMU command line mkqnximage uses to boot its image (kernel/IFS, disk, NIC model, machine type) | Run the image once with mkqnximage and copy its command into `build/image/qemu-base.args` | Nov 25 |
 | VERIFY-QNX-04 | QNX 8.0 boots and enumerates PCI on `-machine q35`. Risk: QNX's own QEMU command may use the `pc` machine with an IDE disk (QNX-DOC leads); if q35 cannot find the disk, compare with `pc` and ask Maher before switching | Boot; run `pci-tool -v` and `tools/probe/pci-probe` | Nov 25 |
-| VERIFY-QNX-05 | `qcc` target name for x86_64 on SDP 8.0 (`-Vgcc_ntox86_64` assumed) | `qcc -V` | Nov 25 |
+| VERIFY-QNX-05 | `qcc` target name for x86_64 on SDP 8.0. **DONE 2026-12-01:** `-Vgcc_ntox86_64` is correct (compiler 12.2.0, default target; ENV-04) | `qcc -V` | Nov 25 |
 | VERIFY-QNX-06 | `mmap_device_memory()` on a 64-bit prefetchable BAR address returned by `pci_device_read_ba()` | `pci-probe -d` on BAR2 | Nov 25 |
 | VERIFY-QNX-07 | Clock period and timer options for a 1 kHz loop. `ClockPeriod()` cannot change it (QNX-DOC-05); tick and `TIMER_TOLERANCE` are leads | `cat /proc/config` (or equivalent) in the guest, then the kill-test (b) wake-up numbers | Nov 28 |
 | VERIFY-QNX-08 | Enabling MSI-X with `pci_device_cfg_cap_enable()` and vector numbering | 8.0 PCI server MSI docs | Nov 28 (c) |
