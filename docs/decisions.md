@@ -71,7 +71,10 @@ The plan wants native Ubuntu + KVM and avoids WSL2 for timing (Part D, Part E).
   ```
 - **Test build.** A small program using `ChannelCreate()` builds with `-Wall -Werror`. `file` reports `ELF 64-bit LSB pie executable, x86-64, ... interpreter /usr/lib/ldqnx-64.so.2` for `-Vgcc_ntox86_64`, and the ARM aarch64 equivalent for `-Vgcc_ntoaarch64le`. The programs were not run (no guest yet).
 - **Present:** host `qcc`, `q++`, `mkqnximage`, `mkifs`; x86_64 target `procnto-smp-instr`, `pci-server`, `pci-tool`, `tracelogger`, `slog2info`, `slogger2`, `devc-ser8250`, `io-sock`, `sshd`, `pidin`, `libpci.so`, `libslog2.so`; headers `pci/pci.h`, `sys/neutrino.h`, `sys/resmgr.h`, `sys/iofunc.h`, `sys/slog2.h`, `sys/trace.h`, `sys/procmgr.h`, `hw/inout.h`.
-- **Missing: the High Availability Manager.** No `ham`, `hamctrl`, `ham.h` or `libham` anywhere in `~/qnx800`. In the package catalogue it is a separate add-on, "QNX SDP 8.0 High Availability Manager" (`com.qnx.qnx800.target.os_services.ham`, newest 0.0.2.02005T202411230033L), which provides `libham.so.2` and is not pinned by patch set 806. Install it from the Software Center's Available tab; the Dec 4 HAM work needs it (VERIFY-QNX-10).
+- **The High Availability Manager is a separate add-on, not part of the default install.** The first check found no `ham`, `hamctrl`, `ham.h` or `libham` in `~/qnx800`. The package catalogue lists it as "QNX SDP 8.0 High Availability Manager" (`com.qnx.qnx800.target.os_services.ham`, 0.0.2.02005T202411230033L), not pinned by patch set 806. Maher added it on 2026-12-02 from the Software Center's Install New Packages list (233 installed units after).
+  - **Now present** (x86_64 and aarch64le): `usr/sbin/ham`, `usr/sbin/hamctrl`, `usr/lib/libham.so.2`, `libham.a`; header `usr/include/ha/ham.h`.
+  - **Test build.** A program that includes `<ha/ham.h>` and calls `ham_connect(0)` compiles and links with `-lham` for both targets. Not run.
+  - **Names in the header:** `ham_connect`, `ham_disconnect`, `ham_attach`, `ham_attach_self`, `ham_condition`, `ham_condition_remove`, `ham_action_restart`, `ham_action_heartbeat_healthy`, `ham_heartbeat`. VERIFY-QNX-10 stays open for signatures and behaviour.
 
 ---
 
@@ -157,7 +160,7 @@ themselves. Two of its claims matter soon and are **unconfirmed** (the page retu
 | VERIFY-QNX-07 | Clock period and timer options for a 1 kHz loop. `ClockPeriod()` cannot change it (QNX-DOC-05); tick and `TIMER_TOLERANCE` are leads | `cat /proc/config` (or equivalent) in the guest, then the kill-test (b) wake-up numbers | Nov 28 |
 | VERIFY-QNX-08 | Enabling MSI-X with `pci_device_cfg_cap_enable()` and vector numbering | 8.0 PCI server MSI docs | Nov 28 (c) |
 | VERIFY-QNX-09 | `SCHED_SPORADIC` parameter names | 8.0 docs | Dec 1 |
-| VERIFY-QNX-10 | HAM API names (`ham_attach`, `ham_condition`, `ham_action_restart`, `ham_heartbeat`, ...) | 8.0 HAM docs | Dec 4 |
+| VERIFY-QNX-10 | HAM API names (`ham_attach`, `ham_condition`, `ham_action_restart`, `ham_heartbeat`, ...). **Names DONE 2026-12-02:** all four are declared in `ha/ham.h` (the HAM add-on had to be installed first, ENV-04). Signatures and behaviour stay open until the code that uses them compiles and runs | 8.0 HAM docs; compile the HAM code | Dec 4 |
 | VERIFY-QNX-11 | `procmgr_ability()` ability names for dropping privileges | 8.0 docs | Dec 8 |
 | VERIFY-QNX-12 | Simplest correct way to hand BAR2 to clients (shared-memory object vs read/write) | 8.0 docs | Nov 28 |
 
