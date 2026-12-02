@@ -12,11 +12,11 @@
 ---
 
 ## 1. Hard constraints
-- **Zero budget, except Google Ultra credits.** No spending of Maher's own money. Credits included in Maher's Google Ultra subscription (for example Google Cloud credits) may be used; stop and ask before anything could bill beyond those credits. QEMU/KVM only (x86_64, q35, Ubuntu host), no hardware.
+- **Zero budget, except Google Ultra credits.** No spending of Maher's own money. Credits included in Maher's Google Ultra subscription (for example Google Cloud credits) may be used; stop and ask before anything could bill beyond those credits. QEMU/KVM only (x86_64, q35; host is Ubuntu 24.04 under WSL2 with nested KVM, `docs/decisions.md` ENV-02), no hardware.
 - **QNX SDP 8.0** under the QNX Everywhere non-commercial licence. Never commit SDP files or the licence. Never put the SDP in CI.
 - **Public open-source repo** (Apache-2.0) with build/run instructions and a demo video under 3 minutes.
 - **Space story:** use public LRO/CRaTER event rates and a *standard threshold detector only*. No private research method goes in this repo.
-- **All timing numbers are VM numbers.** Label them, and report comparisons rather than absolute "µs-precise" claims.
+- **All timing numbers are VM numbers.** Label them "QEMU/KVM nested in WSL2", and report comparisons rather than absolute "µs-precise" claims.
 - **Scope is frozen** (see §9). A finished MVP beats more features.
 
 ---
@@ -86,7 +86,7 @@ Source: QEMU master as of 2026-11-23. Recheck on the installed QEMU version and 
 
 ## 3. Architecture
 ```
- Host (Ubuntu + KVM)                               QNX 8.0 guest (QEMU q35, x86_64)
+ Host (Ubuntu 24.04 on WSL2 + nested KVM)          QNX 8.0 guest (QEMU q35, x86_64)
  ┌─────────────────────────────┐                  ┌──────────────────────────────────────────┐
  │ MuJoCo plant (quad or ROV)  │◄─ BAR2 shm ─────►│ devp-ivshmem  → /dev/tether0 (resmgr)    │
  │  + ESC safe-state model     │   (ABI: §5)      │   devctl: WAIT_FRAME, RING, STATS        │
@@ -137,7 +137,7 @@ tether (CLI: build | run | demo | judge)   VERSIONS.md   LICENSE
 ## 6. Milestones and gates
 | Date | Work | Exit check |
 |---|---|---|
-| Nov 23–25 | Ubuntu + KVM, SDP 8.0, headless image, `scripts/run-qemu.sh` with both devices + QMP | `pci-tool` lists 8086:25ab and 1af4:1110; guest reads bytes the host wrote into BAR2 |
+| Nov 23–25 | Ubuntu 24.04 under WSL2 (nested KVM), SDP 8.0, headless image, `scripts/run-qemu.sh` with both devices + QMP | `pci-tool` lists 8086:25ab and 1af4:1110; guest reads bytes the host wrote into BAR2 |
 | **Nov 28: KILL TEST** | (a) enable i6300esb, don't kick → QMP `WATCHDOG` + VM reset → `0x0c` reads `0x1200` after reboot. (b) 1 kHz host↔guest exchange through BAR2 by polling. (c) *Nice-to-have:* MSI-X doorbell → pulse | (a) or (b) fails → fall back to **RadGuard-RT** (Robotics & Medical). (c) fails → keep the polling design and don't fight it |
 | Nov 28–29 | `wdt-i6300esb` resmgr + tests; codelab draft written while building | `/dev/wdt0` passes tests |
 | Nov 29–30 | `devp-ivshmem` resmgr + bridge ABI + host bridge | 1 kHz exchange plus latency histogram |

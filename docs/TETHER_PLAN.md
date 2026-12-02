@@ -236,7 +236,7 @@ struct tether_evring{ uint32_t head, tail; uint8_t buf[64*1024]; };             
 
 ### B8. Architecture
 ```
- Host (Ubuntu + KVM)                    QEMU devices                 QNX 8.0 guest
+ Host (Ubuntu/WSL2 + nested KVM)        QEMU devices                 QNX 8.0 guest
  MuJoCo plant ⇄ Bridge  ⇄────────────── ivshmem (BAR2) ⇄──────────── devp-ivshmem (/dev/tether0)  [NEW]
  Dashboard, Fault orchestrator                                        flightctl (SCHED_SPORADIC)
                                                                          │ heartbeat
@@ -411,7 +411,7 @@ Add a one-paragraph shift-left framing in Impact.
 
 | Date | Goal | Tasks | Exit check |
 |---|---|---|---|
-| **Nov 23–25** | Environment | Native Ubuntu + KVM (avoid WSL2 for timing); QNX SDP 8.0; `mkqnximage` headless x86_64 image; `scripts/run-qemu.sh` with i6300esb + ivshmem-plain + QMP; `tools/probe/pci-probe.c`; repo skeleton, LICENSE, `.gitignore`; read the installed QEMU's model sources → `decisions.md` | `pci-tool`/the probe lists 8086:25ab and 1af4:1110; the guest reads bytes the host wrote to `/dev/shm/tether` |
+| **Nov 23–25** | Environment | Ubuntu 24.04 under WSL2 with nested KVM (decided 2026-11-24, `docs/decisions.md` ENV-02; label timings "QEMU/KVM nested in WSL2"); QNX SDP 8.0; `mkqnximage` headless x86_64 image; `scripts/run-qemu.sh` with i6300esb + ivshmem-plain + QMP; `tools/probe/pci-probe.c`; repo skeleton, LICENSE, `.gitignore`; read the installed QEMU's model sources → `decisions.md` | `pci-tool`/the probe lists 8086:25ab and 1af4:1110; the guest reads bytes the host wrote to `/dev/shm/tether` |
 | **Nov 28: KILL TEST** | Feasibility | **(a)** enable i6300esb and don't kick → QMP `WATCHDOG` + VM reset → 0x0c reads 0x1200 after reboot. **(b)** 1 kHz host↔guest exchange through BAR2 by polling. **(c)** *optional:* ivshmem-doorbell MSI-X → pulse | Write `docs/gates/2026-11-28.md`. **(a) or (b) fails → NO-GO → RadGuard-RT fallback** (Maher decides). (c) fails → GO with polling |
 | Nov 28–29 | Watchdog driver | `wdt-i6300esb` resmgr, devctls, boot cause, tests; **codelab draft in parallel** | Tests pass on QEMU |
 | Nov 29–30 | Bridge driver | `devp-ivshmem` resmgr, ABI header, host bridge, event ring, time sync; doorbell mode only if (c) passed | 1 kHz exchange plus jitter histogram |
@@ -437,7 +437,7 @@ Add a one-paragraph shift-left framing in Impact.
 | Scope creep | High | Part G rule 2; `docs/future-work.md` | Every session |
 | Doorbell MSI-X fails in the QNX 8.0 guest | Medium | Polling mode (same demo) | Nov 28 |
 | Quadrotor hover unstable | Medium | ROV depth-hold plant | Dec 2 |
-| KVM or timing issues under WSL2 | Medium | Native Ubuntu dual-boot | Nov 23 |
+| KVM or timing issues under WSL2 | Medium | Ubuntu on an external USB SSD, or a same-disk dual boot (after a backup, BitLocker key saved) | Nov 23 |
 | Timer resolution too coarse for 1 kHz | Medium | `ClockPeriod`/timer options; or run a 500 Hz loop and say so | Nov 24–25 |
 | "Why a driver for an emulated chip?" | Medium | Test-rig framing + B3 facts | Write-up |
 | A rival ships an ivshmem bridge | Medium | Push the public repo early; weekly GitHub check | Weekly |
