@@ -2,8 +2,11 @@
 # Build a headless x86_64 QNX 8.0 image for QEMU with mkqnximage.
 # Copyright 2026 The TETHER authors. SPDX-License-Identifier: Apache-2.0
 #
-# UNTESTED: written on 2026-11-23, before the SDP was installed. The mkqnximage options used
-# here are checked against `mkqnximage --help` at run time (docs/decisions.md VERIFY-QNX-02).
+# Tested 2026-12-02 with SDP 8.0.6 (docs/decisions.md ENV-05). The mkqnximage options used here
+# are checked against `mkqnximage --help` at run time (VERIFY-QNX-02).
+#
+# The guest programs that are already built (make -C tools/probe, make -C tools/killtest) are added
+# to the image's system partition, so they are in /system/bin when the guest boots.
 #
 # Usage: scripts/build-image.sh [extra mkqnximage options]
 # Environment:
@@ -33,8 +36,16 @@ for opt in --type --arch --graphics --build; do
         || die "mkqnximage --help does not list '$opt'. Fix this script and docs/decisions.md VERIFY-QNX-02."
 done
 
-mkdir -p "$IMAGE_DIR"
+mkdir -p "$IMAGE_DIR/local/snippets"
+snippet="$IMAGE_DIR/local/snippets/system_files.custom"
+{
+    echo "# local/snippets/system_files.custom (written by scripts/build-image.sh)"
+    for tool in tools/probe/pci-probe tools/killtest/wdt-bite tools/killtest/shm-pingpong; do
+        [ -f "$REPO/$tool" ] && echo "[perms=0755] bin/$(basename "$tool")=$REPO/$tool"
+    done
+} >"$snippet"
 cd "$IMAGE_DIR"
 echo "build-image: building in $IMAGE_DIR"
+echo "build-image: guest programs added to /system/bin: $(grep -c '^\[perms' "$snippet" || true)"
 set -x
 mkqnximage --type=qemu --arch=x86_64 --graphics=no --build "$@"

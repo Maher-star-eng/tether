@@ -2,21 +2,22 @@
 # Boot the QNX image under QEMU/KVM (q35) with the two TETHER devices and a QMP socket.
 # Copyright 2026 The TETHER authors. SPDX-License-Identifier: Apache-2.0
 #
-# UNTESTED: written on 2026-11-23, before QEMU and the SDP were installed.
+# Tested 2026-12-02 with QEMU 8.2.2 and the SDP 8.0.6 image (docs/decisions.md ENV-05).
 #
 # Usage: scripts/run-qemu.sh [--doorbell] [--print] [-- extra QEMU args]
 #   --doorbell  ivshmem-doorbell (always MSI-X) through ivshmem-server, instead of ivshmem-plain
 #   --print     print the QEMU command line and exit
 #
-# Boot-specific arguments (IFS or kernel, disk, NIC, memory, console) are the ones mkqnximage
-# itself uses. Copy them once into $TETHER_IMAGE_DIR/qemu-base.args, one argument per line,
-# '#' for comments (docs/decisions.md VERIFY-QNX-03). This script adds the accelerator,
-# machine, CPU, watchdog, shared memory and QMP. Device facts: docs/decisions.md QEMU-*.
+# Boot-specific arguments (IFS or kernel, disk, memory, console) come from scripts/qemu-base.args,
+# one argument per line, '#' for comments, taken from what mkqnximage itself uses
+# (docs/decisions.md VERIFY-QNX-03). @IMAGE_DIR@ in that file becomes the image directory. A file
+# named qemu-base.args inside the image directory takes precedence. This script adds the
+# accelerator, machine, CPU, watchdog, shared memory and QMP. Device facts: docs/decisions.md QEMU-*.
 #
 # Environment (defaults in brackets):
 #   QEMU                   [qemu-system-x86_64]
 #   TETHER_IMAGE_DIR       [<repo>/build/image]
-#   TETHER_QEMU_BASE_ARGS  [$TETHER_IMAGE_DIR/qemu-base.args]
+#   TETHER_QEMU_BASE_ARGS  [$TETHER_IMAGE_DIR/qemu-base.args if it exists, else scripts/qemu-base.args]
 #   TETHER_SHM             [/dev/shm/tether]       shared memory file (plain mode)
 #   TETHER_SHM_SIZE        [4M]                    must be a power of two
 #   TETHER_QMP             [/tmp/tether-qmp.sock]
@@ -27,7 +28,11 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 QEMU="${QEMU:-qemu-system-x86_64}"
 IMAGE_DIR="${TETHER_IMAGE_DIR:-$REPO/build/image}"
-BASE_ARGS_FILE="${TETHER_QEMU_BASE_ARGS:-$IMAGE_DIR/qemu-base.args}"
+BASE_ARGS_FILE="${TETHER_QEMU_BASE_ARGS:-}"
+if [ -z "$BASE_ARGS_FILE" ]; then
+    BASE_ARGS_FILE="$IMAGE_DIR/qemu-base.args"
+    [ -f "$BASE_ARGS_FILE" ] || BASE_ARGS_FILE="$REPO/scripts/qemu-base.args"
+fi
 SHM_PATH="${TETHER_SHM:-/dev/shm/tether}"
 SHM_SIZE="${TETHER_SHM_SIZE:-4M}"
 QMP_SOCK="${TETHER_QMP:-/tmp/tether-qmp.sock}"
@@ -61,13 +66,12 @@ for d in i6300esb ivshmem-plain ivshmem-doorbell; do
     grep -q "\"$d\"" <<<"$devices" || die "this QEMU build has no '$d' device."
 done
 [ -f "$BASE_ARGS_FILE" ] || die "missing $BASE_ARGS_FILE.
-Copy the boot arguments from mkqnximage's own QEMU command into it, one per line
-(docs/decisions.md VERIFY-QNX-03)."
+It holds the boot arguments, one per line (docs/decisions.md VERIFY-QNX-03)."
 
 base=()
 while IFS= read -r line; do
     case "$line" in ''|'#'*) continue ;; esac
-    base+=("$line")
+    base+=("${line//@IMAGE_DIR@/$IMAGE_DIR}")
 done <"$BASE_ARGS_FILE"
 
 has_arg() { local a; for a in "${base[@]}" "${extra[@]}"; do [ "$a" = "$1" ] && return 0; done; return 1; }

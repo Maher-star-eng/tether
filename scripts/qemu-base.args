@@ -1,0 +1,23 @@
+# Boot arguments for the mkqnximage x86_64 image, one argument per line ('#' starts a comment).
+# Source: the SDP's host/common/mkqnximage/qemu/runimage (SDP 8.0.6, BIOS boot); docs/decisions.md
+# VERIFY-QNX-03. scripts/run-qemu.sh replaces @IMAGE_DIR@ with the image directory and adds the
+# accelerator, machine, CPU, watchdog, shared memory and QMP.
+#
+# Differences from runimage, on purpose:
+#  * No NIC is configured. runimage uses -netdev bridge, which needs host bridge setup. QEMU still adds
+#    its default NIC; the image only drives virtio-net, so it stays unused.
+#  * The disk sits on a PIIX3 IDE controller. The image mounts it with devb-eide, which finds no IDE
+#    interface on q35 (q35 has AHCI only; boot log: "No eide interfaces found"). VERIFY-QNX-04.
+-nographic
+-kernel
+@IMAGE_DIR@/output/ifs.bin
+-drive
+file=@IMAGE_DIR@/output/disk-qemu.vmdk,if=none,id=drv0
+-device
+piix3-ide,id=ide-qnx
+-device
+ide-hd,drive=drv0,bus=ide-qnx.0
+-object
+rng-random,filename=/dev/urandom,id=rng0
+-device
+virtio-rng-pci,rng=rng0
