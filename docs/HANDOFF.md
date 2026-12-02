@@ -3,7 +3,7 @@
 Chat history stays on the machine where it happened. This file carries the state across sessions
 (the Windows dev box and its Ubuntu 24.04 under WSL2, `docs/decisions.md` ENV-02). Update it at the end of every session (plan Part G rule 15).
 
-**Last updated:** 2026-12-02, Windows 11 dev box plus Ubuntu 24.04 in WSL2. QEMU 8.2.2 and KVM work in WSL. **QNX SDP 8.0.6 is installed, with the High Availability Manager add-on** (`docs/decisions.md` ENV-04). No TETHER code has been built with `qcc` and no QNX image has been booted yet.
+**Last updated:** 2026-12-02, Windows 11 dev box plus Ubuntu 24.04 in WSL2. QEMU 8.2.2 and KVM work in WSL. **QNX SDP 8.0.6 is installed, with the High Availability Manager add-on** (`docs/decisions.md` ENV-04). **The QNX image builds and boots on q35 under KVM, and the environment exit check passes** (ENV-05, `results/env-qnx-boot.json`). The kill test (a), (b) has not run.
 
 ## Read first
 `CLAUDE.md`, `docs/TETHER_PLAN.md` (Parts D and G), `docs/decisions.md`, this file, `docs/gates/`.
@@ -18,12 +18,13 @@ As of **Dec 2** the kill test has **not run** and its date has passed (the SDP a
 |---|---|---|
 | Repo skeleton, LICENSE, VERSIONS.md | Done | GitHub detects Apache-2.0 |
 | QEMU device facts | VERIFIED from source (master, v11.1.3, v8.2.2) | `docs/decisions.md` QEMU-* |
-| `scripts/run-qemu.sh`, `scripts/build-image.sh` | Written | Argument handling only, with a fake QEMU. Never run against real QEMU or mkqnximage |
-| `tools/probe/pci-probe.c` | Written | Compiles only against a **mock** of the QNX PCI API |
+| `scripts/run-qemu.sh`, `scripts/build-image.sh`, `scripts/qemu-base.args` | Done | Real runs 2026-12-02: `./tether build` (4 s), boot on q35 + KVM in 20 s, PIIX3 IDE added for the disk (ENV-05) |
+| `tools/probe/pci-probe.c` | Done | Compiles with `-Wall -Wextra -Werror` against the SDP 8.0.6 headers; in the guest it finds both devices and reads the host's marker from BAR2 |
+| `tools/envcheck/qnx_boot_check.py` | Boots the image, runs `pci-tool` and `pci-probe` on the serial console, writes `results/env-qnx-boot.json` | Real run, PASS (5 of 5 checks), from a clean `./tether build` |
 | `drivers/wdt-i6300esb/esb_hw.{h,c}` | Register layer for the driver | 65 host checks against a fake device that enforces QEMU's access widths |
 | `host/qmp/qmp_watch.py` | QMP event logger (kill test a) | 3 tests against a fake QMP server |
 | `include/tether_bridge.h` + `host/bridge/abi.py` | Bridge ABI (plan B6) + Python mirror | Layout match, C↔Python round trip, 2-thread seqlock stress (0 torn) |
-| `tools/killtest/` | `wdt-bite` (a), `shm-pingpong` (b), host `shm_pingpong.py` | Guest programs: mock compile only. Host side: protocol test with a fake guest |
+| `tools/killtest/` | `wdt-bite` (a), `shm-pingpong` (b), host `shm_pingpong.py` | Guest programs: compile with `qcc` (one `printf` fix, ENV-05), in the image's `/system/bin`, **not run yet**. Host side: protocol test with a fake guest |
 | `docs/gates/2026-11-28.md` | Kill-test runbook | Status NOT RUN |
 | QNX SDP 8.0.6 in `~/qnx800` (ENV-04) | Installed, with the High Availability Manager add-on | `qcc -V`; test builds for x86_64 and aarch64le, one also with `-lham` (none run) |
 | Linux host: Ubuntu 24.04 in WSL2 (ENV-02) | `/dev/kvm` works (nested), QEMU 8.2.2, gcc 13.3.0, venv with mujoco 4.0.1 in `~/tether/.venv` | Raw KVM ioctl probe, `kvm-ok`, `query-kvm` |
@@ -37,12 +38,13 @@ Run all host tests: `scripts/test-host.sh`. In WSL: `cd ~/tether && PYTHON=$HOME
 Open it with `wsl -d Ubuntu-24.04`, then `cd ~/tether && git pull win main`. Work in `~/tether` (Linux filesystem), not under `/mnt/c`.
 1. **Done 2026-11-24 (ENV-02):** `/dev/kvm`, QEMU 8.2.2, packages, `kvm` group, host tests, QNX-free smoke test. Recheck only if something changed: `ls -l /dev/kvm`, `id` (kvm?), `python tools/envcheck/qmp_smoke.py`.
 2. **Done 2026-12-01 (ENV-04):** QNX SDP 8.0.6 in `~/qnx800`, VERIFY-QNX-05 closed. Never commit SDP files or the licence (the `.gitignore` already covers `qnx800/`, `.qnx/`, `*.qlic`, `license/`, `licenses/`).
-3. `source ~/qnx800/qnxsdp-env.sh`, then `./tether build`, boot once with mkqnximage's own runner, copy its QEMU boot arguments into `build/image/qemu-base.args` (VERIFY-QNX-03), then `./tether run`.
-4. Build and run `tools/probe` → environment exit check (see `tools/probe/README.md`). Fix every VERIFY-QNX-01 name the real compiler rejects; record the fixes in `decisions.md`.
-5. Nov 28: follow `docs/gates/2026-11-28.md` exactly (its Environment section lists the WSL2 differences). Stop at the gate.
+3. **Done 2026-12-02 (ENV-05):** `source ~/qnx800/qnxsdp-env.sh`, `make -C tools/probe && make -C tools/killtest`, `./tether build`, `./tether run` (the guest's serial console is the terminal; `Ctrl-A x` quits QEMU). Rerun the exit check with `python3 tools/envcheck/qnx_boot_check.py`.
+4. **Done 2026-12-02 (ENV-05):** environment exit check; VERIFY-QNX-01 (probe and kill-test programs), -02, -03, -05, -06 closed. -04 (q35 needs a PIIX3 IDE controller) waits for Maher.
+5. Follow `docs/gates/2026-11-28.md` exactly (its Environment section lists the WSL2 differences; the date is Maher's to set). Stop at the gate.
 
 ## Waiting on Maher
 - **A new date for the kill test** (Nov 28 has passed).
+- **Confirm q35 + an added PIIX3 IDE controller** (ENV-05, VERIFY-QNX-04). The alternatives (the `pc` machine, or `devb-ahci` in the image) were not tried.
 - **Proposed CLAUDE.md wording change for ENV-02 (not applied; Maher says yes or no).** CLAUDE.md and `docs/TETHER_PLAN.md` still say native Ubuntu, and the plan names "KVM or timing issues under WSL2" as a risk. Proposed edits:
   - CLAUDE.md §1: `QEMU/KVM only (x86_64, q35, Ubuntu host), no hardware.` → `QEMU/KVM only (x86_64, q35; host is Ubuntu 24.04 under WSL2 with nested KVM, decisions.md ENV-02), no hardware.`
   - CLAUDE.md §1: `All timing numbers are VM numbers. Label them, ...` → add `Label them "QEMU/KVM nested in WSL2" and report comparisons ...`
@@ -58,7 +60,8 @@ Open it with `wsl -d Ubuntu-24.04`, then `cd ~/tether && git pull win main`. Wor
 - This repo's git `user.email` is the GitHub noreply address; keep it that way.
 - On Windows, `time.monotonic_ns()` ticks every ~15.6 ms; host timing code uses `time.perf_counter_ns()`.
 - Gemini (Antigravity, `gemini-4-carbon-high`) researched the VERIFY-QNX items: `docs/research/qnx80-api-gemini.md`. The parts we re-checked on the QNX pages are facts in `decisions.md` (QNX-DOC-01 to -05). The rest are leads until `qcc` compiles them.
-- Watch on the first boot: QNX's documented QEMU command may use the `pc` machine with an IDE disk and bridge networking (unconfirmed). If q35 cannot find the boot disk, compare with `pc` and ask Maher before changing the plan's q35.
+- Confirmed on the first boot (ENV-05): QNX's own `runimage` uses the default `pc` machine, an IDE disk and a bridge NIC. On q35 the image only finds its disk with a PIIX3 IDE controller added (`scripts/qemu-base.args`).
+- Guest serial console: `./tether run` shows it in the terminal and the image starts a root shell on it (no login). The guest programs are in `/system/bin`. Scripted use: `tools/envcheck/qnx_boot_check.py` drives it with an end-of-output marker.
 - 1 kHz loop: `ClockPeriod()` cannot change the tick in 8.0 (confirmed). Record the guest's tick before kill test (b).
 - WSL2 notes (ENV-02): the Linux username is personal, so keep `/home/...` paths and the username out of the repo, results JSON and videos. `~/tether` has `origin` = GitHub and `win` = the Windows folder; its `user.name`/`user.email` are the same noreply identity (set repo-local, nothing global). Root commands without a password: `wsl -d Ubuntu-24.04 -u root -- <cmd>`. After a group change, `wsl --terminate Ubuntu-24.04` makes it apply. `wsl --shutdown` also reloads `%UserProfile%\.wslconfig` (which is Maher's file, shared with another project: do not edit it without asking).
 - The kill-test host tools (`qmp_watch.py`, `shm_pingpong.py`) must run inside WSL, next to QEMU's socket and `/dev/shm/tether`.

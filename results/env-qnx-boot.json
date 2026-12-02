@@ -1,0 +1,27 @@
+{
+  "label": "QEMU/KVM nested in WSL2 (Ubuntu 24.04 on Windows 11 Hyper-V)",
+  "qemu_version": "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)",
+  "sdp_version": "8.0.6",
+  "guest_uname": "QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64",
+  "boot_seconds_to_startup_complete": 20.7,
+  "boot_timing_note": "one boot, QEMU start to the guest's 'Startup complete' line; not a benchmark",
+  "marker_written_by_host": "TETHER-HELLO-1796236400",
+  "checks": {
+    "guest_startup_complete": true,
+    "pci_tool_lists_8086_25ab_i6300esb": true,
+    "pci_tool_lists_1af4_1110_ivshmem": true,
+    "pci_probe_found_2_of_2_devices": true,
+    "bar2_marker_read_back_in_guest": true
+  },
+  "pci_tool_excerpt": {
+    "8086:25ab": "B000:D05:F00 @ idx 5\n\tvid/did: 8086/25ab\n\t\tIntel Corporation, 6300ESB Watchdog Timer\n\tclass/subclass/reg: 08/80/00\n\t\tOther Base Systems Peripheral",
+    "1af4:1110": "B000:D06:F00 @ idx 6\n\tvid/did: 1af4/1110\n\t\tRed Hat, Inc., QEMU Inter-VM shared memory device\n\tclass/subclass/reg: 05/00/00\n\t\tRAM Memory Controller"
+  },
+  "pci_probe_output": "i6300esb watchdog 8086:25ab at 0:5.0\n    capability 0x05 (MSI): absent\n    capability 0x10 (PCI Express): absent\n    capability 0x11 (MSI-X): absent\n    CONFIG 0x60 = 0x0000 (reboot enabled, 1 kHz scale, stage-1 int type 0)\n    LOCK   0x68 = 0x00 (enabled 0, locked 0, free-run 0)\n    BAR0: addr 0x00000000febd6000 size 0x10 type 1 attr 0x844004\n    IRQ[0] = 0\nivshmem 1af4:1110 at 0:6.0\n    capability 0x05 (MSI): absent\n    capability 0x10 (PCI Express): absent\n    capability 0x11 (MSI-X): absent\n    BAR0: addr 0x00000000febd7000 size 0x100 type 1 attr 0x844008\n    BAR2: addr 0x00000000fe000000 size 0x400000 type 1 attr 0x858016\n    IRQ[0] = 0\n    BAR2 first 64 bytes:\n      0000: 54 45 54 48 45 52 2d 48 45 4c 4c 4f 2d 31 37 39  |TETHER-HELLO-179|\n      0010: 36 32 33 36 34 30 30 00 00 00 00 00 00 00 00 00  |6236400.........|\n      0020: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  |................|\n      0030: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  |................|\nfound 2 of 2 devices",
+  "qemu_command": "qemu-system-x86_64 -nographic -kernel <repo>/build/image/output/ifs.bin -drive file=<repo>/build/image/output/disk-qemu.vmdk\\,if=none\\,id=drv0 -device piix3-ide\\,id=ide-qnx -device ide-hd\\,drive=drv0\\,bus=ide-qnx.0 -object rng-random\\,filename=/dev/urandom\\,id=rng0 -device virtio-rng-pci\\,rng=rng0 -accel kvm -machine q35 -cpu host -smp 2 -m 1G -device i6300esb -action watchdog=reset -qmp unix:/tmp/tether-qmp-qnx-check.sock\\,server=on\\,wait=off -object memory-backend-file\\,id=hm\\,share=on\\,mem-path=/dev/shm/tether-qnx-check\\,size=4M -device ivshmem-plain\\,memdev=hm",
+  "host": {
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "python": "3.12.3"
+  },
+  "pass": true
+}

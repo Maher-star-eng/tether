@@ -3,8 +3,9 @@
 Finds the two TETHER devices through the QNX 8.0 PCI server and prints their location, BARs,
 IRQs and capabilities. It only reads; it never writes config space or registers.
 
-Status: **untested**. Written on 2026-11-23, before the SDP was installed. API names are
-tracked as `VERIFY-QNX-01` in `docs/decisions.md`.
+Status: **tested 2026-12-02** on SDP 8.0.6 (`docs/decisions.md` ENV-05). It compiles with
+`-Wall -Wextra -Werror` against the real headers and, in the guest, finds both devices and reads the
+marker the host wrote into BAR2 (`results/env-qnx-boot.json`).
 
 ## Build (host)
 
@@ -13,18 +14,25 @@ source ~/qnx800/qnxsdp-env.sh
 make -C tools/probe
 ```
 
-## Environment exit check (by Nov 25)
+## Environment exit check
 
-1. On the host, before or after boot, write a marker into the shared memory:
+Automatic: `./tether build` (after `make -C tools/probe`) puts `pci-probe` into the image's
+`/system/bin`, then `python3 tools/envcheck/qnx_boot_check.py` boots the image, runs the commands
+below on the serial console and writes `results/env-qnx-boot.json`.
+
+By hand:
+
+1. On the host, before boot, write a marker into the shared memory (`./tether run` creates the file
+   if it is missing):
    ```bash
+   truncate -s 4M /dev/shm/tether
    printf 'TETHER-HELLO-%s' "$(date +%s)" | dd of=/dev/shm/tether conv=notrunc status=none
    ```
-2. Copy `pci-probe` into the guest and run it as root:
+2. `./tether run`, press Enter on the guest's serial console, and run as root:
    ```
-   pci-tool -v          # the QNX listing should show 8086:25ab and 1af4:1110
-   ./pci-probe -d       # both devices found; BAR2 dump starts with TETHER-HELLO-...
+   pci-tool -v                 # the QNX listing should show 8086/25ab and 1af4/1110
+   /system/bin/pci-probe -d    # both devices found; BAR2 dump starts with TETHER-HELLO-...
    ```
-3. Paste the real output into `docs/gates/` or `results/`.
 
 Expected shape of the output (device numbers and addresses will differ):
 
