@@ -17,6 +17,8 @@ int pcimap_open(struct pcimap *m, uint16_t vid, uint16_t did, int bar, size_t ma
 {
     memset(m, 0, sizeof *m);
     m->ptr = MAP_FAILED;
+    m->vid = vid;
+    m->did = did;
 
     m->bdf = pci_device_find(0, vid, did, PCI_CCODE_ANY);
     if (m->bdf == PCI_BDF_NONE) {
@@ -63,8 +65,58 @@ int pcimap_open(struct pcimap *m, uint16_t vid, uint16_t did, int bar, size_t ma
     return -1;
 }
 
+#define MCH_VID      0x8086u   /* QEMU q35 host bridge (Intel Q35 MCH) */
+#define MCH_DID      0x29c0u
+#define MCH_PCIEXBAR 0x60u     /* 64-bit: bit 0 enable, bits 2:1 size (0 = 256 MB), base above */
+#define ECAM_PAGE    4096u
+
+int pcimap_map_cfg(struct pcimap *m)
+{
+    pci_bdf_t mch = pci_device_find(0, MCH_VID, MCH_DID, PCI_CCODE_ANY);
+    if (mch == PCI_BDF_NONE) {
+        fprintf(stderr, "pcimap: q35 host bridge %04x:%04x not found\n", MCH_VID, MCH_DID);
+        return -1;
+    }
+    uint32_t lo = 0, hi = 0;
+    if (pci_device_cfg_rd32(mch, MCH_PCIEXBAR, &lo) != PCI_ERR_OK ||
+        pci_device_cfg_rd32(mch, MCH_PCIEXBAR + 4u, &hi) != PCI_ERR_OK) {
+        fprintf(stderr, "pcimap: cannot read PCIEXBAR of the host bridge\n");
+        return -1;
+    }
+    unsigned size_code = (lo >> 1) & 3u;           /* 0: 256 MB, 1: 128 MB, 2: 64 MB */
+    if ((lo & 1u) == 0 || size_code == 3u) {
+        fprintf(stderr, "pcimap: PCIEXBAR is not enabled or has a reserved size (0x%08x)\n", lo);
+        return -1;
+    }
+    unsigned shift = 28u - size_code;
+    uint64_t base = (((uint64_t)hi << 32) | lo) & ~((1ull << shift) - 1ull);
+    uint64_t phys = base + (((uint64_t)PCI_BUS(m->bdf) << 20) | ((uint64_t)PCI_DEV(m->bdf) << 15) |
+                            ((uint64_t)PCI_FUNC(m->bdf) << 12));
+
+    void *p = mmap_device_memory(NULL, ECAM_PAGE, PROT_READ | PROT_WRITE | PROT_NOCACHE, 0, phys);
+    if (p == MAP_FAILED) {
+        fprintf(stderr, "pcimap: mmap_device_memory ECAM @0x%" PRIx64 ": %s\n", phys, strerror(errno));
+        return -1;
+    }
+    volatile uint8_t *page = p;
+    uint16_t vid = *(volatile uint16_t *)(page + 0);
+    uint16_t did = *(volatile uint16_t *)(page + 2);
+    if (vid != m->vid || did != m->did) {
+        fprintf(stderr, "pcimap: ECAM page @0x%" PRIx64 " holds %04x:%04x, expected %04x:%04x\n",
+                phys, vid, did, m->vid, m->did);
+        (void)munmap_device_memory(p, ECAM_PAGE);
+        return -1;
+    }
+    m->cfg = page;
+    return 0;
+}
+
 void pcimap_close(struct pcimap *m)
 {
+    if (m->cfg != NULL) {
+        (void)munmap_device_memory((void *)(uintptr_t)m->cfg, ECAM_PAGE);
+        m->cfg = NULL;
+    }
     if (m->ptr != MAP_FAILED && m->ptr != NULL) {
         (void)munmap_device_memory(m->ptr, m->len);
     }

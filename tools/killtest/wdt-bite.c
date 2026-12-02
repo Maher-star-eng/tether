@@ -51,17 +51,30 @@ static int q_cfg_rd16(void *ctx, unsigned off, uint16_t *v)
     (void)ctx;
     return pci_device_cfg_rd16(g_map.bdf, off, v) == PCI_ERR_OK ? 0 : -EIO;
 }
+/*
+ * Config writes go straight to the device's ECAM page with the exact width asked for. The PCI
+ * server's pci_device_cfg_wr8/16 reach the device as 32-bit writes (QEMU trace, ENV-06), and the
+ * QEMU i6300esb model acts on CONFIG (0x60) only for 2-byte and LOCK (0x68) only for 1-byte writes.
+ * Reads still use the PCI server. NOTE: QEMU does not store what those two handlers accept, so
+ * reading CONFIG/LOCK back (status) shows the reset value, not what was armed.
+ */
 static int q_cfg_wr8(void *ctx, unsigned off, uint8_t v)
 {
     (void)ctx;
-    /* VERIFY-QNX-01: first argument (bdf or handle) and the read-back pointer. */
-    return pci_device_cfg_wr8(g_map.hdl, off, v, NULL) == PCI_ERR_OK ? 0 : -EIO;
+    if (g_map.cfg == NULL || off >= 4096u) {
+        return -EIO;
+    }
+    *(volatile uint8_t *)(g_map.cfg + off) = v;
+    return 0;
 }
 static int q_cfg_wr16(void *ctx, unsigned off, uint16_t v)
 {
     (void)ctx;
-    /* VERIFY-QNX-01: as above. */
-    return pci_device_cfg_wr16(g_map.hdl, off, v, NULL) == PCI_ERR_OK ? 0 : -EIO;
+    if (g_map.cfg == NULL || off >= 4095u || (off & 1u) != 0u) {
+        return -EIO;
+    }
+    *(volatile uint16_t *)(g_map.cfg + off) = v;
+    return 0;
 }
 static uint16_t q_mmio_rd16(void *ctx, unsigned off)
 {
@@ -159,6 +172,10 @@ int main(int argc, char **argv)
         emit_status("boot_cause_cleared");
     } else {
         struct esb_timing tm;
+        if (pcimap_map_cfg(&g_map) != 0) {
+            pcimap_close(&g_map);
+            return 1;
+        }
         rc = esb_compute_timing(t1, t2, &tm);
         if (rc == 0) {
             rc = esb_set_timing(&g_io, &tm);

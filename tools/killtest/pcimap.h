@@ -18,6 +18,8 @@ struct pcimap {
     void        *ptr;
     size_t       len;
     uint64_t     phys;
+    uint16_t     vid, did;
+    volatile uint8_t *cfg;   /* the device's own 4 KB config page (ECAM), see pcimap_map_cfg() */
 };
 
 /*
@@ -28,5 +30,14 @@ struct pcimap {
 int  pcimap_open(struct pcimap *m, uint16_t vid, uint16_t did, int bar, size_t max_len,
                  int uncached);
 void pcimap_close(struct pcimap *m);
+
+/*
+ * Maps the device's own 4 KB PCI config page through ECAM, so config writes can be issued with
+ * the exact width the code asks for (pci_device_cfg_wr8/16 reach the device as 32-bit writes on
+ * QNX 8.0.6, and the QEMU i6300esb model only acts on 1-byte LOCK and 2-byte CONFIG writes;
+ * docs/decisions.md ENV-06). The ECAM base is read from the q35 host bridge's PCIEXBAR.
+ * Returns 0, or -1 after printing the reason to stderr.
+ */
+int  pcimap_map_cfg(struct pcimap *m);
 
 #endif /* PCIMAP_H */
