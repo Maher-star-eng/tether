@@ -197,7 +197,8 @@ int main(int argc, char **argv)
             for (;;) {
                 sleep_ns(100000000ull);
                 printf("{\"t_mono_ns\":%" PRIu64 ",\"src\":\"wdt-bite\",\"event\":\"waiting\","
-                       "\"elapsed_ms\":%" PRIu64 "}\n", mono_ns(), (mono_ns() - start) / 1000000ull);
+                       "\"elapsed_ms\":%" PRIu64 "}\n", mono_ns(),
+                       (uint64_t)((mono_ns() - start) / 1000000ull));
                 fflush(stdout);
             }
         }
