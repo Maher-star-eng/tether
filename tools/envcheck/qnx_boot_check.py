@@ -82,16 +82,17 @@ class Console:
         """Run one shell command in the guest; return (output, exit status as text)."""
         start = self.size()
         self.send(command + "\n")
-        self.send(f"echo {END}$?\n")  # the typed echo shows '$?', so only the real output matches
-        m = self.wait_for(re.escape(END) + r"\d+", start, timeout)
+        self.send(f"echo {END}$?\n")  # typed, it shows '$?'; only the real output is END plus digits
+        m = self.wait_for(r"(?m)^" + re.escape(END) + r"(\d+)\s*$", start, timeout)
         out = self.text(start)
         if not m:
             return out, "timeout"
-        out = out.split(END)[0]
-        lines = out.splitlines()
-        if lines and lines[0].strip() == command:  # the guest tty echoes the command line
+        out = out[:m.start()]
+        # The guest tty echoes what was typed: drop the command line and the typed marker line.
+        lines = [ln for ln in out.splitlines() if not ln.rstrip().endswith(f"echo {END}$?")]
+        if lines and lines[0].strip() == command:
             lines = lines[1:]
-        return "\n".join(lines).strip("\n"), m.group(0)[len(END):]
+        return "\n".join(lines).strip("\n"), m.group(1)
 
 
 def pci_block(listing: str, vendor_device: str) -> str:
@@ -199,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
     for name, ok in checks.items():
         print(("PASS " if ok else "FAIL ") + name)
     print(qemu_version, "| guest:", uname, "| boot", boot_seconds, "s")
-    print("wrote", out_path)
+    print("wrote", out_path.relative_to(REPO) if out_path.is_relative_to(REPO) else out_path)
     return 0 if result["pass"] else 1
 
 
