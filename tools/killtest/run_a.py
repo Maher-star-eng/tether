@@ -113,6 +113,7 @@ def main(argv: list[str] | None = None) -> int:
     console = TimedConsole(proc)
 
     events: list[dict[str, Any]] = []  # QMP events with host monotonic times
+    qmp_state: dict[str, Any] = {"connected": False, "error": None}  # an empty event list must not hide a dead watcher
 
     def watch_qmp() -> None:
         sock = None
@@ -123,9 +124,15 @@ def main(argv: list[str] | None = None) -> int:
             except OSError:
                 time.sleep(0.1)
         if sock is None:
+            qmp_state["error"] = "could not connect to the QMP socket"
             return
         client = QmpClient(sock)
-        client.handshake()
+        try:
+            client.handshake()
+        except (ConnectionError, OSError, ValueError, RuntimeError) as err:
+            qmp_state["error"] = f"handshake failed: {err!r}"
+            return
+        qmp_state["connected"] = True
         while True:
             try:
                 msg = client.read_message(None)
@@ -157,6 +164,7 @@ def main(argv: list[str] | None = None) -> int:
         checks["guest_boot_1"] = up1
         if not up1:
             raise RuntimeError("the guest did not finish its start-up")
+        checks["qmp_watcher_connected"] = bool(qmp_state["connected"])
         console.send("\n")
         time.sleep(1.0)
         uname = console.run("uname -a")[0]
@@ -176,11 +184,13 @@ def main(argv: list[str] | None = None) -> int:
         steps["2_control_kicking"] = {"output": out, "exit": status}
         disarmed = find_event(out, "disarmed") or {}
         checks["step2_disarmed_rc0_kicks_counted"] = disarmed.get("rc") == 0 and disarmed.get("kicks", 0) > 20
+        # No WATCHDOG event during the run plus the 2.5 s after the disarm (bite time is about 1 s)
+        # is the proof that kicks held the bite off AND that the disarm worked. The status below
+        # is kept as evidence only: QEMU does not store what its CONFIG/LOCK handlers accept, so
+        # config/lock/enabled read back as the reset values whatever was armed (ENV-06).
         checks["step2_no_watchdog_event"] = not events_since(t2, "WATCHDOG")
         out, status = console.run("./wdt-bite -s")
-        s2 = find_event(out, "status") or {}
         steps["2_status_after_control"] = {"output": out, "exit": status}
-        checks["step2_watchdog_disabled_afterwards"] = s2.get("enabled") == 0
 
         # 3. bite: arm and never kick
         mark = console.size()
@@ -254,6 +264,7 @@ def main(argv: list[str] | None = None) -> int:
         "timing_note": "host monotonic clock; QEMU/KVM nested in WSL2; one run each, comparisons only",
         "timing": timing,
         "qmp_events": [{"event": e["event"], "data": e["data"]} for e in events],
+        "qmp_watcher": dict(qmp_state),
         "checks": checks,
         "steps": steps,
         "host": {"kernel": platform.release(), "python": platform.python_version()},
