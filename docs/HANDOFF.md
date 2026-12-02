@@ -3,14 +3,14 @@
 Chat history stays on the machine where it happened. This file carries the state across sessions
 (the Windows dev box and its Ubuntu 24.04 under WSL2, `docs/decisions.md` ENV-02). Update it at the end of every session (plan Part G rule 15).
 
-**Last updated:** 2026-12-02, Windows 11 dev box plus Ubuntu 24.04 in WSL2. QEMU 8.2.2 and KVM work in WSL. **QNX SDP 8.0.6 is installed, with the High Availability Manager add-on** (`docs/decisions.md` ENV-04). **The QNX image builds and boots on q35 under KVM, and the environment exit check passes** (ENV-05, `results/env-qnx-boot.json`). **Kill test (a), the watchdog bite, PASSED (two runs, ENV-06, `docs/gates/2026-11-28.md`, `results/killtest-a.json`).** (b) has not run, (c) is not prepared.
+**Last updated:** 2026-12-02, Windows 11 dev box plus Ubuntu 24.04 in WSL2. QEMU 8.2.2 and KVM work in WSL. **QNX SDP 8.0.6 is installed, with the High Availability Manager add-on** (`docs/decisions.md` ENV-04). **The QNX image builds and boots on q35 under KVM, and the environment exit check passes** (ENV-05, `results/env-qnx-boot.json`). **Kill test (a), the watchdog bite, PASSED (two runs, ENV-06, `docs/gates/2026-11-28.md`, `results/killtest-a.json`).** **Kill test (b) FAILED (both runs, `results/killtest-b.json`), (c) was skipped by Maher, so the gate table gives NO-GO and Maher decides** (`docs/gates/2026-11-28.md` Verdict). Nothing on the fallback was started; no driver work has started either.
 
 ## Read first
 `CLAUDE.md`, `docs/TETHER_PLAN.md` (Parts D and G), `docs/decisions.md`, this file, `docs/gates/`.
 
 ## Schedule
 Environment milestone runs to **Nov 25**; the kill test is **Nov 28** (`docs/decisions.md` SCHED-01, SCHED-02). The Dec 5 gate is unchanged.
-As of **Dec 2** the kill test's date has passed (the SDP arrived on Dec 1, the HAM add-on on Dec 2). **(a) ran and passed on Dec 2; (b) and (c) are still to do.** The overall verdict waits for (b).
+As of **Dec 2** the kill test's date has passed (the SDP arrived on Dec 1, the HAM add-on on Dec 2). **The gate closed on Dec 2 (SCHED-03): (a) passed, (b) failed, (c) skipped.** The verdict is NO-GO by the table and waits for Maher.
 
 ## Where things stand
 
@@ -24,9 +24,10 @@ As of **Dec 2** the kill test's date has passed (the SDP arrived on Dec 1, the H
 | `drivers/wdt-i6300esb/esb_hw.{h,c}` | Register layer for the driver | 65 host checks against a fake device that enforces QEMU's access widths |
 | `host/qmp/qmp_watch.py` | QMP event logger (kill test a) | 3 tests against a fake QMP server |
 | `include/tether_bridge.h` + `host/bridge/abi.py` | Bridge ABI (plan B6) + Python mirror | Layout match, C↔Python round trip, 2-thread seqlock stress (0 torn) |
-| `tools/killtest/` | `wdt-bite` (a), `shm-pingpong` (b), host `shm_pingpong.py` | Guest programs: compile with `qcc` (one `printf` fix, ENV-05), in the image's `/system/bin`. **`wdt-bite` ran: kill test (a) passed twice** (needed ECAM config writes, ENV-06). `shm-pingpong` has **not run yet**. Host side: protocol test with a fake guest |
+| `tools/killtest/` | `wdt-bite` (a), `shm-pingpong` (b), host `shm_pingpong.py` | Guest programs: compile with `qcc` (one `printf` fix, ENV-05), in the image's `/system/bin`. **`wdt-bite` ran: kill test (a) passed twice** (needed ECAM config writes, ENV-06). `shm-pingpong` ran in kill test (b) and failed its rate checks. `clock-tick` (read-only) prints the QNX tick. Host side: protocol test with a fake guest |
+| `tools/killtest/run_b.py` | Scripted kill test (b): boots the image, `clock-tick`, then two 60 s runs (default priority, `-r 50`) against `shm_pingpong.py`, checks the four thresholds, writes `results/killtest-b.json` | Real run 2026-12-02: FAIL, 5 of 8 checks (QNX tick 1 ms; QEMU/KVM nested in WSL2) |
 | `tools/killtest/run_a.py` | Scripted kill test (a): boots the image, QMP watcher, five steps on the serial console, writes `results/killtest-a.json` | Real runs 2026-12-02, PASS 10 of 10 checks (bite 1.0 s after arming, QEMU/KVM nested in WSL2) |
-| `docs/gates/2026-11-28.md` | Kill-test runbook | (a) PASSED, (b) and (c) not run, verdict waits for (b) |
+| `docs/gates/2026-11-28.md` | Kill-test runbook | (a) PASSED, (b) FAILED, (c) skipped; NO-GO by the table, Maher decides |
 | QNX SDP 8.0.6 in `~/qnx800` (ENV-04) | Installed, with the High Availability Manager add-on | `qcc -V`; test builds for x86_64 and aarch64le, one also with `-lham` (none run) |
 | Linux host: Ubuntu 24.04 in WSL2 (ENV-02) | `/dev/kvm` works (nested), QEMU 8.2.2, gcc 13.3.0, venv with mujoco 4.0.1 in `~/tether/.venv` | Raw KVM ioctl probe, `kvm-ok`, `query-kvm` |
 | `tools/envcheck/qmp_smoke.py` | QNX-free smoke test: boots QEMU via `scripts/run-qemu.sh` (no disk), QMP checks, writes `results/env-wsl2-smoke.json` | Real run in WSL: PASS (KVM enabled, VM running, 8086:25ab and 1af4:1110 present, BARs as predicted) |
@@ -42,19 +43,18 @@ Open it with `wsl -d Ubuntu-24.04`, then `cd ~/tether && git pull win main`. Wor
 3. **Done 2026-12-02 (ENV-05):** `source ~/qnx800/qnxsdp-env.sh`, `make -C tools/probe && make -C tools/killtest`, `./tether build`, `./tether run` (the guest's serial console is the terminal; `Ctrl-A x` quits QEMU). Rerun the exit check with `python3 tools/envcheck/qnx_boot_check.py`.
 4. **Done 2026-12-02 (ENV-05):** environment exit check; VERIFY-QNX-01 (probe and kill-test programs), -02, -03, -05, -06 closed. -04 (q35 needs a PIIX3 IDE controller) waits for Maher.
 5. **Done 2026-12-02 (ENV-06):** kill test (a): `python3 tools/killtest/run_a.py`. Result in the gate file.
-6. Next: (b), after Maher confirms its thresholds (gate file). Follow `docs/gates/2026-11-28.md` exactly (its Environment section lists the WSL2 differences; the date is Maher's to set). Stop at the gate.
+6. **Done 2026-12-02:** kill test (b): `python3 tools/killtest/run_b.py`. FAILED; (c) skipped. Result and numbers in the gate file. **Stop at the gate:** do not start `wdt-i6300esb`, `devp-ivshmem` or the RadGuard-RT fallback until Maher decides (500 Hz loop, another host, or the fallback).
 
 ## Waiting on Maher
-- **A new date for the kill test** (Nov 28 has passed).
-- **Confirm q35 + an added PIIX3 IDE controller** (ENV-05, VERIFY-QNX-04). The alternatives (the `pc` machine, or `devb-ahci` in the image) were not tried.
-- **Proposed CLAUDE.md wording change for ENV-02 (not applied; Maher says yes or no).** CLAUDE.md and `docs/TETHER_PLAN.md` still say native Ubuntu, and the plan names "KVM or timing issues under WSL2" as a risk. Proposed edits:
+- **What to do after the (b) NO-GO** (gate file Verdict). Open choices named there: a 500 Hz loop stated openly, another host, or the RadGuard-RT fallback. Not tried: a lower rate, host-side real-time priority or pinning, a repeat run for the spread.
+- Decided 2026-12-02 (relayed by the "Tether plan review" session): the (b) thresholds, q35 + PIIX3 IDE (ENV-05), (c) skipped, gate closed on Dec 2 (SCHED-03).
+- **Proposed CLAUDE.md wording change for ENV-02 (not applied; Maher says yes or no).** The "Tether plan review" session relayed an approval on 2026-12-02, but this session does not edit CLAUDE.md on another session's say-so, and `docs/TETHER_PLAN.md` is left alone too so the two files do not disagree (CLAUDE.md: "If the two files disagree, stop and ask Maher"). Maher's own yes in a session that edits those files applies it. CLAUDE.md and `docs/TETHER_PLAN.md` still say native Ubuntu, and the plan names "KVM or timing issues under WSL2" as a risk. Proposed edits:
   - CLAUDE.md §1: `QEMU/KVM only (x86_64, q35, Ubuntu host), no hardware.` → `QEMU/KVM only (x86_64, q35; host is Ubuntu 24.04 under WSL2 with nested KVM, decisions.md ENV-02), no hardware.`
   - CLAUDE.md §1: `All timing numbers are VM numbers. Label them, ...` → add `Label them "QEMU/KVM nested in WSL2" and report comparisons ...`
   - CLAUDE.md §3 diagram: `Host (Ubuntu + KVM)` → `Host (Ubuntu 24.04 on WSL2 + nested KVM)`.
   - CLAUDE.md §6, row Nov 23–25: `Ubuntu + KVM, SDP 8.0, ...` → `Ubuntu 24.04 under WSL2 (nested KVM), SDP 8.0, ...`.
   - `docs/TETHER_PLAN.md`: the same change in the diagram (line 239), the Nov 23–25 row ("Native Ubuntu + KVM (avoid WSL2 for timing)", line 414) and the risk table (line 440, mitigation becomes: external-SSD Ubuntu or same-disk dual boot).
 - Make the GitHub repo public? And should `docs/TETHER_PLAN.md` (rivals table, prize targets) be public?
-- Confirm the proposed kill-test (b) thresholds in `docs/gates/2026-11-28.md` (now on "QEMU/KVM nested in WSL2" numbers).
 - Optional: a GitHub login inside WSL, so commits can be pushed from `~/tether`. Until then, commit and push from the Windows folder and run `git pull win main` in WSL.
 
 ## Notes for whoever continues

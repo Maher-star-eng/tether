@@ -1,0 +1,157 @@
+{
+  "label": "QEMU/KVM nested in WSL2 (Ubuntu 24.04 on Windows 11 Hyper-V)",
+  "qemu_version": "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)",
+  "sdp_version": "8.0.6",
+  "guest_uname": "QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64",
+  "qnx_clock": {
+    "tool": "clock-tick",
+    "clock_period_ns": 1000000,
+    "clock_period_fract_fs": 0,
+    "monotonic_getres_ns": 1000000
+  },
+  "thresholds": {
+    "host_frames_missed_over_seen_max": 0.01,
+    "guest_update_rate_hz_min": 990.0,
+    "echo_ns_p99_max_exclusive": 5000000,
+    "wake_late_p99_ns_max_exclusive": 1000000
+  },
+  "threshold_note": "confirmed by Maher on 2026-12-02 (docs/gates/2026-11-28.md); not loosened",
+  "period_us": 1000,
+  "guest_seconds_per_run": 60,
+  "timing_note": "QEMU/KVM nested in WSL2; one boot, one run each, comparisons only; echo latency includes both polling periods",
+  "runs": {
+    "default_priority": {
+      "guest_command": "./shm-pingpong -s 60",
+      "guest_exit": "0",
+      "guest_wall_s": 60.0,
+      "guest_output": "{\"tool\":\"shm-pingpong\",\"label\":\"QEMU/KVM guest\",\"period_us\":1000,\"cycles\":60000,\"elapsed_ns\":60001224937,\"host_frames_seen\":38098,\"host_frames_missed\":21812,\"seq_read_busy\":40,\"wake_late_p50_ns_le\":970000,\"wake_late_p99_ns_le\":1410000,\"wake_late_p999_ns_le\":1760000,\"wake_late_max_ns\":2116102}",
+      "guest_summary": {
+        "tool": "shm-pingpong",
+        "label": "QEMU/KVM guest",
+        "period_us": 1000,
+        "cycles": 60000,
+        "elapsed_ns": 60001224937,
+        "host_frames_seen": 38098,
+        "host_frames_missed": 21812,
+        "seq_read_busy": 40,
+        "wake_late_p50_ns_le": 970000,
+        "wake_late_p99_ns_le": 1410000,
+        "wake_late_p999_ns_le": 1760000,
+        "wake_late_max_ns": 2116102
+      },
+      "host_summary": {
+        "tool": "shm_pingpong.py",
+        "label": "QEMU/KVM host side; echo latency includes both polling periods",
+        "period_us": 1000,
+        "frames_written": 69999,
+        "guest_cmd_updates_seen": 38134,
+        "guest_update_rate_hz": 636.5,
+        "frames_echoed": 38053,
+        "echo_ns_p50": 1012416,
+        "echo_ns_p99": 1337379,
+        "echo_ns_max": 3282445,
+        "host_late_ns_p99": 423829,
+        "host_late_ns_max": 2420631
+      },
+      "metrics": {
+        "host_frames_seen": 38098,
+        "host_frames_missed": 21812,
+        "host_frames_missed_over_seen": 0.572523,
+        "host_frames_missed_over_seen_plus_missed": 0.364079,
+        "wake_late_p50_ns_le": 970000,
+        "wake_late_p99_ns_le": 1410000,
+        "wake_late_p999_ns_le": 1760000,
+        "wake_late_max_ns": 2116102,
+        "seq_read_busy": 40,
+        "guest_cycles": 60000,
+        "guest_elapsed_ns": 60001224937,
+        "frames_written": 69999,
+        "guest_cmd_updates_seen": 38134,
+        "guest_update_rate_hz": 636.5,
+        "frames_echoed": 38053,
+        "echo_ns_p50": 1012416,
+        "echo_ns_p99": 1337379,
+        "echo_ns_max": 3282445,
+        "host_late_ns_p99": 423829,
+        "host_late_ns_max": 2420631
+      },
+      "checks": {
+        "host_frames_missed": false,
+        "guest_update_rate": false,
+        "echo_p99": true,
+        "wake_late_p99": false
+      },
+      "pass": false
+    },
+    "fifo_50": {
+      "guest_command": "./shm-pingpong -s 60 -r 50",
+      "guest_exit": "0",
+      "guest_wall_s": 59.7,
+      "guest_output": "{\"tool\":\"shm-pingpong\",\"label\":\"QEMU/KVM guest\",\"period_us\":1000,\"cycles\":60000,\"elapsed_ns\":60000441133,\"host_frames_seen\":55647,\"host_frames_missed\":3989,\"seq_read_busy\":80,\"wake_late_p50_ns_le\":430000,\"wake_late_p99_ns_le\":860000,\"wake_late_p999_ns_le\":1190000,\"wake_late_max_ns\":1990598}",
+      "guest_summary": {
+        "tool": "shm-pingpong",
+        "label": "QEMU/KVM guest",
+        "period_us": 1000,
+        "cycles": 60000,
+        "elapsed_ns": 60000441133,
+        "host_frames_seen": 55647,
+        "host_frames_missed": 3989,
+        "seq_read_busy": 80,
+        "wake_late_p50_ns_le": 430000,
+        "wake_late_p99_ns_le": 860000,
+        "wake_late_p999_ns_le": 1190000,
+        "wake_late_max_ns": 1990598
+      },
+      "host_summary": {
+        "tool": "shm_pingpong.py",
+        "label": "QEMU/KVM host side; echo latency includes both polling periods",
+        "period_us": 1000,
+        "frames_written": 69999,
+        "guest_cmd_updates_seen": 55679,
+        "guest_update_rate_hz": 933.6,
+        "frames_echoed": 55527,
+        "echo_ns_p50": 1011618,
+        "echo_ns_p99": 1309350,
+        "echo_ns_max": 2272714,
+        "host_late_ns_p99": 415916,
+        "host_late_ns_max": 2547638
+      },
+      "metrics": {
+        "host_frames_seen": 55647,
+        "host_frames_missed": 3989,
+        "host_frames_missed_over_seen": 0.071684,
+        "host_frames_missed_over_seen_plus_missed": 0.066889,
+        "wake_late_p50_ns_le": 430000,
+        "wake_late_p99_ns_le": 860000,
+        "wake_late_p999_ns_le": 1190000,
+        "wake_late_max_ns": 1990598,
+        "seq_read_busy": 80,
+        "guest_cycles": 60000,
+        "guest_elapsed_ns": 60000441133,
+        "frames_written": 69999,
+        "guest_cmd_updates_seen": 55679,
+        "guest_update_rate_hz": 933.6,
+        "frames_echoed": 55527,
+        "echo_ns_p50": 1011618,
+        "echo_ns_p99": 1309350,
+        "echo_ns_max": 2272714,
+        "host_late_ns_p99": 415916,
+        "host_late_ns_max": 2547638
+      },
+      "checks": {
+        "host_frames_missed": false,
+        "guest_update_rate": false,
+        "echo_p99": true,
+        "wake_late_p99": true
+      },
+      "pass": false
+    }
+  },
+  "aborted": null,
+  "host": {
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "python": "3.12.3",
+    "cpus": 20
+  },
+  "pass": false
+}
