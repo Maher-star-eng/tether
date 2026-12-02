@@ -1,0 +1,85 @@
+{
+  "label": "QEMU/KVM nested in WSL2 (Ubuntu 24.04 on Windows 11 Hyper-V)",
+  "qemu_version": "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)",
+  "sdp_version": "8.0.6",
+  "guest_uname": "QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64",
+  "watchdog_arming": "stage 1 = 500000 us, stage 2 = 500000 us (bite about 1 s after the last kick)",
+  "timing_note": "host monotonic clock; QEMU/KVM nested in WSL2; one run each, comparisons only",
+  "timing": {
+    "armed_line_to_qmp_watchdog_ms": 999.8,
+    "qmp_watchdog_to_qmp_reset_ms": 6.5,
+    "qmp_reset_to_guest_startup_complete_s": 20.3
+  },
+  "qmp_events": [
+    {
+      "event": "WATCHDOG",
+      "data": {
+        "action": "reset"
+      }
+    },
+    {
+      "event": "RESET",
+      "data": {
+        "guest": true,
+        "reason": "guest-reset"
+      }
+    },
+    {
+      "event": "RESET",
+      "data": {
+        "guest": true,
+        "reason": "guest-reset"
+      }
+    }
+  ],
+  "qmp_watcher": {
+    "connected": true,
+    "error": null
+  },
+  "checks": {
+    "guest_boot_1": true,
+    "qmp_watcher_connected": true,
+    "step1_boot_cause_normal_disabled": true,
+    "step2_disarmed_rc0_kicks_counted": true,
+    "step2_no_watchdog_event": true,
+    "step3_qmp_watchdog_event_action_reset": true,
+    "step3_qmp_reset_event_after_watchdog": true,
+    "step3_guest_rebooted_and_started": true,
+    "step4_boot_cause_watchdog_0x1200": true,
+    "step5_boot_cause_normal_after_clear": true
+  },
+  "steps": {
+    "1_status": {
+      "output": "{\"t_mono_ns\":21699054255,\"src\":\"wdt-bite\",\"event\":\"status\",\"boot_cause\":\"NORMAL\",\"reload_raw\":\"0x0000\",\"config\":\"0x0000\",\"lock\":\"0x00\",\"enabled\":0,\"locked\":0,\"reboot_enabled\":1,\"scale\":\"1kHz\"}",
+      "exit": "0"
+    },
+    "2_control_kicking": {
+      "output": "{\"t_mono_ns\":21803421826,\"src\":\"wdt-bite\",\"event\":\"armed\",\"scale\":\"1MHz\",\"preload1\":520834,\"preload2\":520834,\"bite_after_ns\":1000001280,\"kick_ms\":100,\"kick_for_s\":5}\n{\"t_mono_ns\":26877440419,\"src\":\"wdt-bite\",\"event\":\"disarmed\",\"kicks\":50,\"rc\":0}",
+      "exit": "0"
+    },
+    "2_status_after_control": {
+      "output": "{\"t_mono_ns\":29480381947,\"src\":\"wdt-bite\",\"event\":\"status\",\"boot_cause\":\"NORMAL\",\"reload_raw\":\"0x0000\",\"config\":\"0x0000\",\"lock\":\"0x00\",\"enabled\":0,\"locked\":0,\"reboot_enabled\":1,\"scale\":\"1kHz\"}",
+      "exit": "0"
+    },
+    "3_bite_serial_before_reset": {
+      "output": "./wdt-bite -t 500000 -T 500000\n{\"t_mono_ns\":29581859048,\"src\":\"wdt-bite\",\"event\":\"armed\",\"scale\":\"1MHz\",\"preload1\":520834,\"preload2\":520834,\"bite_after_ns\":1000001280,\"kick_ms\":0,\"kick_for_s\":0}\n{\"t_mono_ns\":29683245305,\"src\":\"wdt-bite\",\"event\":\"waiting\",\"elapsed_ms\":100}\n{\"t_mono_ns\":29784157981,\"src\":\"wdt-bite\",\"event\":\"waiting\",\"elapsed_ms\":201}\n{\"t_mono_ns\":29885577239,\"src\":\"wdt-bite\",\"event\":\"waiting\",\"elapsed_ms\":303}\n{\"t_mono_ns\":29987171011,\"src\":\"wdt-bite\",\"event\":\"waiting\",\"elapsed_ms\":404}\n{\"t_mono_ns\":30088331069,\"src\":\"wdt-bite\",\"event\":\"waiting\",\"elapsed_ms\":506}\n{\"t_mono_ns\":30189296826,\"src\":\"wdt-bite\",\"event\":\"waiting\",\"elapsed_ms\":606}\n{\"t_mono_ns\":30290481169,\"src\":\"wdt-bite\",\"event\":\"waiting\",\"elapsed_ms\":708}\n{\"t_mono_ns\":30391368901,\"src\":\"wdt-bite\",\"event\":\"waiting\",\"elapsed_ms\":809}\n{\"t_mono_ns\":30492290305,\"src\":\"wdt-bite\",\"event\":\"waiting\",\"elapsed_ms\":909}"
+    },
+    "4_status_after_reboot": {
+      "output": "{\"t_mono_ns\":21298633263,\"src\":\"wdt-bite\",\"event\":\"status\",\"boot_cause\":\"WATCHDOG\",\"reload_raw\":\"0x1200\",\"config\":\"0x0000\",\"lock\":\"0x00\",\"enabled\":0,\"locked\":0,\"reboot_enabled\":1,\"scale\":\"1kHz\"}",
+      "exit": "0"
+    },
+    "5_clear": {
+      "output": "{\"t_mono_ns\":21398906340,\"src\":\"wdt-bite\",\"event\":\"boot_cause_cleared\",\"boot_cause\":\"NORMAL\",\"reload_raw\":\"0x0000\",\"config\":\"0x0000\",\"lock\":\"0x00\",\"enabled\":0,\"locked\":0,\"reboot_enabled\":1,\"scale\":\"1kHz\"}",
+      "exit": "0"
+    },
+    "5_status_after_clear": {
+      "output": "{\"t_mono_ns\":21501400754,\"src\":\"wdt-bite\",\"event\":\"status\",\"boot_cause\":\"NORMAL\",\"reload_raw\":\"0x0000\",\"config\":\"0x0000\",\"lock\":\"0x00\",\"enabled\":0,\"locked\":0,\"reboot_enabled\":1,\"scale\":\"1kHz\"}",
+      "exit": "0"
+    }
+  },
+  "host": {
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "python": "3.12.3"
+  },
+  "pass": true
+}

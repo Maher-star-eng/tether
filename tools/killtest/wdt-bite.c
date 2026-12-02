@@ -4,7 +4,8 @@
  * Copyright 2026 The TETHER authors. SPDX-License-Identifier: Apache-2.0
  *
  * Uses drivers/wdt-i6300esb/esb_hw.c, the same register layer the driver will use.
- * UNTESTED on QNX. The PCI config-space write calls are marked VERIFY-QNX-01.
+ * Tested on QNX 8.0.6 in QEMU 8.2.2 (kill test (a), docs/gates/2026-11-28.md). The PCI config
+ * writes go through ECAM with exact widths, see the note above q_cfg_wr8 (decisions.md ENV-06).
  * Never sets the LOCK bit, so the watchdog can always be disarmed (until it bites).
  *
  * Usage:

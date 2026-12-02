@@ -3,14 +3,14 @@
 Chat history stays on the machine where it happened. This file carries the state across sessions
 (the Windows dev box and its Ubuntu 24.04 under WSL2, `docs/decisions.md` ENV-02). Update it at the end of every session (plan Part G rule 15).
 
-**Last updated:** 2026-12-02, Windows 11 dev box plus Ubuntu 24.04 in WSL2. QEMU 8.2.2 and KVM work in WSL. **QNX SDP 8.0.6 is installed, with the High Availability Manager add-on** (`docs/decisions.md` ENV-04). **The QNX image builds and boots on q35 under KVM, and the environment exit check passes** (ENV-05, `results/env-qnx-boot.json`). The kill test (a), (b) has not run.
+**Last updated:** 2026-12-02, Windows 11 dev box plus Ubuntu 24.04 in WSL2. QEMU 8.2.2 and KVM work in WSL. **QNX SDP 8.0.6 is installed, with the High Availability Manager add-on** (`docs/decisions.md` ENV-04). **The QNX image builds and boots on q35 under KVM, and the environment exit check passes** (ENV-05, `results/env-qnx-boot.json`). **Kill test (a), the watchdog bite, PASSED (two runs, ENV-06, `docs/gates/2026-11-28.md`, `results/killtest-a.json`).** (b) has not run, (c) is not prepared.
 
 ## Read first
 `CLAUDE.md`, `docs/TETHER_PLAN.md` (Parts D and G), `docs/decisions.md`, this file, `docs/gates/`.
 
 ## Schedule
 Environment milestone runs to **Nov 25**; the kill test is **Nov 28** (`docs/decisions.md` SCHED-01, SCHED-02). The Dec 5 gate is unchanged.
-As of **Dec 2** the kill test has **not run** and its date has passed (the SDP arrived on Dec 1, the HAM add-on on Dec 2).
+As of **Dec 2** the kill test's date has passed (the SDP arrived on Dec 1, the HAM add-on on Dec 2). **(a) ran and passed on Dec 2; (b) and (c) are still to do.** The overall verdict waits for (b).
 
 ## Where things stand
 
@@ -24,8 +24,9 @@ As of **Dec 2** the kill test has **not run** and its date has passed (the SDP a
 | `drivers/wdt-i6300esb/esb_hw.{h,c}` | Register layer for the driver | 65 host checks against a fake device that enforces QEMU's access widths |
 | `host/qmp/qmp_watch.py` | QMP event logger (kill test a) | 3 tests against a fake QMP server |
 | `include/tether_bridge.h` + `host/bridge/abi.py` | Bridge ABI (plan B6) + Python mirror | Layout match, C↔Python round trip, 2-thread seqlock stress (0 torn) |
-| `tools/killtest/` | `wdt-bite` (a), `shm-pingpong` (b), host `shm_pingpong.py` | Guest programs: compile with `qcc` (one `printf` fix, ENV-05), in the image's `/system/bin`, **not run yet**. Host side: protocol test with a fake guest |
-| `docs/gates/2026-11-28.md` | Kill-test runbook | Status NOT RUN |
+| `tools/killtest/` | `wdt-bite` (a), `shm-pingpong` (b), host `shm_pingpong.py` | Guest programs: compile with `qcc` (one `printf` fix, ENV-05), in the image's `/system/bin`. **`wdt-bite` ran: kill test (a) passed twice** (needed ECAM config writes, ENV-06). `shm-pingpong` has **not run yet**. Host side: protocol test with a fake guest |
+| `tools/killtest/run_a.py` | Scripted kill test (a): boots the image, QMP watcher, five steps on the serial console, writes `results/killtest-a.json` | Real runs 2026-12-02, PASS 10 of 10 checks (bite 1.0 s after arming, QEMU/KVM nested in WSL2) |
+| `docs/gates/2026-11-28.md` | Kill-test runbook | (a) PASSED, (b) and (c) not run, verdict waits for (b) |
 | QNX SDP 8.0.6 in `~/qnx800` (ENV-04) | Installed, with the High Availability Manager add-on | `qcc -V`; test builds for x86_64 and aarch64le, one also with `-lham` (none run) |
 | Linux host: Ubuntu 24.04 in WSL2 (ENV-02) | `/dev/kvm` works (nested), QEMU 8.2.2, gcc 13.3.0, venv with mujoco 4.0.1 in `~/tether/.venv` | Raw KVM ioctl probe, `kvm-ok`, `query-kvm` |
 | `tools/envcheck/qmp_smoke.py` | QNX-free smoke test: boots QEMU via `scripts/run-qemu.sh` (no disk), QMP checks, writes `results/env-wsl2-smoke.json` | Real run in WSL: PASS (KVM enabled, VM running, 8086:25ab and 1af4:1110 present, BARs as predicted) |
@@ -40,7 +41,8 @@ Open it with `wsl -d Ubuntu-24.04`, then `cd ~/tether && git pull win main`. Wor
 2. **Done 2026-12-01 (ENV-04):** QNX SDP 8.0.6 in `~/qnx800`, VERIFY-QNX-05 closed. Never commit SDP files or the licence (the `.gitignore` already covers `qnx800/`, `.qnx/`, `*.qlic`, `license/`, `licenses/`).
 3. **Done 2026-12-02 (ENV-05):** `source ~/qnx800/qnxsdp-env.sh`, `make -C tools/probe && make -C tools/killtest`, `./tether build`, `./tether run` (the guest's serial console is the terminal; `Ctrl-A x` quits QEMU). Rerun the exit check with `python3 tools/envcheck/qnx_boot_check.py`.
 4. **Done 2026-12-02 (ENV-05):** environment exit check; VERIFY-QNX-01 (probe and kill-test programs), -02, -03, -05, -06 closed. -04 (q35 needs a PIIX3 IDE controller) waits for Maher.
-5. Follow `docs/gates/2026-11-28.md` exactly (its Environment section lists the WSL2 differences; the date is Maher's to set). Stop at the gate.
+5. **Done 2026-12-02 (ENV-06):** kill test (a): `python3 tools/killtest/run_a.py`. Result in the gate file.
+6. Next: (b), after Maher confirms its thresholds (gate file). Follow `docs/gates/2026-11-28.md` exactly (its Environment section lists the WSL2 differences; the date is Maher's to set). Stop at the gate.
 
 ## Waiting on Maher
 - **A new date for the kill test** (Nov 28 has passed).
@@ -61,6 +63,7 @@ Open it with `wsl -d Ubuntu-24.04`, then `cd ~/tether && git pull win main`. Wor
 - On Windows, `time.monotonic_ns()` ticks every ~15.6 ms; host timing code uses `time.perf_counter_ns()`.
 - Gemini (Antigravity, `gemini-4-carbon-high`) researched the VERIFY-QNX items: `docs/research/qnx80-api-gemini.md`. The parts we re-checked on the QNX pages are facts in `decisions.md` (QNX-DOC-01 to -05). The rest are leads until `qcc` compiles them.
 - Confirmed on the first boot (ENV-05): QNX's own `runimage` uses the default `pc` machine, an IDE disk and a bridge NIC. On q35 the image only finds its disk with a PIIX3 IDE controller added (`scripts/qemu-base.args`).
+- **QNX config writes (ENV-06):** `pci_device_cfg_wr8/16` reach the device as 32-bit writes, which QEMU's i6300esb ignores. Width-sensitive config writes go through the device's ECAM page (`tools/killtest/pcimap.c` `pcimap_map_cfg()`), and the real `wdt-i6300esb` driver must do the same. Config read-back of `0x60`/`0x68` is not evidence of the armed state (QEMU never stores them); use QMP events.
 - Guest serial console: `./tether run` shows it in the terminal and the image starts a root shell on it (no login). The guest programs are in `/system/bin`. Scripted use: `tools/envcheck/qnx_boot_check.py` drives it with an end-of-output marker.
 - 1 kHz loop: `ClockPeriod()` cannot change the tick in 8.0 (confirmed). Record the guest's tick before kill test (b).
 - WSL2 notes (ENV-02): the Linux username is personal, so keep `/home/...` paths and the username out of the repo, results JSON and videos. `~/tether` has `origin` = GitHub and `win` = the Windows folder; its `user.name`/`user.email` are the same noreply identity (set repo-local, nothing global). Root commands without a password: `wsl -d Ubuntu-24.04 -u root -- <cmd>`. After a group change, `wsl --terminate Ubuntu-24.04` makes it apply. `wsl --shutdown` also reloads `%UserProfile%\.wslconfig` (which is Maher's file, shared with another project: do not edit it without asking).
