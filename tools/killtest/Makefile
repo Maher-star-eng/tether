@@ -6,7 +6,10 @@ TARGET ?= gcc_ntox86_64
 CFLAGS := -V$(TARGET) -std=gnu11 -O2 -Wall -Wextra -Werror -I../../include -I../../drivers/wdt-i6300esb
 LDLIBS := -lpci
 
-all: shm-pingpong wdt-bite
+all: shm-pingpong wdt-bite clock-tick
+
+clock-tick: clock-tick.c
+	$(CC) $(CFLAGS) -o $@ clock-tick.c
 
 shm-pingpong: shm-pingpong.c pcimap.c pcimap.h ../../include/tether_bridge.h
 	$(CC) $(CFLAGS) -o $@ shm-pingpong.c pcimap.c $(LDLIBS)
@@ -15,6 +18,6 @@ wdt-bite: wdt-bite.c pcimap.c pcimap.h ../../drivers/wdt-i6300esb/esb_hw.c ../..
 	$(CC) $(CFLAGS) -o $@ wdt-bite.c pcimap.c ../../drivers/wdt-i6300esb/esb_hw.c $(LDLIBS)
 
 clean:
-	rm -f shm-pingpong wdt-bite
+	rm -f shm-pingpong wdt-bite clock-tick
 
 .PHONY: all clean
