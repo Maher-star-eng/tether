@@ -69,13 +69,13 @@ class Qmp:
         json.loads(self.f.readline())  # greeting
         self.cmd("qmp_capabilities")
 
-    def cmd(self, name: str, **arguments: Any) -> None:
-        self.f.write(json.dumps({"execute": name, "arguments": arguments}) + "\n")
+    def cmd(self, execute: str, **arguments: Any) -> None:
+        self.f.write(json.dumps({"execute": execute, "arguments": arguments}) + "\n")
         self.f.flush()
         while True:
             reply = json.loads(self.f.readline())
             if "error" in reply:
-                raise RuntimeError(f"QMP {name}: {reply['error']}")
+                raise RuntimeError(f"QMP {execute}: {reply['error']}")
             if "return" in reply:
                 return
 
