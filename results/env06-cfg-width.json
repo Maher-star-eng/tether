@@ -1,0 +1,226 @@
+{
+  "label": "QEMU/KVM nested in WSL2 (Ubuntu 24.04 on Windows 11 Hyper-V)",
+  "qemu_version": "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)",
+  "sdp_version": "8.0.6",
+  "guest_uname": "QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64",
+  "host_kernel": "6.18.58.1-microsoft-standard-WSL2",
+  "statement": "QEMU's i6300esb model only accepts exact-width config writes; this path widened them.",
+  "first_try_of_kill_test_a": {
+    "calls": [
+      "pci_device_cfg_wr16(hdl, 0x60, value, NULL)  /* CONFIG */",
+      "pci_device_cfg_wr8(hdl, 0x68, value, NULL)   /* LOCK */"
+    ],
+    "header": "<pci/pci.h>",
+    "prototypes": [
+      "pci_err_t pci_device_cfg_wr8(pci_devhdl_t hdl, const uint_t offset, const uint8_t val, uint8_t * const val_p);",
+      "pci_err_t pci_device_cfg_wr16(pci_devhdl_t hdl, const uint_t offset, const uint16_t val, uint16_t * const val_p);"
+    ],
+    "library": "libpci.so.3.0 (-lpci)",
+    "source": "tools/killtest/wdt-bite.c as of commit 5db3920"
+  },
+  "exact_width_api_search": {
+    "libpci_exported_config_writes": [
+      "pci_device_cfg_wr8",
+      "pci_device_cfg_wr16",
+      "pci_device_cfg_wr32",
+      "pci_device_cfg_wr64"
+    ],
+    "candidate": {
+      "functions": [
+        "_pci_device_cfg_wr8",
+        "_pci_device_cfg_wr16",
+        "_pci_device_cfg_wr32"
+      ],
+      "header": "<pci/hw_cfgspace.h>",
+      "library": "libpci_hw_common.so.3.0 (-lpci_hw_common)",
+      "meant_for": "PCI server hardware modules (the header builds on <pci/hw_lib.h>)",
+      "link_attempt": {
+        "command": "make -C tools/killtest cfg-width-hwlib",
+        "exit": 2,
+        "linker_errors": [
+          "$QNX_TARGET/x86_64/lib/libpci_hw_common.so: undefined reference to `hw_get_mod_version'",
+          "$QNX_TARGET/x86_64/lib/libpci_hw_common.so: undefined reference to `hw_wr'",
+          "$QNX_TARGET/x86_64/lib/libpci_hw_common.so: undefined reference to `hw_rd'"
+        ]
+      },
+      "missing_symbols_defined_in_sdp": "none found under target/qnx/x86_64 (lib, usr/lib, sbin)",
+      "tried_under_trace": false
+    },
+    "conclusion": "No exact-width config-write call usable from a driver process was found."
+  },
+  "methods": {
+    "server": {
+      "guest_exit": "0",
+      "ecam_page": "0xb0028000",
+      "asked": [
+        {
+          "tool": "cfg-width",
+          "method": "server",
+          "asked_bits": 8,
+          "offset": "0x68",
+          "value": "0x10",
+          "rc": 0
+        },
+        {
+          "tool": "cfg-width",
+          "method": "server",
+          "asked_bits": 16,
+          "offset": "0x60",
+          "value": "0x1103",
+          "rc": 0
+        },
+        {
+          "tool": "cfg-width",
+          "method": "server",
+          "asked_bits": 32,
+          "offset": "0x60",
+          "value": "0x11000003",
+          "rc": 0
+        }
+      ],
+      "seen_by_qemu": [
+        {
+          "op": "read",
+          "offset": "0x68",
+          "value": "0x0",
+          "size_bytes": 4,
+          "line": "memory_region_ops_read cpu 1 mr 0x558ccd4c7400 addr 0xb0028068 value 0x0 size 4 name 'pcie-mmcfg-mmio'"
+        },
+        {
+          "op": "write",
+          "offset": "0x68",
+          "value": "0x10",
+          "size_bytes": 4,
+          "line": "memory_region_ops_write cpu 1 mr 0x558ccd4c7400 addr 0xb0028068 value 0x10 size 4 name 'pcie-mmcfg-mmio'"
+        },
+        {
+          "op": "read",
+          "offset": "0x60",
+          "value": "0x0",
+          "size_bytes": 4,
+          "line": "memory_region_ops_read cpu 1 mr 0x558ccd4c7400 addr 0xb0028060 value 0x0 size 4 name 'pcie-mmcfg-mmio'"
+        },
+        {
+          "op": "write",
+          "offset": "0x60",
+          "value": "0x1103",
+          "size_bytes": 4,
+          "line": "memory_region_ops_write cpu 1 mr 0x558ccd4c7400 addr 0xb0028060 value 0x1103 size 4 name 'pcie-mmcfg-mmio'"
+        },
+        {
+          "op": "read",
+          "offset": "0x60",
+          "value": "0x1103",
+          "size_bytes": 4,
+          "line": "memory_region_ops_read cpu 1 mr 0x558ccd4c7400 addr 0xb0028060 value 0x1103 size 4 name 'pcie-mmcfg-mmio'"
+        },
+        {
+          "op": "write",
+          "offset": "0x60",
+          "value": "0x11000003",
+          "size_bytes": 4,
+          "line": "memory_region_ops_write cpu 1 mr 0x558ccd4c7400 addr 0xb0028060 value 0x11000003 size 4 name 'pcie-mmcfg-mmio'"
+        }
+      ],
+      "widths": [
+        {
+          "asked_bits": 8,
+          "offset": "0x68",
+          "value": "0x10",
+          "rc": 0,
+          "seen_bytes": 4
+        },
+        {
+          "asked_bits": 16,
+          "offset": "0x60",
+          "value": "0x1103",
+          "rc": 0,
+          "seen_bytes": 4
+        },
+        {
+          "asked_bits": 32,
+          "offset": "0x60",
+          "value": "0x11000003",
+          "rc": 0,
+          "seen_bytes": 4
+        }
+      ]
+    },
+    "ecam": {
+      "guest_exit": "0",
+      "ecam_page": "0xb0028000",
+      "asked": [
+        {
+          "tool": "cfg-width",
+          "method": "ecam",
+          "asked_bits": 8,
+          "offset": "0x68",
+          "value": "0x40",
+          "rc": 0
+        },
+        {
+          "tool": "cfg-width",
+          "method": "ecam",
+          "asked_bits": 16,
+          "offset": "0x60",
+          "value": "0x4403",
+          "rc": 0
+        },
+        {
+          "tool": "cfg-width",
+          "method": "ecam",
+          "asked_bits": 32,
+          "offset": "0x60",
+          "value": "0x44000003",
+          "rc": 0
+        }
+      ],
+      "seen_by_qemu": [
+        {
+          "op": "write",
+          "offset": "0x68",
+          "value": "0x40",
+          "size_bytes": 1,
+          "line": "memory_region_ops_write cpu 0 mr 0x558ccd4c7400 addr 0xb0028068 value 0x40 size 1 name 'pcie-mmcfg-mmio'"
+        },
+        {
+          "op": "write",
+          "offset": "0x60",
+          "value": "0x4403",
+          "size_bytes": 2,
+          "line": "memory_region_ops_write cpu 0 mr 0x558ccd4c7400 addr 0xb0028060 value 0x4403 size 2 name 'pcie-mmcfg-mmio'"
+        },
+        {
+          "op": "write",
+          "offset": "0x60",
+          "value": "0x44000003",
+          "size_bytes": 4,
+          "line": "memory_region_ops_write cpu 1 mr 0x558ccd4c7400 addr 0xb0028060 value 0x44000003 size 4 name 'pcie-mmcfg-mmio'"
+        }
+      ],
+      "widths": [
+        {
+          "asked_bits": 8,
+          "offset": "0x68",
+          "value": "0x40",
+          "rc": 0,
+          "seen_bytes": 1
+        },
+        {
+          "asked_bits": 16,
+          "offset": "0x60",
+          "value": "0x4403",
+          "rc": 0,
+          "seen_bytes": 2
+        },
+        {
+          "asked_bits": 32,
+          "offset": "0x60",
+          "value": "0x44000003",
+          "rc": 0,
+          "seen_bytes": 4
+        }
+      ]
+    }
+  }
+}
