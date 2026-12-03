@@ -6,7 +6,14 @@ TARGET ?= gcc_ntox86_64
 CFLAGS := -V$(TARGET) -std=gnu11 -O2 -Wall -Wextra -Werror -I../../include -I../../drivers/wdt-i6300esb
 LDLIBS := -lpci
 
-all: shm-pingpong wdt-bite clock-tick
+all: shm-pingpong wdt-bite clock-tick cfg-width
+
+cfg-width: cfg-width.c pcimap.c pcimap.h
+	$(CC) $(CFLAGS) -o $@ cfg-width.c pcimap.c $(LDLIBS)
+
+# The lower-level candidate. Fails to link with SDP 8.0.6 (see cfg-width.c); not part of `all`.
+cfg-width-hwlib: cfg-width.c pcimap.c pcimap.h
+	$(CC) $(CFLAGS) -DWITH_HWLIB -o $@ cfg-width.c pcimap.c -lpci_hw_common $(LDLIBS)
 
 clock-tick: clock-tick.c
 	$(CC) $(CFLAGS) -o $@ clock-tick.c
@@ -18,6 +25,6 @@ wdt-bite: wdt-bite.c pcimap.c pcimap.h ../../drivers/wdt-i6300esb/esb_hw.c ../..
 	$(CC) $(CFLAGS) -o $@ wdt-bite.c pcimap.c ../../drivers/wdt-i6300esb/esb_hw.c $(LDLIBS)
 
 clean:
-	rm -f shm-pingpong wdt-bite clock-tick
+	rm -f shm-pingpong wdt-bite clock-tick cfg-width cfg-width-hwlib
 
 .PHONY: all clean
