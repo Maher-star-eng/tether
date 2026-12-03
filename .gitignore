@@ -28,6 +28,10 @@ aarch64le/
 tools/probe/pci-probe
 tools/killtest/wdt-bite
 tools/killtest/shm-pingpong
+drivers/wdt-i6300esb/wdt-i6300esb
+drivers/wdt-i6300esb/test/test_esb_hw
+drivers/wdt-i6300esb/test/test_wdt_core
+tools/wdtctl/wdtctl
 
 # ---- Results: commit the summaries, not the raw logs ----
 results/raw/

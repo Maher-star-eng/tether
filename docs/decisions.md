@@ -279,6 +279,22 @@ No layout change; ABI version stays 1.
   - Dashboard capture went from about 17 to about 28 unique fps: the SSE push interval was quantised to 58 ms by the Windows 15.6 ms timer.
 - **Checked:** a 30 s run produced three 1009-frame, 30 fps 1080p videos. Frames at hover, mid-descent and landed agree between the drone and the dashboard. 6 video tests, including a real Chrome + ffmpeg end-to-end run, pass. Written by Gemini from Claude's spec in two rounds. Claude fixed a duplicate `startScreencast` call, tuned the drone camera from rendered stills, and silenced client-disconnect tracebacks in the dashboard server.
 
+## WDT: the `wdt-i6300esb` driver (2026-12-03)
+
+**WDT-01 (2026-12-03, DECISION; specified by Claude, written by Gemini, reviewed by Claude).** Design rules of the `/dev/wdt0` resource manager (`drivers/wdt-i6300esb/`, README there):
+- **Boot cause:** read once at start-up and cached for the driver's lifetime, then the hardware flag is cleared. The flag survives VM resets (QEMU-WDT-08), so leaving it set would report WATCHDOG after a later normal reboot. Every client sees the cached value. Limitation: a driver restarted within the same boot reports NORMAL, so the boot cause is read early (kicker start-up).
+- **Own state, not read-back:** the driver tracks armed, scale and timeouts itself, because QEMU does not store what its CONFIG/LOCK handlers accept (ENV-06).
+- **Kicks:** the driver never kicks by itself. `WDT_KICK` always reaches the hardware, even when this driver instance thinks it is disarmed, so a restarted driver never causes a bite.
+- **Exit:** the driver never disables the watchdog on exit or SIGTERM, so it keeps protecting the system if the driver dies.
+- **Access:** devctls that change state need the file open for writing. `/dev/wdt0` is mode 0600 by default, owned by `-u`/`-g` (the kicker's user).
+- **Lock bit:** never set (plan B4).
+- **Config writes:** exact width through ECAM, using `drivers/common/pcimap.c` (the same code that ran in kill test (a)).
+- **Status 2026-12-03:**
+  - host tests: 453 checks pass (`test_wdt_core`);
+  - negative controls: 10 deliberate breakages of `wdt_core.c`, all caught;
+  - `qcc -Vgcc_ntox86_64 -Wall -Wextra -Werror` builds `wdt-i6300esb` and `tools/wdtctl/wdtctl` against SDP 8.0.6;
+  - **not yet run in QEMU.**
+
 ## Design notes derived from the facts above
 
 - **DECISION (driver register access):** `wdt-i6300esb` uses 8-bit config writes for LOCK, 16-bit config writes for CONFIG, 32-bit MMIO writes for preloads, 16-bit MMIO writes for kick and flag clear, and a 16-bit MMIO read for boot cause (QEMU-WDT-03, -04, -07, -08). **Amended 2026-12-02 (ENV-06): the two config writes must go through the device's ECAM page as real 1- and 2-byte stores; `pci_device_cfg_wr8/16` arrive as 32-bit writes and do nothing in the model.**
