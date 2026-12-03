@@ -266,7 +266,7 @@ struct tether_evring{ uint32_t head, tail; uint8_t buf[64*1024]; };             
 
 Say once on screen: **"All timings are QEMU/KVM numbers, not bare-metal QNX."**
 
-### B11. MVP definition of done (must be true by the Dec 5 gate)
+### B11. MVP definition of done (must be true by the Dec 8 gate; moved from Dec 5, see `docs/decisions.md` SCHED-04)
 - [ ] `wdt-i6300esb`: discovery, enable, unlock/preload/kick, all devctls, boot cause, slog2.
 - [ ] `devp-ivshmem`: polling mode working at the target rate. Doorbell mode only if (c) passed.
 - [ ] `flightctl` holds a stable closed loop from QNX.
@@ -348,8 +348,8 @@ README order:
 Add a one-paragraph shift-left framing in Impact.
 
 ### C7. Codelab and PR to the official catalog (1 h · Dec 11–13)
-- **Title:** "Your first QNX 8.0 PCI driver: a real hardware watchdog".
-- **Format:** the qnx/codelabs `markdown/markdown-template.md` metadata format. Write the draft **while building** the watchdog driver (Nov 28–29).
+- **Title:** about the watchdog, built on the ENV-06 finding; working title "Why your QNX watchdog never fires" (`docs/decisions.md` CODELAB-01).
+- **Format:** the qnx/codelabs `markdown/markdown-template.md` metadata format. Write the draft **while building** the watchdog driver (Dec 3–4, SCHED-04).
 - **Sections:**
   1. Prerequisites
   2. Boot QNX in QEMU with an i6300esb
@@ -416,16 +416,16 @@ Add a one-paragraph shift-left framing in Impact.
 | Nov 28–29 | Watchdog driver | `wdt-i6300esb` resmgr, devctls, boot cause, tests; **codelab draft in parallel** | Tests pass on QEMU |
 | Nov 29–30 | Bridge driver | `devp-ivshmem` resmgr, ABI header, host bridge, event ring, time sync; doorbell mode only if (c) passed | 1 kHz exchange plus jitter histogram |
 | Dec 1–3 | Plant and controller | MuJoCo plant, `flightctl` (`SCHED_SPORADIC`), basic dashboard | Stable closed loop. **Dec 2 check:** if hover is unstable, switch to an ROV depth-hold plant |
-| Dec 4–5 | Safety layers | Kicker health gating, HAM config, `seu-inject`, fault channel, QMP listener + ESC safe state | **GATE Dec 5:** the full scripted demo passes 3× in a row → `docs/gates/2026-12-05.md` |
+| Dec 6–8 | Safety layers | Kicker health gating, HAM config, `seu-inject`, fault channel, QMP listener + ESC safe state | **GATE Dec 8** (moved from Dec 5, `docs/decisions.md` SCHED-04, which has the dated work order): the full scripted demo passes 3× in a row → `docs/gates/2026-12-08.md` |
 | Dec 6–9 | Evidence | `tether-latency` (Dec 6); campaign runner + overnight runs (Dec 7–9); boot cause + least privilege (Dec 8–9) | Results committed |
-| **Dec 8** | SOFIE gate | If the Dec 5 gate passed and things are on schedule → SOFIE build (4–5 h, by Dec 12) | `docs/gates/2026-12-08.md` |
+| **Dec 8** | SOFIE gate | If the end-to-end gate passed (same day) and things are on schedule → SOFIE build (4–5 h, by Dec 12) | `docs/gates/2026-12-08.md` |
 | Dec 9–10 | Safety and judge mode | `docs/safety.md` with derived FTTI and measured numbers; `./tether judge` | Judge mode works from a clean clone |
 | Dec 10–11 | Video | Record the storyboard (B10); edit to ≤2:55 | Upload as unlisted |
-| Dec 11–12 | Docs | README pack (C6); codelab final; proposal issue + PR to qnx/codelabs | **Devpost draft saved Dec 12** |
+| Dec 11–12 | Docs | README pack (C6); codelab final (proposal issue + PR to qnx/codelabs opened Dec 10, REPO-01) | **Devpost draft saved Dec 12** |
 | Dec 13 | Buffer | Fix anything broken; proofread; check links | — |
-| **Dec 14** | **Submit** | Final Devpost submission; repo public; video public | Submitted |
+| **Dec 14** | **Submit** | Final Devpost submission; video public (repo public since Dec 10, REPO-01) | Submitted |
 
-**If the Dec 5 gate fails:** cut to a 200-fault campaign + judge mode + README. Drop the safety page polish, SOFIE and leftovers.
+**If the Dec 8 gate fails:** cut to a 200-fault campaign + judge mode + README. Drop the safety page polish, SOFIE and leftovers.
 **Time-box rule:** a task more than 50% over its estimate → stop and report options to Maher.
 
 ---
@@ -433,7 +433,7 @@ Add a one-paragraph shift-left framing in Impact.
 # PART E: Risks and mitigations
 | Risk | Likelihood | Mitigation | When checked |
 |---|---|---|---|
-| Time overrun (MVP ≈90 of 80–110 h) | High | Gates, the cut list, the not-adding list | Dec 5 |
+| Time overrun (MVP ≈90 of 80–110 h) | High | Gates, the cut list, the not-adding list | Dec 8 |
 | Scope creep | High | Part G rule 2; `docs/future-work.md` | Every session |
 | Doorbell MSI-X fails in the QNX 8.0 guest | Medium | Polling mode (same demo) | Nov 28 |
 | Quadrotor hover unstable | Medium | ROV depth-hold plant | Dec 2 |
@@ -490,7 +490,7 @@ Add a one-paragraph shift-left framing in Impact.
    - the demo script is the integration test
 10. **Commits:** small and descriptive. Push the public repo **early** (to establish priority) with an Apache-2.0 LICENSE.
 11. **Gates:**
-    - Stop at Nov 28, Dec 5 and Dec 8.
+    - Stop at Nov 28 and Dec 8 (end-to-end gate and SOFIE gate, SCHED-04).
     - Write `docs/gates/<date>.md` with commands, outputs and a verdict.
     - **Never continue past a failed gate without Maher's decision.**
 12. **Ask before:**
@@ -545,12 +545,12 @@ NOV 26 KILL TEST: Run the kill test exactly as Part D defines: (a) un-kicked i63
 Write docs/gates/2026-11-28.md with commands, outputs and verdict GO / GO-with-polling / NO-GO. Stop there.
 ```
 ```
-DEC 5 GATE: Run the full scripted demo (fly -> crash -> hang -> stall -> bite -> safe descent -> reboot -> resume)
-three times in a row. Write docs/gates/2026-12-05.md with outputs and verdict. If it fails, propose the
+DEC 8 GATE (moved from Dec 5, SCHED-04): Run the full scripted demo (fly -> crash -> hang -> stall -> bite -> safe descent -> reboot -> resume)
+three times in a row. Write docs/gates/2026-12-08.md with outputs and verdict. If it fails, propose the
 Part D cut list and wait for my decision.
 ```
 ```
-DEC 8 SOFIE GATE: Confirm the Dec 5 gate passed and the schedule holds. If yes, follow Part C9 exactly
+DEC 8 SOFIE GATE: Confirm the end-to-end gate passed and the schedule holds. If yes, follow Part C9 exactly
 (time box 4-5 h, kill rules). If no, record "SOFIE skipped" in docs/gates/2026-12-08.md and continue Part D.
 ```
 

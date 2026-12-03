@@ -142,14 +142,16 @@ tether (CLI: build | run | demo | judge)   VERSIONS.md   LICENSE
 | Nov 28–29 | `wdt-i6300esb` resmgr + tests; codelab draft written while building | `/dev/wdt0` passes tests |
 | Nov 29–30 | `devp-ivshmem` resmgr + bridge ABI + host bridge | 1 kHz exchange plus latency histogram |
 | Dec 1–3 | MuJoCo plant + `flightctl`. If a quadrotor hover isn't stable after 1 day, switch to an ROV depth-hold plant | Stable closed loop from QNX |
-| Dec 4–5 | HAM, health-gated kicking, fault injection, SEU scheduler | **GATE Dec 5:** crash → HAM restart, and stall → bite → safe descent → reboot → resume, reproducibly |
+| Dec 6–8 | HAM, health-gated kicking, fault injection, SEU scheduler | **GATE Dec 8** (moved from Dec 5, `docs/decisions.md` SCHED-04): crash → HAM restart, and stall → bite → safe descent → reboot → resume, reproducibly |
 | Dec 6–9 | Evidence: fault campaign, latency tool, boot-cause, least-privilege test | Results JSON + plots committed |
 | Dec 9–10 | Safety one-pager (FTTI from measured numbers), judge mode | `./tether judge` works from a clean checkout |
 | Dec 10–11 | Video (< 2:55) | Final cut |
-| Dec 11–12 | README (For-judges table, QNX-tech table, diagram, GIF), codelab PR to qnx/codelabs | PR opened; **Devpost draft saved Dec 12** |
+| Dec 11–12 | README (For-judges table, QNX-tech table, diagram, GIF), codelab final | Codelab PR already open (Dec 10, REPO-01); **Devpost draft saved Dec 12** |
 | Dec 13–14 | Buffer → **submit Dec 14** | Done |
 
-**If the Dec 5 gate fails:** cut down to the fault campaign (200-fault version), judge mode and the README. Drop everything else.
+**Re-plan (SCHED-04):** the driver and controller rows above slipped because QNX arrived on Dec 1–2. The dated work order up to the Dec 8 gate is in `docs/decisions.md` SCHED-04; the repo goes public and the codelab PR opens on Dec 10 (REPO-01).
+
+**If the Dec 8 gate fails:** cut down to the fault campaign (200-fault version), judge mode and the README. Drop everything else.
 
 ---
 
@@ -166,13 +168,13 @@ tether (CLI: build | run | demo | judge)   VERSIONS.md   LICENSE
 
 ---
 
-## 8. Additions (only after the Dec 5 gate)
+## 8. Additions (only after the Dec 8 gate)
 - **Fault campaign:** 1,000 faults across 4 classes. Report p50/p99/max **per tier**, define endpoints precisely, and add a rule-of-three bound.
 - **`tether-latency`:** cyclictest-style, measured idle, under host stress and under guest stress.
 - **Safety one-pager:** a 10-row FMEA-lite table, an FTTI budget (FDTI + FRTI < FTTI, with FTTI derived in MuJoCo), and an explicit "not certified" note.
 - **Judge mode** and pinned versions.
 - **README:** For-judges table, a QNX-technologies table (API → file → test → trace), a Mermaid diagram and a 10-second bite GIF.
-- **Codelab:** "Your first QNX 8.0 PCI driver: a real hardware watchdog". Use the qnx/codelabs template, open a proposal issue, then the PR.
+- **Codelab:** about the watchdog, built on the ENV-06 finding; working title "Why your QNX watchdog never fires" (`docs/decisions.md` CODELAB-01). Use the qnx/codelabs template, open a proposal issue, then the PR.
 - **SOFIE deadline-miss predictor ("AI warns, hardware decides"). APPROVED as a gated stretch.**
   - **Pre-check (optional, ≤ 45 min, any evening after the Nov 28 gate; compile only, no training, no integration):**
     1. Use your existing ROOT dev build of master.

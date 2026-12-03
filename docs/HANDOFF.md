@@ -9,7 +9,7 @@ Chat history stays on the machine where it happened. This file carries the state
 `CLAUDE.md`, `docs/TETHER_PLAN.md` (Parts D and G), `docs/decisions.md`, this file, `docs/gates/`.
 
 ## Schedule
-Environment milestone runs to **Nov 25**; the kill test is **Nov 28** (`docs/decisions.md` SCHED-01, SCHED-02). The Dec 5 gate is unchanged.
+Environment milestone runs to **Nov 25**; the kill test is **Nov 28** (`docs/decisions.md` SCHED-01, SCHED-02). The end-to-end gate moved from Dec 5 to **Dec 8** (SCHED-04, which has the dated work order up to it).
 As of **Dec 2** the kill test's date has passed (the SDP arrived on Dec 1, the HAM add-on on Dec 2). **The gate closed on Dec 2 (SCHED-03): (a) passed, (b) failed, (c) skipped.** The verdict is NO-GO by the table and waits for Maher.
 
 ## Where things stand

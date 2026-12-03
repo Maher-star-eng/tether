@@ -23,6 +23,38 @@ Line numbers below refer to **master** unless stated. The installed QEMU is Ubun
 
 **SCHED-03 (2026-12-02, decided by Maher; relayed by the "Tether plan review" session).** The kill-test gate closes on **Dec 2**, not Nov 28. Nov 28 passed before it could run: the SDP arrived on Dec 1 and the HAM add-on on Dec 2 (ENV-04). Test (a) ran and passed on Dec 2 (ENV-06), (b) runs the same day, and **(c) is skipped** (ENV-03: `ivshmem-server` is not in Ubuntu's QEMU packages; and the plan's rule is to keep polling and not fight it). If (b) passes the verdict is **GO with polling**. (Outcome, same day: (b) failed, so the gate table gives **NO-GO**, which is Maher's to decide; see the gate file.) This entry changes no later date: the Dec 5 gate and the Dec 3–5 work are not touched here. The runbook keeps its file name `docs/gates/2026-11-28.md`.
 
+**SCHED-04 (2026-12-03, decided by Maher).** The end-to-end gate moves from **Dec 5 to Dec 8**: the full scripted demo on QNX, three clean runs in a row, recorded in `docs/gates/2026-12-08.md` (the same file holds the SOFIE go/no-go, PRED-01). Reason: QNX arrived on Dec 1–2 (ENV-04), so the driver and controller milestones of Nov 28 – Dec 3 could not run on time. Nothing else in the plan changes: all additions and all later milestones stay, except that the repo goes public and the codelab PR opens on Dec 10 (REPO-01). Work order and dates up to the gate:
+
+| Date | Work | Exit check |
+|---|---|---|
+| Dec 3 | Kill test (b) rerun at 500 Hz (GATE-01). `wdt-i6300esb` starts at once, using the proven ECAM recipe (ENV-06) | (b) verdict in `docs/gates/2026-11-28.md` |
+| Dec 3–4 | `wdt-i6300esb` resmgr: PCI discovery, ECAM config enable, unlock/kick/preload, devctls SET_TIMEOUT, KICK, GET_STATUS, GET_BOOT_CAUSE, slog2; codelab notes while building | `/dev/wdt0` tests pass on QEMU |
+| Dec 4–5 | `devp-ivshmem` (polling): BAR0 + BAR2, `/dev/tether0`, WAIT_FRAME, RING, STATS; host bridge against the real guest | Exchange at the rate GATE-01 settles, with a latency histogram |
+| Dec 5–6 | `flightctl` on QNX (`SCHED_SPORADIC`), closed loop with the MuJoCo plant | Stable hover driven from QNX |
+| Dec 6–7 | `kicker` (kicks only while the controller is healthy) + HAM config + fault channel | crash → HAM restart; stall → bite → safe descent |
+| Dec 7–8 | Full scripted demo: fly → crash → hang → stall → bite → safe descent → reboot → "last reset: WATCHDOG" → resume | **GATE Dec 8:** 3 clean runs in a row |
+| Dec 8 | SOFIE go/no-go, rule unchanged (PRED-01) | Same gate file |
+
+After the gate, the plan's dates stand: evidence Dec 6–9 (work that does not need the full demo may start earlier), safety page and judge mode Dec 9–10, repo public and codelab PR Dec 10, video Dec 10–11, README and Devpost draft (saved Dec 12) Dec 11–12, buffer Dec 13, **submit Dec 14**. The hard deadline is Dec 15, 2:00 pm ET (9:00 pm Cairo). **If the Dec 8 gate fails,** the existing cut rule applies: the 200-fault campaign, judge mode and the README; everything else is dropped. CLAUDE.md section 6 and plan Part D now name Dec 8 for the gate and point here for the dated order.
+
+**GATE-01 (2026-12-03, decided by Maher): the kill-test (b) NO-GO is answered with a 500 Hz rerun.** Rerun (b) at 500 Hz at SCHED_FIFO priority 50, with limits fixed before the run: at most 1% of host frames missed, at least 495 answers per second, round-trip p99 under 10 ms, wake-up lateness p99 under 2 ms. Only the real-time run counts; the normal-priority run is recorded too. The guest logs (host frame − last seen frame) every cycle, so the phase-slip explanation of the 1 kHz failure is confirmed or rejected, not assumed (rule fixed before the run: CONFIRMED if at least 90% of skip cycles sit next to a repeat). If the rerun still fails: no clock tuning; the guest loop becomes data-driven, waiting for a new host frame before computing (like a flight controller waiting for IMU data-ready). **The simulator never steps on guest commands:** during a guest stall the physics keeps running, so the drone visibly falls. Runs and verdict: `docs/gates/2026-11-28.md`, `results/killtest-b-500hz.json`.
+
+**PRED-01 (2026-12-03, decided by Maher): the SOFIE/TMVA deadline-miss predictor stays.** Its original rule stands (CLAUDE.md section 8): go/no-go on Dec 8; cut if AUC < 0.7 or if the header does not build on QNX within 2 h. It is advisory only, never actuates, and must never block the main demo path.
+
+**CODELAB-01 (2026-12-03, decided by Maher): ENV-06 is the codelab's hook.** The title is about the watchdog, not "your first PCI driver"; working title "Why your QNX watchdog never fires". Before the write-up: pin down the exact SDP 8.0.6 call that issued the 32-bit config write (function name, header, library), and check whether a correct-width config-write API exists (assigned to the WSL2 session after GATE-01; result in `results/env06-cfg-width.json`). Required wording: "QEMU's i6300esb model only accepts exact-width config writes; this path widened them." It is never called a QNX PCI server bug.
+
+**REPO-01 (2026-12-03, decided by Maher): the repo stays private until Dec 10.** Before it goes public: (1) `git filter-repo` removes `docs/TETHER_PLAN.md` and every progress report (`docs/reports/`) from the whole history, while the commit history itself stays, because it shows the work was done during the hackathon; (2) the personal detail once in ENV-02 is removed from the whole history too, since a new commit alone does not remove it (the current text was reworded on Dec 3); (3) CLAUDE.md is audited for odds and rival names. On Dec 10 the repo goes public and the qnx/codelabs PR opens. The history rewrite needs a force-push, so Maher confirms it on the day.
+
+**PRESENT-01 (2026-12-03, decided by Maher): presentation rules, no new scope.**
+- The video and the README lead with tier 3: watchdog bite → QMP event → ESC safe state → descent → VM reset → "last reset: WATCHDOG" → flight resumes. Tiers 1 and 2 come after.
+- The README has a table of claim → evidence file → how to reproduce, plus a "What is verified / what is not" section.
+- The 15 deliberate breakages that the tests caught are called "negative controls".
+- A "Drivers" section gives the PCI IDs, the resource-manager paths, and the exact SDP headers, libraries and PCI-server APIs used.
+- A QNX-technologies table lists security policies honestly as "not used".
+- Every timing is labelled "QEMU/KVM nested in WSL2".
+- Judge mode gets a host-only replay path for judges who don't have QNX installed.
+- Devpost title: "TETHER: hardware-watchdog fault recovery for a QNX flight controller", with the line "Not related to himanshu748/tether-qnx."
+
 **BUDGET-01 (2026-11-24, decided by Maher).** The zero-budget rule now allows credits included in Maher's Google Ultra subscription (for example Google Cloud credits). Nothing may bill beyond those credits: stop and ask first. Hardware and the QEMU/KVM-only rule are unchanged. CLAUDE.md section 1 updated.
 
 ## ENV: host environment
@@ -39,7 +71,7 @@ The plan wants native Ubuntu + KVM and avoids WSL2 for timing (Part D, Part E).
 
 **DECISION (2026-11-24, Maher), withdrawn the same day, see ENV-02:** native Ubuntu on a **second SSD**. The laptop is an ASUS TUF Gaming F16 (FX608JMR); ASUS and a teardown list two M.2 2280 NVMe slots for this series (PCIe generation of the second slot not confirmed for this exact model). Windows stays untouched on its own disk.
 
-**ENV-02 (2026-11-24, decided by Maher): Ubuntu 24.04 under WSL2 instead of a second SSD.** Maher's father asked him not to open the laptop, so the second-SSD plan cannot happen. TETHER's Linux host is now Ubuntu 24.04 in WSL2 on the Windows 11 box, and QEMU runs with KVM **nested** under Windows' Hyper-V. SCHED-01's dates do not change (the kill test stays on Nov 26); the day saved is buffer for the SDP install.
+**ENV-02 (2026-11-24, decided by Maher): Ubuntu 24.04 under WSL2 instead of a second SSD.** Hardware changes to the laptop were not an option, so the second-SSD plan cannot happen. TETHER's Linux host is now Ubuntu 24.04 in WSL2 on the Windows 11 box, and QEMU runs with KVM **nested** under Windows' Hyper-V. SCHED-01's dates do not change (the kill test stays on Nov 26); the day saved is buffer for the SDP install.
 
 - **Platform (WSL).** `wsl --install -d Ubuntu-24.04`, run by Maher (the first run only enabled Virtual Machine Platform and needed a reboot; the second installed the distro). WSL 3.0.5.0, kernel `6.18.58.1-microsoft-standard-WSL2`, Ubuntu 24.04.5 LTS, 20 CPUs and 23 GB RAM visible. The existing `%UserProfile%\.wslconfig` (from another project: `memory=24GB`, `swap=32GB`, `processors=20`) was **not changed**: it has no `nestedVirtualization=false`, and nested virtualization is on by default.
 - **KVM works (measured, 2026-11-24).** `/dev/kvm` is `crw-rw---- root:kvm`; `kvm_intel` is loaded. A raw-ioctl probe as root got `KVM_GET_API_VERSION` = 12, `KVM_CREATE_VM` OK, `KVM_CAP_MAX_VCPUS` = 4096. After Maher approved the group change, `kvm-ok` says "KVM acceleration can be used" and the normal user can open `/dev/kvm`.
