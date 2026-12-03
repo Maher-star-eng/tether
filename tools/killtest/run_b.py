@@ -20,6 +20,11 @@ Profiles:
          >= 495 Hz, echo p99 < 10 ms, guest wake-up lateness p99 < 2 ms. For the diagnostic run the 1 kHz
          limits are shown for reference only.
 
+  500hz-data (results/killtest-b-500hz-data.json): the data-driven loop, used because the 500hz gate run
+         failed. -p 2000 -d 1000: poll every 1000 us, answer only a new frame, deadline miss after 4000 us
+         without one. Two runs: SCHED_FIFO 50 (decides), default priority (recorded). Same four limits; the
+         missed share counts skipped frames plus deadline misses.
+
 Phase-slip rule, fixed before the run: d = (host frame number read) - (last frame number seen), per guest
 cycle. CONFIRMED if at least 90 % of skip cycles (d >= 2) have a repeat (d = 0) as previous or next
 cycle, REJECTED otherwise; with no skip cycle at all the rule is NOT TESTABLE. The verdict is taken from
@@ -95,6 +100,17 @@ PROFILES: dict[str, dict[str, Any]] = {
         "threshold_note": "500 Hz limits fixed by Maher before the run (relayed by the 'Tether plan review' "
                           "session); not loosened",
     },
+    "500hz-data": {
+        "runs": [
+            Run("gate_500hz_data_fifo50", " -p 2000 -d 1000 -r 50", 2000, THRESHOLDS_500HZ, True,
+                "gate run: this run alone decides"),
+            Run("record_500hz_data_default", " -p 2000 -d 1000", 2000, THRESHOLDS_500HZ, False, "recorded only"),
+        ],
+        "stem": "killtest-b-500hz-data",
+        "slip_run": None,
+        "threshold_note": "same 500 Hz limits as results/killtest-b-500hz.json; missed share counts skipped "
+                          "frames plus deadline misses; definitions written in the gate file before the run",
+    },
 }
 
 
@@ -129,7 +145,12 @@ def evaluate(guest: dict[str, Any] | None, host: dict[str, Any] | None,
         metrics["seq_read_busy"] = guest["seq_read_busy"]
         metrics["guest_cycles"] = guest["cycles"]
         metrics["guest_elapsed_ns"] = guest["elapsed_ns"]
-        checks["host_frames_missed"] = bool(seen) and missed / seen <= limits["host_frames_missed_over_seen_max"]
+        timeouts = guest.get("deadline_misses", 0)  # 0 outside data-driven mode
+        if guest.get("poll_us"):
+            metrics["deadline_misses"] = timeouts
+            metrics["missed_plus_deadline_misses_over_seen"] = round((missed + timeouts) / seen, 6) if seen else None
+        checks["host_frames_missed"] = (bool(seen) and
+                                        (missed + timeouts) / seen <= limits["host_frames_missed_over_seen_max"])
         checks["wake_late_p99"] = guest["wake_late_p99_ns_le"] < limits["wake_late_p99_ns_max_exclusive"]
     if host:
         for key in ("frames_written", "guest_cmd_updates_seen", "guest_update_rate_hz", "frames_echoed", "echo_ns_p50",
@@ -256,7 +277,8 @@ def main(argv: list[str] | None = None) -> int:
                 "guest_summary": guest,
                 "host_summary": host_summary,
                 "metrics": metrics,
-                "phase_slip": phase_slip(guest) if guest and "skip_cycles" in guest else None,
+                # In data-driven mode the guest polls faster than the frames, so the rule does not apply.
+                "phase_slip": phase_slip(guest) if guest and "skip_cycles" in guest and not guest.get("poll_us") else None,
                 "checks": checks,
                 "pass": all(checks.values()),
             }

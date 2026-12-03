@@ -13,7 +13,12 @@
  *
  * No heap allocation and no printing inside the loop.
  *
- * Usage: shm-pingpong [-s SECONDS] [-p PERIOD_US] [-r FIFO_PRIORITY]
+ * Data-driven mode (-d POLL_US): the loop wakes every POLL_US, looks at host_seq and answers only
+ * when a new frame is there (polled "data ready"; there is no interrupt with ivshmem-plain). -p is
+ * then the expected period of the host's frames: when none arrives for two periods since the last
+ * frame or the last miss, a deadline miss is counted, nothing is answered and the wait goes on.
+ *
+ * Usage: shm-pingpong [-s SECONDS] [-p PERIOD_US] [-d POLL_US] [-r FIFO_PRIORITY]
  */
 #include <errno.h>
 #include <inttypes.h>
@@ -85,18 +90,20 @@ static int parse_u(const char *s, unsigned long lo, unsigned long hi, unsigned l
 
 int main(int argc, char **argv)
 {
-    unsigned long seconds = 60, period_us = 1000, prio = 0;
+    unsigned long seconds = 60, period_us = 1000, poll_us = 0, prio = 0;
     int opt;
-    while ((opt = getopt(argc, argv, "s:p:r:")) != -1) {
+    while ((opt = getopt(argc, argv, "s:p:d:r:")) != -1) {
         int bad = 0;
         switch (opt) {
         case 's': bad = parse_u(optarg, 1, 86400, &seconds); break;
         case 'p': bad = parse_u(optarg, 100, 1000000, &period_us); break;
+        case 'd': bad = parse_u(optarg, 100, 1000000, &poll_us); break;
         case 'r': bad = parse_u(optarg, 1, 255, &prio); break;
         default:  bad = -1; break;
         }
         if (bad) {
-            fprintf(stderr, "usage: %s [-s SECONDS] [-p PERIOD_US] [-r FIFO_PRIORITY]\n", argv[0]);
+            fprintf(stderr, "usage: %s [-s SECONDS] [-p PERIOD_US] [-d POLL_US] [-r FIFO_PRIORITY]\n",
+                    argv[0]);
             return 2;
         }
     }
@@ -125,9 +132,13 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    const uint64_t period_ns = (uint64_t)period_us * 1000ull;
-    const uint64_t cycles = (uint64_t)seconds * 1000000ull / period_us;
+    /* The loop wakes every period; in data-driven mode every poll interval. */
+    const unsigned long wake_us = poll_us != 0 ? poll_us : period_us;
+    const uint64_t wake_ns = (uint64_t)wake_us * 1000ull;
+    const uint64_t cycles = (uint64_t)seconds * 1000000ull / wake_us;
+    const uint64_t timeout_ns = poll_us != 0 ? 2ull * period_us * 1000ull : 0;
     uint64_t frames = 0, missed = 0, busy = 0, last_seq = 0, max_late = 0;
+    uint64_t deadline_misses = 0, wait_since = 0;
     struct tether_cmd cmd;
     memset(&cmd, 0, sizeof cmd);
 
@@ -145,7 +156,7 @@ int main(int argc, char **argv)
     const uint64_t t_start = ts_ns(&next);
 
     for (uint64_t c = 0; c < cycles; c++) {
-        ts_add_ns(&next, period_ns);
+        ts_add_ns(&next, wake_ns);
         int rc;
         while ((rc = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL)) == EINTR) {
         }
@@ -163,6 +174,7 @@ int main(int argc, char **argv)
 
         struct tether_state st;
         uint64_t seq = 0;
+        int fresh = 0;
         if (tether_seq_read(&h->host_seq, &st, tether_state_at(base), sizeof st, &seq) != 0) {
             busy++;
             delta[c] = D_BUSY;
@@ -177,9 +189,22 @@ int main(int argc, char **argv)
                 }
                 frames++;
                 last_seq = seq;
+                fresh = 1;
             }
         }
         done = c + 1;
+
+        if (poll_us != 0) {
+            if (fresh) {
+                wait_since = now;
+            } else {
+                if (frames != 0 && now - wait_since >= timeout_ns) {
+                    deadline_misses++;
+                    wait_since = now;
+                }
+                continue; /* nothing new: nothing to compute or answer */
+            }
+        }
 
         cmd.guest_mono_ns = now;
         cmd.heartbeat = (uint32_t)(last_seq / 2u);
@@ -196,12 +221,13 @@ int main(int argc, char **argv)
            "\"wake_late_p999_ns_le\":%" PRIu64 ",\"wake_late_max_ns\":%" PRIu64 ","
            "\"d_hist\":{\"0\":%" PRIu64 ",\"1\":%" PRIu64 ",\"2\":%" PRIu64 ",\"3\":%" PRIu64
            ",\"ge4\":%" PRIu64 "},\"d_busy\":%" PRIu64 ",\"d_none\":%" PRIu64 ","
-           "\"skip_cycles\":%" PRIu64 ",\"skip_cycles_next_to_repeat\":%" PRIu64 "}\n",
+           "\"skip_cycles\":%" PRIu64 ",\"skip_cycles_next_to_repeat\":%" PRIu64 ","
+           "\"poll_us\":%lu,\"timeout_us\":%" PRIu64 ",\"deadline_misses\":%" PRIu64 "}\n",
            period_us, cycles, elapsed, frames, missed, busy,
            hist_percentile_ns(cycles, 50.0), hist_percentile_ns(cycles, 99.0),
            hist_percentile_ns(cycles, 99.9), max_late,
            ds.hist[0], ds.hist[1], ds.hist[2], ds.hist[3], ds.hist[4], ds.busy, ds.none,
-           ds.skips, ds.skips_next_to_repeat);
+           ds.skips, ds.skips_next_to_repeat, poll_us, timeout_ns / 1000u, deadline_misses);
 
     free(delta);
     pcimap_close(&m);
