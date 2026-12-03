@@ -11,7 +11,7 @@ all: shm-pingpong wdt-bite clock-tick
 clock-tick: clock-tick.c
 	$(CC) $(CFLAGS) -o $@ clock-tick.c
 
-shm-pingpong: shm-pingpong.c pcimap.c pcimap.h ../../include/tether_bridge.h
+shm-pingpong: shm-pingpong.c pcimap.c pcimap.h dsummary.h ../../include/tether_bridge.h
 	$(CC) $(CFLAGS) -o $@ shm-pingpong.c pcimap.c $(LDLIBS)
 
 wdt-bite: wdt-bite.c pcimap.c pcimap.h ../../drivers/wdt-i6300esb/esb_hw.c ../../drivers/wdt-i6300esb/esb_hw.h

@@ -6,7 +6,12 @@
  * Kill-test meaning of cmd.heartbeat: the host frame number this cycle saw (host_seq / 2),
  * so the host can measure the echo latency. flightctl will use the field as a plain heartbeat.
  *
- * UNTESTED on QNX (see pcimap.h). No heap allocation inside the loop.
+ * Per-cycle frame delta (phase-slip check): d = (host frame number read this cycle) - (last frame
+ * number seen), kept for every cycle in an array allocated and touched before the loop. A cycle
+ * whose seqlock read gave up ("busy") and cycles before the first frame have no d; they are counted
+ * apart and are neither a repeat (d = 0) nor a skip (d >= 2).
+ *
+ * No heap allocation and no printing inside the loop.
  *
  * Usage: shm-pingpong [-s SECONDS] [-p PERIOD_US] [-r FIFO_PRIORITY]
  */
@@ -20,6 +25,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "dsummary.h"
 #include "pcimap.h"
 #include "tether_bridge.h"
 
@@ -28,7 +34,7 @@
 #define IVSHMEM_SHM_BAR 2
 
 #define HIST_BUCKET_NS 10000ull   /* 10 us */
-#define HIST_BUCKETS   200        /* 0 .. 2 ms, plus overflow */
+#define HIST_BUCKETS   1000       /* 0 .. 10 ms, plus overflow */
 
 static uint64_t hist[HIST_BUCKETS + 1];
 
@@ -125,6 +131,15 @@ int main(int argc, char **argv)
     struct tether_cmd cmd;
     memset(&cmd, 0, sizeof cmd);
 
+    uint8_t *delta = malloc((size_t)cycles);
+    if (delta == NULL) {
+        fprintf(stderr, "shm-pingpong: cannot allocate %" PRIu64 " bytes\n", cycles);
+        pcimap_close(&m);
+        return 1;
+    }
+    memset(delta, (int)D_NONE, (size_t)cycles); /* also touches every page before the loop */
+    uint64_t done = 0;
+
     struct timespec next;
     clock_gettime(CLOCK_MONOTONIC, &next);
     const uint64_t t_start = ts_ns(&next);
@@ -150,13 +165,21 @@ int main(int argc, char **argv)
         uint64_t seq = 0;
         if (tether_seq_read(&h->host_seq, &st, tether_state_at(base), sizeof st, &seq) != 0) {
             busy++;
-        } else if (seq != last_seq) {
-            if (last_seq != 0 && seq > last_seq + 2u) {
-                missed += (seq - last_seq) / 2u - 1u;
+            delta[c] = D_BUSY;
+        } else {
+            if (last_seq != 0 && seq >= last_seq) {
+                uint64_t d = (seq - last_seq) / 2u;
+                delta[c] = (uint8_t)(d > D_MAX ? D_MAX : d);
             }
-            frames++;
-            last_seq = seq;
+            if (seq != last_seq) {
+                if (last_seq != 0 && seq > last_seq + 2u) {
+                    missed += (seq - last_seq) / 2u - 1u;
+                }
+                frames++;
+                last_seq = seq;
+            }
         }
+        done = c + 1;
 
         cmd.guest_mono_ns = now;
         cmd.heartbeat = (uint32_t)(last_seq / 2u);
@@ -164,15 +187,23 @@ int main(int argc, char **argv)
     }
 
     const uint64_t elapsed = mono_ns() - t_start;
+    struct d_summary ds;
+    summarise_d(delta, done, &ds);
     printf("{\"tool\":\"shm-pingpong\",\"label\":\"QEMU/KVM guest\",\"period_us\":%lu,"
            "\"cycles\":%" PRIu64 ",\"elapsed_ns\":%" PRIu64 ",\"host_frames_seen\":%" PRIu64 ","
            "\"host_frames_missed\":%" PRIu64 ",\"seq_read_busy\":%" PRIu64 ","
            "\"wake_late_p50_ns_le\":%" PRIu64 ",\"wake_late_p99_ns_le\":%" PRIu64 ","
-           "\"wake_late_p999_ns_le\":%" PRIu64 ",\"wake_late_max_ns\":%" PRIu64 "}\n",
+           "\"wake_late_p999_ns_le\":%" PRIu64 ",\"wake_late_max_ns\":%" PRIu64 ","
+           "\"d_hist\":{\"0\":%" PRIu64 ",\"1\":%" PRIu64 ",\"2\":%" PRIu64 ",\"3\":%" PRIu64
+           ",\"ge4\":%" PRIu64 "},\"d_busy\":%" PRIu64 ",\"d_none\":%" PRIu64 ","
+           "\"skip_cycles\":%" PRIu64 ",\"skip_cycles_next_to_repeat\":%" PRIu64 "}\n",
            period_us, cycles, elapsed, frames, missed, busy,
            hist_percentile_ns(cycles, 50.0), hist_percentile_ns(cycles, 99.0),
-           hist_percentile_ns(cycles, 99.9), max_late);
+           hist_percentile_ns(cycles, 99.9), max_late,
+           ds.hist[0], ds.hist[1], ds.hist[2], ds.hist[3], ds.hist[4], ds.busy, ds.none,
+           ds.skips, ds.skips_next_to_repeat);
 
+    free(delta);
     pcimap_close(&m);
     return 0;
 }
