@@ -111,6 +111,50 @@ int pcimap_map_cfg(struct pcimap *m)
     return 0;
 }
 
+int pcimap_map_bar(struct pcimap *m, int bar, size_t max_len, int uncached,
+                   volatile void **ptr, size_t *len, uint64_t *phys)
+{
+    if (m == NULL || m->hdl == NULL || ptr == NULL) {
+        return -1;
+    }
+    *ptr = NULL;
+
+    pci_ba_t ba[NBA_MAX];
+    int_t nba = NBA_MAX;
+    pci_err_t err = pci_device_read_ba(m->hdl, &nba, ba, pci_reqType_e_UNSPECIFIED);
+    if (err != PCI_ERR_OK) {
+        fprintf(stderr, "pcimap: read_ba: %s\n", pci_strerror(err));
+        return -1;
+    }
+    for (int i = 0; i < nba; i++) {
+        if (ba[i].bar_num != bar) {
+            continue;
+        }
+        uint64_t bar_phys = (uint64_t)ba[i].addr;
+        size_t bar_len = (size_t)ba[i].size;
+        if (max_len != 0 && max_len < bar_len) {
+            bar_len = max_len;
+        }
+        int prot = PROT_READ | PROT_WRITE | (uncached ? PROT_NOCACHE : 0);
+        void *p = mmap_device_memory(NULL, bar_len, prot, 0, bar_phys);
+        if (p == MAP_FAILED) {
+            fprintf(stderr, "pcimap: mmap_device_memory BAR%d @0x%" PRIx64 ": %s\n",
+                    bar, bar_phys, strerror(errno));
+            return -1;
+        }
+        *ptr = p;
+        if (len != NULL) {
+            *len = bar_len;
+        }
+        if (phys != NULL) {
+            *phys = bar_phys;
+        }
+        return 0;
+    }
+    fprintf(stderr, "pcimap: BAR%d not reported for %04x:%04x\n", bar, m->vid, m->did);
+    return -1;
+}
+
 void pcimap_close(struct pcimap *m)
 {
     if (m->cfg != NULL) {

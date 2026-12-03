@@ -2,7 +2,7 @@
 
 QNX 8.0 resource manager for the Intel 6300ESB hardware watchdog as emulated by QEMU (`-device i6300esb`), exposing `/dev/wdt0`.
 
-Status: written, host tests pass; not yet run on QNX.
+Status: host tests pass, and the QEMU run passes 11 of 11 steps (`results/wdt-qemu.json`, QEMU/KVM nested in WSL2). Design rules: `docs/decisions.md` WDT-01.
 
 ## Device
 

@@ -24,6 +24,12 @@ echo "== C: wdt-i6300esb driver core (fake device)"
     -o "$OUT/test_wdt_core" "$W/test/test_wdt_core.c" "$W/wdt_core.c" "$W/test/fake_esb.c" "$W/esb_hw.c"
 "$OUT/test_wdt_core"
 
+echo "== C: devp-ivshmem bridge core (fake shm)"
+B="$REPO/drivers/devp-ivshmem"
+"$CC" -std=c11 -O2 -Wall -Wextra -Werror -Wconversion -I"$B" -I"$REPO/include" \
+    -o "$OUT/test_bridge_core" "$B/test/test_bridge_core.c" "$B/bridge_core.c"
+"$OUT/test_bridge_core"
+
 # host/sim, tools/ftti, and tools/video (renderer/e2e) use mujoco when installed; tests skip cleanly without it.
 for d in host/qmp host/bridge host/dashboard tools/killtest host/sim tools/ftti tools/video; do
     echo "== Python: $d"

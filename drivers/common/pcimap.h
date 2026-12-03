@@ -40,4 +40,13 @@ void pcimap_close(struct pcimap *m);
  */
 int  pcimap_map_cfg(struct pcimap *m);
 
+/*
+ * Maps an additional BAR on an already-attached device (reusing m->hdl, no second attach).
+ * `max_len == 0` maps the whole BAR. `uncached` selects PROT_NOCACHE (use for register BARs).
+ * Caller is responsible for unmapping `*ptr` with munmap_device_memory().
+ * Returns 0, or -1 after printing the reason to stderr.
+ */
+int  pcimap_map_bar(struct pcimap *m, int bar, size_t max_len, int uncached,
+                    volatile void **ptr, size_t *len, uint64_t *phys);
+
 #endif /* PCIMAP_H */

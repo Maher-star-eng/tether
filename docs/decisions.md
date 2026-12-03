@@ -269,6 +269,13 @@ No layout change; ABI version stays 1.
   - The detection side gets measured in QEMU (C2); the safety one-pager (C4) does the comparison.
   - Details: `tools/ftti/README.md`, `results/ftti-sim-*.json`.
 - **Provenance and test strength:** `esc.py`, `safe_descent.py`, `sim_bridge.py`, `fake_flightctl.py`, `tools/ftti/` and their tests were written by Gemini (`gemini-4-carbon-high`) from Claude's spec, in two rounds, the second fixing six review findings. Claude ran all 38 Python host tests and the 65 C checks, plus 15 deliberate mutations (wrong arming count, accepting NaN, ignoring the QMP event, a too-fast descent, never disarming, no crash cutoff, ignoring wind, ...); all 15 were caught. A 20 s realtime run with the separate-process guest did stall → fake-wdt at +300 ms → touchdown at 0.14 m/s → re-arm 200 ms after resume → back at 1.03 m.
+- **DECISION (BRIDGE-04, event ring, 2026-12-03):** no layout change. `evring.head` (written by the guest) and `evring.tail` (written by the host) are free-running `uint32_t` **byte** counters. Used bytes = `head - tail` (mod 2^32), never more than `TETHER_EVRING_SIZE`; logical byte k sits at `buf[k % TETHER_EVRING_SIZE]`.
+  - A record is one line of text (1 to 511 bytes, no newline) plus `'\n'`.
+  - Guest: reads `tail` with acquire, copies the whole record (wrapping at the end of `buf`), then stores the new `head` with release. Without room for the whole record it writes nothing and counts a drop (`evring_drops`), so a record is never half-written.
+  - Host: reads `head` with acquire, consumes up to it, then stores `tail`.
+  - After a driver restart or a VM reset the guest continues from the existing `head`, so events written before a watchdog bite are still read by the host. If `head - tail` is out of range (corrupt), the guest sets `head = tail` and counts `evring_resets`.
+  - The host-side reader (ring into the JSONL log and the dashboard) is not written yet.
+
 - **DECISION (ESC-02, fake watchdog):** for runs without QEMU (the Windows box, tests), `sim_bridge --fake-wdt-ms N` emulates the i6300esb on the host. It is logged as `src: "fake-wdt"`, and its numbers are never reported as watchdog measurements.
 
 ## DASH: host dashboard (2026-11-24)
@@ -315,6 +322,27 @@ No layout change; ABI version stays 1.
   - host tests: 453 checks pass (`test_wdt_core`);
   - negative controls: 10 deliberate breakages of `wdt_core.c`, all caught;
   - `qcc -Vgcc_ntox86_64 -Wall -Wextra -Werror` builds `wdt-i6300esb` and `tools/wdtctl/wdtctl` against SDP 8.0.6;
+  - **QEMU run: 11 of 11 steps pass** (`results/wdt-qemu.json`, run by `tools/wdtctl/run_wdt_qemu.py`, pass rules fixed before the run). The bite came 993.9 ms after enabling through the driver, and 1002.0 ms when the driver was killed right after enabling (window 800–1300 ms). After the reboot the boot cause read 0x1200 (WATCHDOG), and a restarted driver read NORMAL. Kicks held the bite off for 5 s. A non-root open of `/dev/wdt0` was refused with EACCES. QEMU/KVM nested in WSL2, one run, comparisons only.
+
+## DEVP: the `devp-ivshmem` driver (2026-12-03)
+
+**DEVP-01 (2026-12-03, DECISION; specified by Claude, written by Gemini, reviewed by Claude).** Design rules of the `/dev/tether0` resource manager (`drivers/devp-ivshmem/`, README there):
+- **Polling (GATE-01):** a 1 ms `CLOCK_MONOTONIC` timer pulse (priority `-P`, default 50) reads `hdr.host_seq` in BAR2 and captures a seqlocked snapshot only when a new frame has arrived; frame number = `host_seq / 2`. Every tick also writes `sync.guest_mono_ns`. BAR0 is mapped only to read IVPOSITION for the start log.
+- **Copy-through devctls (least privilege):** clients never map BAR2, so `flightctl` needs no physical-memory or I/O privilege.
+  - `TETHER_WAIT_FRAME` returns the cached frame, or blocks up to a timeout. Up to 8 clients can wait; they are answered from the tick.
+  - `TETHER_PUT_CMD` writes the command block under `guest_seq`. It replaces the plan's `TETHER_RING`: with polling, writing the command is the signal.
+  - `TETHER_SET_FLAGS` accepts bit 0 (`safe_state_req`) only.
+  - `TETHER_EVENT` appends to the event ring (BRIDGE-04).
+  - `TETHER_GET_STATS` returns counters and a frame inter-arrival histogram.
+- **Access:** devctls that read need the file open for reading; devctls that write need it open for writing. `/dev/tether0` is mode 0660 by default, owned by `-u`/`-g`.
+- **Frame rule:** `TETHER_WAIT_FRAME` returns any cached frame whose number differs from the caller's `last_frame`. The host resets `host_seq` to 0 when the simulator restarts, so with a "newer than" rule a running controller would have waited until the new count passed the old one (about 50 s at 500 Hz) and the watchdog would have bitten. `skipped_since_last` counts the frames missed between two calls.
+- **Cleanup:** the unblock handler (client signalled or killed) and the close handler remove waiting clients, so a HAM restart of `flightctl` leaves no stale entry.
+- **Shared-memory ownership:** the driver never writes magic, version or `host_seq` (BRIDGE-02). At start it only repairs an odd `guest_seq` left by a crash in the middle of a write. It does not validate commands (BRIDGE-03: the host ESC does).
+- **Not the deadline judge:** the driver reports frames and counters; `flightctl` and the kicker measure the time since the last frame themselves (GATE-01).
+- **Status 2026-12-03:**
+  - host tests: 376 checks pass (`test_bridge_core`);
+  - negative controls: 50 deliberate breakages of `bridge_core.c`, all caught. The first review round left 10 uncaught; Gemini then added 11 tests and fixed two findings: the host-restart stall above, and a 512-byte event with no NUL being cut silently to 511 bytes (now rejected with EINVAL);
+  - `qcc -Vgcc_ntox86_64 -Wall -Wextra -Werror` builds `devp-ivshmem` and `tools/tetherctl/tetherctl` against SDP 8.0.6;
   - **not yet run in QEMU.**
 
 ## Design notes derived from the facts above

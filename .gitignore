@@ -32,6 +32,9 @@ drivers/wdt-i6300esb/wdt-i6300esb
 drivers/wdt-i6300esb/test/test_esb_hw
 drivers/wdt-i6300esb/test/test_wdt_core
 tools/wdtctl/wdtctl
+drivers/devp-ivshmem/devp-ivshmem
+drivers/devp-ivshmem/test/test_bridge_core
+tools/tetherctl/tetherctl
 
 # ---- Results: commit the summaries, not the raw logs ----
 results/raw/

@@ -40,7 +40,7 @@ mkdir -p "$IMAGE_DIR/local/snippets"
 snippet="$IMAGE_DIR/local/snippets/system_files.custom"
 {
     echo "# local/snippets/system_files.custom (written by scripts/build-image.sh)"
-    for tool in tools/probe/pci-probe tools/killtest/wdt-bite tools/killtest/shm-pingpong tools/killtest/clock-tick drivers/wdt-i6300esb/wdt-i6300esb tools/wdtctl/wdtctl; do
+    for tool in tools/probe/pci-probe tools/killtest/wdt-bite tools/killtest/shm-pingpong tools/killtest/clock-tick drivers/wdt-i6300esb/wdt-i6300esb tools/wdtctl/wdtctl drivers/devp-ivshmem/devp-ivshmem tools/tetherctl/tetherctl; do
         [ -f "$REPO/$tool" ] && echo "[perms=0755] bin/$(basename "$tool")=$REPO/$tool"
     done
 } >"$snippet"
