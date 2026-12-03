@@ -2,7 +2,7 @@
 
 QNX 8.0 resource manager for QEMU `ivshmem-plain` (PCI `1af4:1110`), exposing `/dev/tether0`.
 
-Status: host tests pass (376 checks; 50 of 50 deliberate breakages caught) and the qcc build passes; not yet run on QNX. Design rules: `docs/decisions.md` DEVP-01 and BRIDGE-04.
+Status: host tests pass (376 checks; 50 of 50 deliberate breakages caught), and the QEMU run passes 11 of 11 steps (`results/devp-qemu.json`, QEMU/KVM nested in WSL2). Design rules: `docs/decisions.md` DEVP-01 and BRIDGE-04.
 
 ## Device and transport design
 

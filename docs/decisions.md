@@ -343,7 +343,12 @@ No layout change; ABI version stays 1.
   - host tests: 376 checks pass (`test_bridge_core`);
   - negative controls: 50 deliberate breakages of `bridge_core.c`, all caught. The first review round left 10 uncaught; Gemini then added 11 tests and fixed two findings: the host-restart stall above, and a 512-byte event with no NUL being cut silently to 511 bytes (now rejected with EINVAL);
   - `qcc -Vgcc_ntox86_64 -Wall -Wextra -Werror` builds `devp-ivshmem` and `tools/tetherctl/tetherctl` against SDP 8.0.6;
-  - **not yet run in QEMU.**
+  - **QEMU run: 11 of 11 steps pass** (`results/devp-qemu.json`, run by `tools/tetherctl/run_devp_qemu.py`, pass rules fixed before the run).
+    - 60 s echo through `/dev/tether0` at SCHED_FIFO 50 against the 500 Hz publisher: 0.047% of host frames not answered, 499.8 answers/s, echo p99 2.31 ms (GATE-01 limits: 1%, 495/s, 10 ms). Kill test (b) with the bare data-driven loop gave 498.8/s and p99 2.14 ms, so going through the driver costs little.
+    - The publisher ran for 55 s inside the 60 s echo, so both counters cover the same window. With a longer publisher, frames sent after the echo ended would count as missed.
+    - Simulator restart during an echo: the host was down for 1027 ms and the longest gap between answers was 1119 ms, so the controller resumed about 0.1 s after the first new frame (the frame-rule fix above).
+    - Also passed: the safe-state flag, the event ring across a driver restart, refusal of a non-root open (EACCES), 8 waiters plus EBUSY for a 9th and cleanup after the waiters are killed, a waiting client released 13 ms after the driver dies, and the slog2 lines.
+    - QEMU/KVM nested in WSL2, one run, comparisons only.
 
 ## Design notes derived from the facts above
 
