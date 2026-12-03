@@ -37,7 +37,24 @@ Line numbers below refer to **master** unless stated. The installed QEMU is Ubun
 
 After the gate, the plan's dates stand: evidence Dec 6–9 (work that does not need the full demo may start earlier), safety page and judge mode Dec 9–10, repo public and codelab PR Dec 10, video Dec 10–11, README and Devpost draft (saved Dec 12) Dec 11–12, buffer Dec 13, **submit Dec 14**. The hard deadline is Dec 15, 2:00 pm ET (9:00 pm Cairo). **If the Dec 8 gate fails,** the existing cut rule applies: the 200-fault campaign, judge mode and the README; everything else is dropped. CLAUDE.md section 6 and plan Part D now name Dec 8 for the gate and point here for the dated order.
 
-**GATE-01 (2026-12-03, decided by Maher): the kill-test (b) NO-GO is answered with a 500 Hz rerun.** Rerun (b) at 500 Hz at SCHED_FIFO priority 50, with limits fixed before the run: at most 1% of host frames missed, at least 495 answers per second, round-trip p99 under 10 ms, wake-up lateness p99 under 2 ms. Only the real-time run counts; the normal-priority run is recorded too. The guest logs (host frame − last seen frame) every cycle, so the phase-slip explanation of the 1 kHz failure is confirmed or rejected, not assumed (rule fixed before the run: CONFIRMED if at least 90% of skip cycles sit next to a repeat). If the rerun still fails: no clock tuning; the guest loop becomes data-driven, waiting for a new host frame before computing (like a flight controller waiting for IMU data-ready). **The simulator never steps on guest commands:** during a guest stall the physics keeps running, so the drone visibly falls. Runs and verdict: `docs/gates/2026-11-28.md`, `results/killtest-b-500hz.json`.
+**GATE-01 (2026-12-03, decided by Maher): the kill-test (b) NO-GO is answered with a 500 Hz rerun.** Rerun (b) at 500 Hz at SCHED_FIFO priority 50, with limits fixed before the run: at most 1% of host frames missed, at least 495 answers per second, round-trip p99 under 10 ms, wake-up lateness p99 under 2 ms. Only the real-time run counts; the normal-priority run is recorded too. The guest logs (host frame − last seen frame) every cycle, so the phase-slip explanation of the 1 kHz failure is confirmed or rejected, not assumed (rule fixed before the run: CONFIRMED if at least 90% of skip cycles sit next to a repeat). If the rerun still fails: no clock tuning; the guest loop becomes data-driven, waiting for a new host frame before computing (like a flight controller waiting for IMU data-ready). **The simulator never steps on guest commands:** during a guest stall the physics keeps running, so the drone visibly falls. Runs and verdict: `docs/gates/2026-11-28.md`, `results/killtest-b-500hz.json`, `results/killtest-b-500hz-data.json`.
+
+**GATE-01 outcome (2026-12-03, checked by Claude against both results files): GO with polling, at 500 Hz with a data-driven guest loop.** All timings are QEMU/KVM nested in WSL2, one run each.
+- **The plain 500 Hz gate run failed:** 8.56 % missed, 462.1 answers/s; the round trip and the wake-up lateness passed.
+- **Phase slip CONFIRMED** on the 1 kHz diagnostic run: 92.9 % of skip cycles sit next to a repeat (rule ≥ 90 %, fixed before the run).
+- **The data-driven variant passed all four limits** at SCHED_FIFO 50. Its definitions were committed in `8c11ef2`, before it ran.
+  - The design: the host writes frames every 2 ms; the guest checks `host_seq` at every 1 ms tick and computes only on a new frame.
+  - The result: 0.013 % missed, 498.8 answers/s, round trip p99 2.14 ms, wake-up lateness p99 ≤ 0.42 ms.
+- **Caveats:**
+  - one 10 ms guest stall (4 frames) that the tool's deadline counter did not flag;
+  - the margin is 498.8 against 495, in one run;
+  - the guest clock ran 0.2–2.4 % fast against the host's, cause unknown;
+  - not covered: 1 kHz, longer runs, run-to-run spread.
+- **Design consequences:**
+  - the QNX control loop is **500 Hz**;
+  - `devp-ivshmem` polls `host_seq` at the 1 ms tick, and `TETHER_WAIT_FRAME` returns only on a new frame;
+  - for QNX runs the host bridge publishes frames at 500 Hz, the physics keeps its own step, and the host never waits for the guest;
+  - `flightctl` and the kicker measure the time since the last new frame or answer themselves, rather than trusting a counter.
 
 **PRED-01 (2026-12-03, decided by Maher): the SOFIE/TMVA deadline-miss predictor stays.** Its original rule stands (CLAUDE.md section 8): go/no-go on Dec 8; cut if AUC < 0.7 or if the header does not build on QNX within 2 h. It is advisory only, never actuates, and must never block the main demo path.
 
@@ -122,7 +139,7 @@ The plan wants native Ubuntu + KVM and avoids WSL2 for timing (Part D, Part E).
   - `pci_device_read_irq()` printed `IRQ[0] = 0` for both devices. What that means was not investigated; it matters only for the doorbell test (c).
   - Other devices the guest lists: PIIX3 IDE, QEMU's default 82574L NIC (unused: the image drives virtio-net only), a VGA, a virtio RNG, and the ICH9 LPC, AHCI and SMBus.
 
-**ENV-06 (2026-12-02, measured): the QNX PCI server widens config writes to 32 bits, so the i6300esb's CONFIG and LOCK must be written through ECAM with the exact width.** Found while running kill test (a) (`docs/gates/2026-11-28.md`).
+**ENV-06 (2026-12-02, measured; follow-up 2026-12-03): QEMU's i6300esb model only accepts exact-width config writes; this path widened them.** In this QEMU guest, `pci_device_cfg_wr8/16/32` (`<pci/pci.h>`, `libpci`, SDP 8.0.6) all reach the device as 4-byte config writes, so the i6300esb's CONFIG and LOCK are written through the device's own ECAM page with the exact width. Found while running kill test (a) (`docs/gates/2026-11-28.md`).
 
 - **Symptom.** The first (a) run armed the watchdog and saw no bite in 40 s, no QMP event and no reset. Killing the armed process and reading config space back gave `CONFIG 0x0007` and `LOCK 0x02`.
 - **Why that is wrong.** QEMU 8.2.2's `i6300esb_config_write` handles `0x60` only when `len == 2` and `0x68` only when `len == 1`, and those branches store nothing. Any other width goes to `pci_default_write_config`, which does store. A read-back of `0x0007`/`0x02` therefore means the write took the generic path: scale, reboot bit and enable never reached the model, so its timer never started (QEMU-WDT-03, -04).
@@ -130,6 +147,11 @@ The plan wants native Ubuntu + KVM and avoids WSL2 for timing (Part D, Part E).
 - **Fix.** `tools/killtest/pcimap.c` `pcimap_map_cfg()`: read PCIEXBAR from the host bridge (8086:29c0, offset `0x60`; `pci_device_cfg_rd32` works there), compute `base + (bus<<20 | dev<<15 | fn<<12)`, `mmap_device_memory()` that 4 KB page, check vendor/device id in it, and issue `uint16_t`/`uint8_t` stores. Reads still go through the PCI server (reads are not width-sensitive in the model). With this, (a) passes (two runs).
 - **DECISION (driver):** `wdt-i6300esb` must write CONFIG and LOCK through the device's own ECAM page, not through `pci_device_cfg_wr8/16`. Open: how the real driver should find the ECAM base (PCIEXBAR works on q35 only; the PCI server's own configuration or the ACPI MCFG table would be general). Because QNX's server also accesses ECAM, only the device's own page is touched, so there is no shared index register to race on.
 - **Consequence for tests.** The model never stores what its CONFIG/LOCK handlers accept, so reading `0x60`/`0x68` returns the reset values (`0x0000`/`0x00`) whatever was armed: use QMP events and timing, not config read-back, as evidence. `run_a.py` checks that the QMP watcher connected, so an empty event list cannot hide a dead watcher.
+- **Follow-up (2026-12-03, `results/env06-cfg-width.json`, `tools/killtest/run_cfg_width.py`).**
+  - **The calls.** The first try of (a) used `pci_device_cfg_wr16(hdl, 0x60, …, NULL)` and `pci_device_cfg_wr8(hdl, 0x68, …, NULL)` from `<pci/pci.h>`, `libpci.so.3.0` (`-lpci`).
+  - **Widths under QEMU's trace.** `pci_device_cfg_wr8/16/32` → 4/4/4 bytes; direct stores to the device's ECAM page → 1/2/4 bytes.
+  - **The search for a correct-width API.** `libpci` exports only `pci_device_cfg_wr8/16/32/64` for config writes. The one candidate, `_pci_device_cfg_wr8/16/32` (`<pci/hw_cfgspace.h>`, `libpci_hw_common`), is meant for PCI server hardware modules: linking it into a program fails on unresolved `hw_*` symbols that no SDP library provides, so it was never run.
+  - **Conclusion.** No exact-width config-write call usable from a driver process was found, and the ECAM decision stands. Wording rule (CODELAB-01): never call this a QNX PCI server bug.
 - **Not known:** whether other QNX 8.0.6 hardware setups (real chipsets) behave the same. This is the guest's view of this QEMU model only.
 
 ---

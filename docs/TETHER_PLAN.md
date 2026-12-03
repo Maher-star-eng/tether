@@ -181,7 +181,7 @@ No winner so far has been a pure driver or BSP project. That is why TETHER wraps
 - **Resource manager path:** `/dev/tether0`.
 - **BARs:** BAR0 registers (0x00 interrupt mask, 0x04 interrupt status, 0x08 IVPosition, 0x0c doorbell), BAR1 MSI-X table (doorbell device only), BAR2 shared memory.
 - **Transport modes (same ABI for both):**
-  1. **Polling (MVP, always works):** `ivshmem-plain`. A 1 kHz QNX timer pulse polls a sequence counter in BAR2.
+  1. **Polling (MVP, always works):** `ivshmem-plain`. A 1 kHz QNX timer pulse polls a sequence counter in BAR2. Kill test (b) settled the rate: host frames at 500 Hz, and the guest computes only on a new frame (`docs/decisions.md` GATE-01).
   2. **Doorbell (upgrade, only if the Nov 28 test (c) passes):** `ivshmem-doorbell` **always uses MSI-X**; there is no `msi=off`. Enable MSI-X with `pci_device_cfg_cap_enable()`, then `InterruptAttachEvent()` → pulse.
 - **devctl API:**
 
@@ -228,7 +228,7 @@ struct tether_evring{ uint32_t head, tail; uint8_t buf[64*1024]; };             
 - **`host/qmp`:** listens on the QMP socket. On `WATCHDOG` it sets ESC safe state immediately (level, then descend) and logs the event.
 - **`tools/campaign`:** the host-side fault orchestrator (SSH + QMP); it survives guest resets.
 - **`host/dashboard`:**
-  - scope-style 1 kHz trace
+  - scope-style 500 Hz trace (GATE-01)
   - jitter histogram and deadline-miss counter
   - SEU and fault events
   - tier and recovery-time display
@@ -257,7 +257,7 @@ struct tether_evring{ uint32_t head, tail; uint8_t buf[64*1024]; };             
 ### B10. Demo storyboard (≤ 2:55)
 1. **0:00–0:15:** cold open. The drone hovers, the controller is killed with no protection, and the drone tumbles.
 2. **0:15–0:35:** title and architecture. Two new QNX 8.0 drivers, one physics world.
-3. **0:35–1:05:** proof it is real. `pci-tool`, the drivers starting, `/dev/tether0` and `/dev/wdt0`, a live 1 kHz scope.
+3. **0:35–1:05:** proof it is real. `pci-tool`, the drivers starting, `/dev/tether0` and `/dev/wdt0`, a live 500 Hz scope.
 4. **1:05–1:35:** tiers 1 and 2. A CRaTER-rate SEU crashes the controller, HAM restarts it in ms, and the drone barely wobbles.
 5. **1:35–2:05:** tier 3. The system stalls, the watchdog counts down, the motors go safe and the drone descends. The VM reboots, shows "last reset: WATCHDOG", and hover resumes.
 6. **2:05–2:25:** the numbers. Campaign results, latency under load, a System Profiler timeline. If SOFIE ships: "AI warns, hardware decides".
@@ -414,7 +414,7 @@ Add a one-paragraph shift-left framing in Impact.
 | **Nov 23–25** | Environment | Ubuntu 24.04 under WSL2 with nested KVM (decided 2026-11-24, `docs/decisions.md` ENV-02; label timings "QEMU/KVM nested in WSL2"); QNX SDP 8.0; `mkqnximage` headless x86_64 image; `scripts/run-qemu.sh` with i6300esb + ivshmem-plain + QMP; `tools/probe/pci-probe.c`; repo skeleton, LICENSE, `.gitignore`; read the installed QEMU's model sources → `decisions.md` | `pci-tool`/the probe lists 8086:25ab and 1af4:1110; the guest reads bytes the host wrote to `/dev/shm/tether` |
 | **Nov 28: KILL TEST** | Feasibility | **(a)** enable i6300esb and don't kick → QMP `WATCHDOG` + VM reset → 0x0c reads 0x1200 after reboot. **(b)** 1 kHz host↔guest exchange through BAR2 by polling. **(c)** *optional:* ivshmem-doorbell MSI-X → pulse | Write `docs/gates/2026-11-28.md`. **(a) or (b) fails → NO-GO → RadGuard-RT fallback** (Maher decides). (c) fails → GO with polling |
 | Nov 28–29 | Watchdog driver | `wdt-i6300esb` resmgr, devctls, boot cause, tests; **codelab draft in parallel** | Tests pass on QEMU |
-| Nov 29–30 | Bridge driver | `devp-ivshmem` resmgr, ABI header, host bridge, event ring, time sync; doorbell mode only if (c) passed | 1 kHz exchange plus jitter histogram |
+| Nov 29–30 | Bridge driver | `devp-ivshmem` resmgr, ABI header, host bridge, event ring, time sync; doorbell mode only if (c) passed | 500 Hz exchange (GATE-01) plus jitter histogram |
 | Dec 1–3 | Plant and controller | MuJoCo plant, `flightctl` (`SCHED_SPORADIC`), basic dashboard | Stable closed loop. **Dec 2 check:** if hover is unstable, switch to an ROV depth-hold plant |
 | Dec 6–8 | Safety layers | Kicker health gating, HAM config, `seu-inject`, fault channel, QMP listener + ESC safe state | **GATE Dec 8** (moved from Dec 5, `docs/decisions.md` SCHED-04, which has the dated work order): the full scripted demo passes 3× in a row → `docs/gates/2026-12-08.md` |
 | Dec 6–9 | Evidence | `tether-latency` (Dec 6); campaign runner + overnight runs (Dec 7–9); boot cause + least privilege (Dec 8–9) | Results committed |
@@ -438,7 +438,7 @@ Add a one-paragraph shift-left framing in Impact.
 | Doorbell MSI-X fails in the QNX 8.0 guest | Medium | Polling mode (same demo) | Nov 28 |
 | Quadrotor hover unstable | Medium | ROV depth-hold plant | Dec 2 |
 | KVM or timing issues under WSL2 | Medium | Ubuntu on an external USB SSD, or a same-disk dual boot (after a backup, BitLocker key saved) | Nov 23 |
-| Timer resolution too coarse for 1 kHz | Medium | `ClockPeriod`/timer options; or run a 500 Hz loop and say so | Nov 24–25 |
+| Timer resolution too coarse for 1 kHz | Medium | `ClockPeriod`/timer options; or run a 500 Hz loop and say so. **Happened:** 500 Hz with a data-driven loop (GATE-01) | Nov 24–25 |
 | "Why a driver for an emulated chip?" | Medium | Test-rig framing + B3 facts | Write-up |
 | A rival ships an ivshmem bridge | Medium | Push the public repo early; weekly GitHub check | Weekly |
 | Devices not enumerated, or image can't take devices | Low–medium | Raw `qemu-system-x86_64` command line; fallback RadGuard-RT | Nov 28 |

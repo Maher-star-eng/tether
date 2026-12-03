@@ -56,7 +56,7 @@ Source: QEMU master as of 2026-11-23. Recheck on the installed QEMU version and 
 - **BAR0 registers:** `0x00` INTRMASK, `0x04` INTRSTATUS, `0x08` IVPOSITION, `0x0c` DOORBELL.
 - **BAR1:** MSI-X (doorbell device only). **BAR2:** shared memory.
 - **ivshmem-doorbell ALWAYS uses MSI-X.** There is no `msi=off`; INTx exists only for a device without MSI-X. Doorbell interrupts therefore need **MSI-X working in the QNX 8.0 guest**, which is not publicly proven.
-- **Fallback that always works:** `ivshmem-plain`, plus a 1 kHz QNX timer pulse that polls a sequence counter in BAR2.
+- **Fallback that always works:** `ivshmem-plain`, plus a 1 kHz QNX timer pulse that polls a sequence counter in BAR2. **This is the design now** (kill test (b), `docs/decisions.md` GATE-01): host frames at 500 Hz, the guest polls every 1 ms and computes only on a new frame.
 - **Host setup**
   - Doorbell:
     ```
@@ -90,7 +90,7 @@ Source: QEMU master as of 2026-11-23. Recheck on the installed QEMU version and 
  ┌─────────────────────────────┐                  ┌──────────────────────────────────────────┐
  │ MuJoCo plant (quad or ROV)  │◄─ BAR2 shm ─────►│ devp-ivshmem  → /dev/tether0 (resmgr)    │
  │  + ESC safe-state model     │   (ABI: §5)      │   devctl: WAIT_FRAME, RING, STATS        │
- │ tether-bridge (host side)   │── doorbell/poll ►│ flightctl  SCHED_SPORADIC, ~1 kHz target │
+ │ tether-bridge (host side)   │── doorbell/poll ►│ flightctl  SCHED_SPORADIC, 500 Hz loop   │
  │ QMP listener (WATCHDOG evt) │                  │   heartbeat → HAM + kicker               │
  │ fault orchestrator (SSH/QMP)│                  │ kicker  kicks ONLY while ctl is healthy  │
  │ dashboard (scope, histo,    │                  │ wdt-i6300esb → /dev/wdt0 (resmgr)        │
@@ -140,7 +140,7 @@ tether (CLI: build | run | demo | judge)   VERSIONS.md   LICENSE
 | Nov 23–25 | Ubuntu 24.04 under WSL2 (nested KVM), SDP 8.0, headless image, `scripts/run-qemu.sh` with both devices + QMP | `pci-tool` lists 8086:25ab and 1af4:1110; guest reads bytes the host wrote into BAR2 |
 | **Nov 28: KILL TEST** | (a) enable i6300esb, don't kick → QMP `WATCHDOG` + VM reset → `0x0c` reads `0x1200` after reboot. (b) 1 kHz host↔guest exchange through BAR2 by polling. (c) *Nice-to-have:* MSI-X doorbell → pulse | (a) or (b) fails → fall back to **RadGuard-RT** (Robotics & Medical). (c) fails → keep the polling design and don't fight it |
 | Nov 28–29 | `wdt-i6300esb` resmgr + tests; codelab draft written while building | `/dev/wdt0` passes tests |
-| Nov 29–30 | `devp-ivshmem` resmgr + bridge ABI + host bridge | 1 kHz exchange plus latency histogram |
+| Nov 29–30 | `devp-ivshmem` resmgr + bridge ABI + host bridge | 500 Hz exchange (GATE-01) plus latency histogram |
 | Dec 1–3 | MuJoCo plant + `flightctl`. If a quadrotor hover isn't stable after 1 day, switch to an ROV depth-hold plant | Stable closed loop from QNX |
 | Dec 6–8 | HAM, health-gated kicking, fault injection, SEU scheduler | **GATE Dec 8** (moved from Dec 5, `docs/decisions.md` SCHED-04): crash → HAM restart, and stall → bite → safe descent → reboot → resume, reproducibly |
 | Dec 6–9 | Evidence: fault campaign, latency tool, boot-cause, least-privilege test | Results JSON + plots committed |
