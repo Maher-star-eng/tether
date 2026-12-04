@@ -47,6 +47,7 @@ TAIL_SLEEP_S: float = 0.025
 SSE_TRACE_INTERVAL_S: float = 0.025
 SSE_STATUS_INTERVAL_S: float = 1.0
 MAX_SNAPSHOT_EVENTS: int = 200
+MAX_GUEST_EVENTS: int = 20
 MAX_STREAM_RING: int = 2048
 
 
@@ -287,6 +288,7 @@ class EventStateTracker:
         self.last_reset: dict[str, Any] | None = None
         self.last_fault: dict[str, Any] | None = None
         self.mode_history: deque[dict[str, Any]] = deque(maxlen=256)
+        self.guest_events: deque[dict[str, Any]] = deque(maxlen=MAX_GUEST_EVENTS)
 
         self._last_fresh_sim_ns: int | None = None
         self._pending_trigger: dict[str, Any] | None = None
@@ -318,6 +320,9 @@ class EventStateTracker:
         sim_ns = int(sim_ns_raw) if sim_ns_raw is not None else None
         if sim_ns is not None and sim_ns > self.latest_sim_ns:
             self.latest_sim_ns = sim_ns
+
+        if ev.get("via") == "evring":
+            self.guest_events.append(dict(ev))
 
         if ev.get("last_fresh_sim_ns") is not None:
             self._last_fresh_sim_ns = int(ev["last_fresh_sim_ns"])
@@ -478,6 +483,7 @@ class EventStateTracker:
             "last_fault": None if self.last_fault is None else dict(self.last_fault),
             "last_reset": None if self.last_reset is None else dict(self.last_reset),
             "mode_history": list(self.mode_history),
+            "guest_events": list(self.guest_events),
         }
 
 
@@ -723,6 +729,7 @@ class DashboardHub:
                 "log": self.tailer.status,
                 "malformed_lines": self.tailer.malformed_lines,
                 "derived": self.tracker.snapshot_derived(),
+                "guest_events": list(self.tracker.guest_events),
             }
 
     def snapshot_dict(self) -> dict[str, Any]:
@@ -743,6 +750,7 @@ class DashboardHub:
                 "derived": self.tracker.snapshot_derived(),
                 "last_stats": self.tracker.last_stats,
                 "events": list(self._snapshot_events),
+                "guest_events": list(self.tracker.guest_events),
                 "trace": [item[1] for item in self._trace],
                 "applied_trace": list(self._applied_trace),
                 "cursors": {"sample_id": last_sid, "event_id": last_eid},

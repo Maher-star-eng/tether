@@ -546,6 +546,94 @@ class TestDashboard(unittest.TestCase):
                 mm_rw.close()
                 f_rw.close()
 
+    def test_7_guest_events_via_evring_capped_at_20_newest_last(self) -> None:
+        # 1. EventStateTracker keeps only via=="evring", capped at 20, newest last.
+        tracker = dashboard.EventStateTracker()
+        tracker.apply(
+            {
+                "sim_time_ns": 1_000_000,
+                "src": "esc",
+                "event": "MODE",
+                "from": "DISARMED",
+                "to": "GUEST",
+            }
+        )
+        self.assertEqual(tracker.snapshot_derived()["guest_events"], [])
+
+        for idx in range(25):
+            tracker.apply(
+                {
+                    "t_mono_ns": 1_000_000 + idx,
+                    "t_guest_ns": 2_000_000 + idx,
+                    "sim_time_ns": (idx + 1) * 10_000_000,
+                    "src": "flightctl",
+                    "event": f"EV_{idx}",
+                    "fault_id": f"f-{idx}" if idx % 2 == 0 else None,
+                    "tier": 2 if idx % 3 == 0 else None,
+                    "via": "evring",
+                    "seq": idx,
+                }
+            )
+
+        ge = tracker.snapshot_derived()["guest_events"]
+        self.assertEqual(len(ge), 20)
+        self.assertEqual(ge[0]["event"], "EV_5")
+        self.assertEqual(ge[-1]["event"], "EV_24")
+        self.assertEqual(ge[-1]["src"], "flightctl")
+        self.assertEqual(ge[-1]["fault_id"], "f-24")
+        self.assertEqual(ge[-1]["tier"], 2)
+        self.assertEqual(ge[-1]["seq"], 24)
+
+        # 2. DashboardHub exposes guest_events in both snapshot_dict and status_dict.
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            shm_path = Path(tmp) / "ge_shm.bin"
+            log_path = Path(tmp) / "ge_events.jsonl"
+            lines = [
+                json.dumps(
+                    {
+                        "sim_time_ns": 1_000_000,
+                        "src": "sim-bridge",
+                        "event": "HOST_ONLY",
+                        "fault_id": None,
+                        "tier": None,
+                    }
+                )
+            ]
+            for idx in range(22):
+                lines.append(
+                    json.dumps(
+                        {
+                            "sim_time_ns": (idx + 1) * 5_000_000,
+                            "src": "flightctl",
+                            "event": f"HUB_{idx}",
+                            "fault_id": f"fid-{idx}" if idx == 21 else None,
+                            "tier": None,
+                            "via": "evring",
+                        }
+                    )
+                )
+            log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+            hub = dashboard.DashboardHub(shm_path=shm_path, log_path=log_path)
+            hub.start()
+            try:
+                deadline = time.perf_counter() + 2.0
+                while time.perf_counter() < deadline:
+                    snap = hub.snapshot_dict()
+                    if len(snap["guest_events"]) == 20 and snap["guest_events"][-1]["event"] == "HUB_21":
+                        break
+                    time.sleep(0.01)
+
+                snap = hub.snapshot_dict()
+                st = hub.status_dict()
+                self.assertEqual(len(snap["guest_events"]), 20)
+                self.assertEqual(snap["guest_events"][0]["event"], "HUB_2")
+                self.assertEqual(snap["guest_events"][-1]["event"], "HUB_21")
+                self.assertEqual(snap["guest_events"][-1]["fault_id"], "fid-21")
+                self.assertEqual(st["guest_events"], snap["guest_events"])
+            finally:
+                hub.stop()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -134,6 +135,193 @@ class PythonSeqlock(unittest.TestCase):
         with self.assertRaises(ValueError):
             br.check_header()
         br.release()
+
+
+class PythonEvring(unittest.TestCase):
+    @staticmethod
+    def _head_tail(buf: bytearray) -> tuple[int, int]:
+        head, tail = struct.unpack_from("<II", buf, abi.OFF_EVRING)
+        return int(head), int(tail)
+
+    def test_roundtrip_and_multiple_records(self) -> None:
+        buf = bytearray(abi.SHM_MIN)
+        br = abi.Bridge(buf)
+        try:
+            empty = br.read_events()
+            self.assertEqual(empty, abi.EvringRead(records=[], resynced=False, skipped_bytes=0))
+
+            recs = [b'{"event":"A"}', b'{"event":"B","n":2}', b'{"event":"C"}']
+            for r in recs:
+                self.assertTrue(br.write_event(r))
+            head_before, tail_before = self._head_tail(buf)
+            self.assertEqual(tail_before, 0)
+            self.assertEqual(head_before, sum(len(r) + 1 for r in recs))
+
+            got = br.read_events()
+            self.assertEqual(got.records, recs)
+            self.assertFalse(got.resynced)
+            self.assertEqual(got.skipped_bytes, 0)
+
+            head_after, tail_after = self._head_tail(buf)
+            self.assertEqual(head_after, head_before)
+            self.assertEqual(tail_after, head_before)
+
+            again = br.read_events()
+            self.assertEqual(again.records, [])
+            self.assertFalse(again.resynced)
+        finally:
+            br.release()
+
+    def test_wrap_around_end_of_buf(self) -> None:
+        buf = bytearray(abi.SHM_MIN)
+        br = abi.Bridge(buf)
+        try:
+            start = abi.EVRING_SIZE - 10
+            struct.pack_into("<II", buf, abi.OFF_EVRING, start, start)
+            msg = b"A" * 25  # 26 bytes with '\n', wraps past EVRING_SIZE
+            self.assertTrue(br.write_event(msg))
+            head, tail = self._head_tail(buf)
+            self.assertEqual(tail, start)
+            self.assertEqual(head, start + 26)
+
+            got = br.read_events()
+            self.assertEqual(got.records, [msg])
+            self.assertFalse(got.resynced)
+            self.assertEqual(self._head_tail(buf), (head, head))
+
+            # Exact wrap where newline lands at buf[0].
+            start2 = abi.EVRING_SIZE - 5
+            struct.pack_into("<II", buf, abi.OFF_EVRING, start2, start2)
+            self.assertTrue(br.write_event(b"12345"))
+            got2 = br.read_events()
+            self.assertEqual(got2.records, [b"12345"])
+            self.assertFalse(got2.resynced)
+        finally:
+            br.release()
+
+    def test_free_running_counters_across_uint32(self) -> None:
+        buf = bytearray(abi.SHM_MIN)
+        br = abi.Bridge(buf)
+        try:
+            start = 0xFFFFFFF0
+            struct.pack_into("<II", buf, abi.OFF_EVRING, start, start)
+            r1 = b"first-event-across-32bit"  # 25 bytes with '\n' -> head wraps to 9
+            r2 = b"second-event"              # 13 bytes with '\n' -> head = 22
+            self.assertTrue(br.write_event(r1))
+            self.assertTrue(br.write_event(r2))
+            head, tail = self._head_tail(buf)
+            self.assertEqual(tail, start)
+            self.assertEqual(head, (start + len(r1) + 1 + len(r2) + 1) & 0xFFFFFFFF)
+
+            got = br.read_events()
+            self.assertEqual(got.records, [r1, r2])
+            self.assertFalse(got.resynced)
+            self.assertEqual(got.skipped_bytes, 0)
+            self.assertEqual(self._head_tail(buf), (head, head))
+        finally:
+            br.release()
+
+    def test_used_gt_evring_size_resyncs(self) -> None:
+        buf = bytearray(abi.SHM_MIN)
+        br = abi.Bridge(buf)
+        try:
+            tail = 100
+            head = tail + abi.EVRING_SIZE + 5
+            struct.pack_into("<II", buf, abi.OFF_EVRING, head, tail)
+            got = br.read_events()
+            self.assertTrue(got.resynced)
+            self.assertEqual(got.records, [])
+            self.assertEqual(got.skipped_bytes, 0)
+            self.assertEqual(self._head_tail(buf), (head, head))
+        finally:
+            br.release()
+
+    def test_trailing_bytes_without_newline_stay_unconsumed(self) -> None:
+        buf = bytearray(abi.SHM_MIN)
+        br = abi.Bridge(buf)
+        try:
+            raw = b"ok1\n\nok2\npartial"
+            buf[abi.EVRING_BUF_OFF : abi.EVRING_BUF_OFF + len(raw)] = raw
+            struct.pack_into("<II", buf, abi.OFF_EVRING, len(raw), 0)
+
+            got = br.read_events()
+            self.assertEqual(got.records, [b"ok1", b"ok2"])
+            self.assertFalse(got.resynced)
+            self.assertEqual(got.skipped_bytes, 0)
+            # Tail stops right after "ok1\n\nok2\n" (9 bytes); head unchanged.
+            self.assertEqual(self._head_tail(buf), (len(raw), 9))
+
+            # Second read with no newline leaves tail untouched.
+            got2 = br.read_events()
+            self.assertEqual(got2.records, [])
+            self.assertFalse(got2.resynced)
+            self.assertEqual(self._head_tail(buf), (len(raw), 9))
+
+            # Finish the trailing record.
+            suffix = b"!\n"
+            buf[abi.EVRING_BUF_OFF + len(raw) : abi.EVRING_BUF_OFF + len(raw) + len(suffix)] = suffix
+            new_head = len(raw) + len(suffix)
+            struct.pack_into("<I", buf, abi.EVRING_HEAD_OFF, new_head)
+            got3 = br.read_events()
+            self.assertEqual(got3.records, [b"partial!"])
+            self.assertEqual(self._head_tail(buf), (new_head, new_head))
+        finally:
+            br.release()
+
+    def test_full_ring_without_newline_resyncs(self) -> None:
+        buf = bytearray(abi.SHM_MIN)
+        br = abi.Bridge(buf)
+        try:
+            buf[abi.EVRING_BUF_OFF : abi.EVRING_BUF_OFF + abi.EVRING_SIZE] = b"x" * abi.EVRING_SIZE
+            struct.pack_into("<II", buf, abi.OFF_EVRING, abi.EVRING_SIZE, 0)
+            got = br.read_events()
+            self.assertTrue(got.resynced)
+            self.assertEqual(got.records, [])
+            self.assertEqual(got.skipped_bytes, abi.EVRING_SIZE)
+            self.assertEqual(self._head_tail(buf), (abi.EVRING_SIZE, abi.EVRING_SIZE))
+        finally:
+            br.release()
+
+    def test_write_event_validation_and_capacity_and_ownership(self) -> None:
+        buf = bytearray(abi.SHM_MIN)
+        br = abi.Bridge(buf)
+        try:
+            with self.assertRaises(ValueError):
+                br.write_event(b"")
+            with self.assertRaises(ValueError):
+                br.write_event(b"a" * (abi.EVENT_MAX_LEN + 1))
+            with self.assertRaises(ValueError):
+                br.write_event(b"bad\nline")
+            with self.assertRaises(ValueError):
+                br.write_event(b"\n")
+
+            # Maximum allowed length (511 bytes) succeeds.
+            max_msg = b"m" * abi.EVENT_MAX_LEN
+            self.assertTrue(br.write_event(max_msg))
+            self.assertEqual(self._head_tail(buf)[1], 0)  # write_event never touches tail
+            got = br.read_events()
+            self.assertEqual(got.records, [max_msg])
+
+            # Leave exactly 10 bytes free: 10-byte text (needs 11) fails; 9-byte text (needs 10) fits.
+            tail = 1000
+            head = tail + abi.EVRING_SIZE - 10
+            struct.pack_into("<II", buf, abi.OFF_EVRING, head, tail)
+            pos = head % abi.EVRING_SIZE
+            buf[abi.EVRING_BUF_OFF + pos : abi.EVRING_BUF_OFF + pos + 10] = b"Z" * 10
+
+            self.assertFalse(br.write_event(b"0123456789"))
+            self.assertEqual(self._head_tail(buf), (head, tail))
+            self.assertEqual(
+                bytes(buf[abi.EVRING_BUF_OFF + pos : abi.EVRING_BUF_OFF + pos + 10]),
+                b"Z" * 10,
+            )
+
+            self.assertTrue(br.write_event(b"012345678"))
+            self.assertEqual(self._head_tail(buf), (head + 10, tail))
+            self.assertFalse(br.write_event(b"x"))
+            self.assertEqual(self._head_tail(buf), (head + 10, tail))
+        finally:
+            br.release()
 
 
 if __name__ == "__main__":

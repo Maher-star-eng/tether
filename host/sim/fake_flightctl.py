@@ -58,6 +58,8 @@ def run_guest(
     safe_req_at: float | None = None,
     lib_path: Path | None = None,
     plant_params: dict[str, Any] | None = None,
+    on_new_frame: bool = False,
+    emit_events: bool = False,
 ) -> int:
     if plant_params is None:
         import plant as plant_mod
@@ -86,6 +88,21 @@ def run_guest(
                 deadline_ns = start_ns
                 was_stalled = False
                 safe_flag_set = False
+                last_host_seq: int | None = None
+                prev_sim_time_ns: int | None = None
+
+                if emit_events:
+                    start_ev = json.dumps(
+                        {
+                            "t_mono_ns": clock_ns(),
+                            "src": "fake-flightctl",
+                            "event": "START",
+                            "fault_id": None,
+                            "tier": None,
+                        },
+                        separators=(",", ":"),
+                    ).encode("utf-8")
+                    br.write_event(start_ev)
 
                 while True:
                     now_ns = clock_ns()
@@ -105,22 +122,35 @@ def run_guest(
                         if was_stalled:
                             ctl.reset()
                             was_stalled = False
+                            prev_sim_time_ns = None
                         got = br.read_state()
                         if got is not None and got[1] > 0:
                             st, host_seq = got
-                            frame = int(host_seq // 2)
-                            if _in_window(elapsed_s, nan_at, nan_for):
-                                nan_v = float("nan")
-                                motor = (nan_v, nan_v, nan_v, nan_v)
-                            else:
-                                motor = ctl.step(st, ref_pos, ref_yaw, DT)
-                            br.write_cmd(
-                                abi.Cmd(
-                                    guest_mono_ns=clock_ns(),
-                                    motor=motor,
-                                    heartbeat=frame,
+                            if not on_new_frame or host_seq != last_host_seq:
+                                if on_new_frame:
+                                    if prev_sim_time_ns is not None:
+                                        dt_s = (st.sim_time_ns - prev_sim_time_ns) / 1e9
+                                        step_dt = dt_s if 0.0 < dt_s <= 0.05 else DT
+                                    else:
+                                        step_dt = DT
+                                    last_host_seq = host_seq
+                                    prev_sim_time_ns = st.sim_time_ns
+                                else:
+                                    step_dt = DT
+
+                                frame = int(host_seq // 2)
+                                if _in_window(elapsed_s, nan_at, nan_for):
+                                    nan_v = float("nan")
+                                    motor = (nan_v, nan_v, nan_v, nan_v)
+                                else:
+                                    motor = ctl.step(st, ref_pos, ref_yaw, step_dt)
+                                br.write_cmd(
+                                    abi.Cmd(
+                                        guest_mono_ns=clock_ns(),
+                                        motor=motor,
+                                        heartbeat=frame,
+                                    )
                                 )
-                            )
 
                     deadline_ns += PERIOD_NS
                     now_after = clock_ns()
@@ -167,6 +197,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--safe-req-at", type=float, default=None, metavar="S")
     parser.add_argument("--lib", type=Path, default=None, help="prebuilt hover_ctl library")
     parser.add_argument("--params-json", default=None, help="serialized plant params dict")
+    parser.add_argument(
+        "--on-new-frame",
+        action="store_true",
+        help="compute and write a command only when host_seq changes (for 500 Hz host)",
+    )
+    parser.add_argument(
+        "--emit-events",
+        action="store_true",
+        help="write a START JSON event to the shared-memory event ring at startup",
+    )
     args = parser.parse_args(argv)
 
     parsed_params = json.loads(args.params_json) if args.params_json else None
@@ -182,6 +222,8 @@ def main(argv: list[str] | None = None) -> int:
         safe_req_at=args.safe_req_at,
         lib_path=args.lib,
         plant_params=parsed_params,
+        on_new_frame=bool(args.on_new_frame),
+        emit_events=bool(args.emit_events),
     )
 
 

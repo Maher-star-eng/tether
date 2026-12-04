@@ -25,6 +25,10 @@ OFF_CMD = 0x0080
 OFF_SYNC = 0x00C0
 OFF_EVRING = 0x1000
 EVRING_SIZE = 64 * 1024
+EVRING_HEAD_OFF = OFF_EVRING + 0
+EVRING_TAIL_OFF = OFF_EVRING + 4
+EVRING_BUF_OFF = OFF_EVRING + 8
+EVENT_MAX_LEN = 511
 SHM_SIZE = 4 * 1024 * 1024
 SEQ_READ_TRIES = 8
 
@@ -82,6 +86,13 @@ class Cmd:
     def unpack(cls, raw: bytes) -> Cmd:
         v = struct.unpack(CMD_FMT, raw)
         return cls(v[0], tuple(v[1:5]), v[5])  # type: ignore[arg-type]
+
+
+@dataclass
+class EvringRead:
+    records: list[bytes]
+    resynced: bool = False
+    skipped_bytes: int = 0
 
 
 class Bridge:
@@ -148,3 +159,76 @@ class Bridge:
     def read_cmd(self) -> tuple[Cmd, int] | None:
         r = self._read(self._guest_seq, self._buf, OFF_CMD, CMD_SIZE)
         return None if r is None else (Cmd.unpack(r[0]), r[1])
+
+    # ---- guest -> host event ring (BRIDGE-04) ----
+    def read_events(self) -> EvringRead:
+        """Consume complete newline-terminated records from the event ring (host consumer).
+
+        Reads head and tail, never modifies head or buf, and advances tail only past the last
+        complete newline-terminated record (or to head on corruption resync).
+        """
+        (head,) = struct.unpack_from("<I", self._buf, EVRING_HEAD_OFF)
+        (tail,) = struct.unpack_from("<I", self._buf, EVRING_TAIL_OFF)
+        used = (head - tail) & 0xFFFFFFFF
+        if used == 0:
+            return EvringRead(records=[], resynced=False, skipped_bytes=0)
+        if used > EVRING_SIZE:
+            struct.pack_into("<I", self._buf, EVRING_TAIL_OFF, head)
+            return EvringRead(records=[], resynced=True, skipped_bytes=0)
+
+        pos = tail % EVRING_SIZE
+        first = min(used, EVRING_SIZE - pos)
+        raw = bytes(self._buf[EVRING_BUF_OFF + pos : EVRING_BUF_OFF + pos + first])
+        if first < used:
+            raw += bytes(self._buf[EVRING_BUF_OFF : EVRING_BUF_OFF + (used - first)])
+
+        last_nl = raw.rfind(b"\n")
+        if last_nl < 0:
+            if used == EVRING_SIZE:
+                struct.pack_into("<I", self._buf, EVRING_TAIL_OFF, head)
+                return EvringRead(records=[], resynced=True, skipped_bytes=used)
+            return EvringRead(records=[], resynced=False, skipped_bytes=0)
+
+        consumed = last_nl + 1
+        records = [rec for rec in raw[:last_nl].split(b"\n") if rec]
+        new_tail = (tail + consumed) & 0xFFFFFFFF
+        struct.pack_into("<I", self._buf, EVRING_TAIL_OFF, new_tail)
+        return EvringRead(records=records, resynced=False, skipped_bytes=0)
+
+    def write_event(self, text: bytes) -> bool:
+        """Append one record (text + b'\\n') to the event ring (guest producer; BRIDGE-04).
+
+        Mirrors bridge_core_event(): raises ValueError for invalid text, returns False without
+        writing if there is not enough room for the whole record, and never writes tail.
+        """
+        if not isinstance(text, (bytes, bytearray)):
+            raise TypeError(f"text must be bytes, got {type(text).__name__}")
+        n = len(text)
+        if n == 0 or n > EVENT_MAX_LEN or b"\n" in text:
+            raise ValueError(
+                f"event text must be 1..{EVENT_MAX_LEN} bytes without newline (got {n} bytes)"
+            )
+
+        (head,) = struct.unpack_from("<I", self._buf, EVRING_HEAD_OFF)
+        (tail,) = struct.unpack_from("<I", self._buf, EVRING_TAIL_OFF)
+        used = (head - tail) & 0xFFFFFFFF
+        if used > EVRING_SIZE:
+            head = tail
+            struct.pack_into("<I", self._buf, EVRING_HEAD_OFF, head)
+            used = 0
+
+        rec_len = n + 1
+        free = EVRING_SIZE - used
+        if free < rec_len:
+            return False
+
+        payload = bytes(text) + b"\n"
+        pos = head % EVRING_SIZE
+        first = min(rec_len, EVRING_SIZE - pos)
+        self._buf[EVRING_BUF_OFF + pos : EVRING_BUF_OFF + pos + first] = payload[:first]
+        if first < rec_len:
+            self._buf[EVRING_BUF_OFF : EVRING_BUF_OFF + (rec_len - first)] = payload[first:]
+
+        new_head = (head + rec_len) & 0xFFFFFFFF
+        struct.pack_into("<I", self._buf, EVRING_HEAD_OFF, new_head)
+        return True

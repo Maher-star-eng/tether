@@ -331,7 +331,7 @@ body {
 .col-right {
   min-height: 0;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1.35fr) minmax(0, 0.65fr);
   gap: 8px;
 }
 
@@ -717,6 +717,39 @@ body {
   border-left: 3px solid #10b981;
 }
 
+/* ---- Guest Events List (QNX, via event ring) ---- */
+.guest-events-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 6px 10px;
+}
+
+.guest-events-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.guest-event-item {
+  padding: 4px 6px;
+  border-bottom: 1px solid rgba(36, 51, 77, 0.65);
+  color: var(--text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.guest-events-empty {
+  padding: 12px 6px;
+  text-align: center;
+  color: var(--text-2);
+}
+
 /* ---- Footer ---- */
 .footer-bar {
   flex: 0 0 auto;
@@ -789,6 +822,7 @@ body.layout-compact {
 
 .layout-compact .hist-panel,
 .layout-compact .feed-panel,
+.layout-compact .guest-events-panel,
 .layout-compact .compact-hide {
   display: none !important;
 }

@@ -4,6 +4,7 @@
 (() => {
   const TRACE_WINDOW_NS = 10_000_000_000; // 10.0 s
   const MAX_FEED_EVENTS = 50;
+  const MAX_GUEST_EVENTS = 20;
   const MAX_MARKER_EVENTS = 256;
   // Use 30.0 ms (not 33.33 ms) so 60 Hz requestAnimationFrame (~16.67 ms ticks)
   // reliably hits 30 fps on every 2nd vblank instead of beating down to 20 fps.
@@ -75,6 +76,7 @@
     // 10 Hz ESC-applied motor history: [sim_time_ns, mean_u]
     appliedTrace: [],
     feedEvents: [],   // newest first, non-STATS, capped at 50
+    guestEvents: [],  // newest last (matching server), via=evring, capped at 20
     markerEvents: [], // chronological WATCHDOG / TOUCHDOWN / UNSAFE_CMD
     dirtyDom: true,
     dirtyScope: true,
@@ -132,6 +134,8 @@
 
     feedMeta: document.getElementById("feed-meta"),
     feedTbody: document.getElementById("feed-tbody"),
+    guestEventsMeta: document.getElementById("guest-events-meta"),
+    guestEventsList: document.getElementById("guest-events-list"),
     footerLabel: document.getElementById("footer-label"),
   };
 
@@ -234,6 +238,14 @@
         state.derived.sim_time_ns = tNs;
         state.derived.sim_time_s = tNs / 1e9;
       }
+    }
+
+    if (ev.via === "evring") {
+      state.guestEvents.push(ev);
+      if (state.guestEvents.length > MAX_GUEST_EVENTS) {
+        state.guestEvents.splice(0, state.guestEvents.length - MAX_GUEST_EVENTS);
+      }
+      state.dirtyDom = true;
     }
 
     if (evName === "STATS") {
@@ -379,6 +391,13 @@
         .filter((e) => e && e.event !== "STATS")
         .slice(-MAX_FEED_EVENTS)
         .reverse();
+    }
+    if (Array.isArray(snap.guest_events)) {
+      state.guestEvents = snap.guest_events.slice(-MAX_GUEST_EVENTS);
+    } else if (snap.derived && Array.isArray(snap.derived.guest_events)) {
+      state.guestEvents = snap.derived.guest_events.slice(-MAX_GUEST_EVENTS);
+    } else {
+      state.guestEvents = [];
     }
     state.dirtyDom = true;
     state.dirtyScope = true;
@@ -654,6 +673,41 @@
         frag.appendChild(tr);
       }
       tbody.appendChild(frag);
+    }
+
+    // 7. Guest events (QNX, via event ring) — default layout only
+    if (el.guestEventsList) {
+      if (el.guestEventsMeta) {
+        el.guestEventsMeta.textContent = `${state.guestEvents.length} events`;
+      }
+      el.guestEventsList.replaceChildren();
+      if (state.guestEvents.length === 0) {
+        const li = document.createElement("li");
+        li.className = "guest-events-empty";
+        li.textContent = "none yet";
+        el.guestEventsList.appendChild(li);
+      } else {
+        const frag = document.createDocumentFragment();
+        for (let i = state.guestEvents.length - 1; i >= 0; i -= 1) {
+          const ev = state.guestEvents[i];
+          const li = document.createElement("li");
+          li.className = "guest-event-item";
+          const simTxt = ev.sim_time_ns != null
+            ? `${(Number(ev.sim_time_ns) / 1e9).toFixed(3)}s`
+            : (ev.sim_time_s != null ? `${Number(ev.sim_time_s).toFixed(3)}s` : "—");
+          const parts = [
+            simTxt,
+            String(ev.src || "guest"),
+            String(ev.event || "—"),
+          ];
+          if (ev.fault_id != null) {
+            parts.push(`fault_id=${ev.fault_id}`);
+          }
+          li.textContent = parts.join(" · ");
+          frag.appendChild(li);
+        }
+        el.guestEventsList.appendChild(frag);
+      }
     }
   }
 
@@ -1272,6 +1326,11 @@
               ? st.derived.mode_history
               : state.derived.mode_history,
           };
+        }
+        if (Array.isArray(st.guest_events)) {
+          state.guestEvents = st.guest_events.slice(-MAX_GUEST_EVENTS);
+        } else if (st.derived && Array.isArray(st.derived.guest_events)) {
+          state.guestEvents = st.derived.guest_events.slice(-MAX_GUEST_EVENTS);
         }
         state.dirtyDom = true;
         state.dirtyScope = true;

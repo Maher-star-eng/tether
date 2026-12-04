@@ -19,6 +19,7 @@ from pathlib import Path
 import platform
 import shlex
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -103,6 +104,9 @@ class SimBridge:
         record_traj_ms: float = 4.0,
         print_modes: bool = False,
         lib_path: str | Path | None = None,
+        publish_every: int = 1,
+        esc_cmd_period_ns: int | None = None,
+        esc_arm_gap_ns: int | None = None,
     ) -> None:
         if fake_wdt_ms < 0.0:
             raise ValueError(f"fake_wdt_ms must be >= 0, got {fake_wdt_ms}")
@@ -110,9 +114,12 @@ class SimBridge:
             raise ValueError(f"stats_ms must be >= 0, got {stats_ms}")
         if record_traj_ms < 0.0:
             raise ValueError(f"record_traj_ms must be >= 0, got {record_traj_ms}")
+        if isinstance(publish_every, bool) or not isinstance(publish_every, int) or publish_every < 1:
+            raise ValueError(f"publish_every must be an int >= 1, got {publish_every!r}")
 
         self.plant = plant
         self.bridge = bridge
+        self.publish_every: int = publish_every
         self.qmp = qmp
         self.fake_wdt_ms = float(fake_wdt_ms)
         self.stats_ms = float(stats_ms)
@@ -142,6 +149,9 @@ class SimBridge:
         self.events: list[dict[str, Any]] = []
         self.steps: int = 0
         self.host_overruns: int = 0
+        self.evring_records: int = 0
+        self.evring_resyncs: int = 0
+        self.evring_bad_json: int = 0
         self.cmd_ages: list[int] = []
         self._age_hist: list[int] = [0] * (AGE_HIST_BUCKETS + 1)
         self._age_count: int = 0
@@ -153,10 +163,15 @@ class SimBridge:
         self.touchdowns: list[dict[str, Any]] = []
 
         if esc is None:
-            self.esc = esc_mod.EscModel(
-                initial_guest_seq=hdr["guest_seq"],
-                event_sink=self._record_event,
-            )
+            esc_kwargs: dict[str, Any] = {
+                "initial_guest_seq": hdr["guest_seq"],
+                "event_sink": self._record_event,
+            }
+            if esc_cmd_period_ns is not None:
+                esc_kwargs["cmd_period_ns"] = esc_cmd_period_ns
+            if esc_arm_gap_ns is not None:
+                esc_kwargs["arm_gap_ns"] = esc_arm_gap_ns
+            self.esc = esc_mod.EscModel(**esc_kwargs)
         else:
             self.esc = esc
             prev_sink = esc._event_sink
@@ -262,6 +277,10 @@ class SimBridge:
                 "safe_entries": esc_st["safe_entries"],
                 "rearms": esc_st["rearms"],
                 "host_overruns": self.host_overruns,
+                "publish_every": self.publish_every,
+                "evring_records": self.evring_records,
+                "evring_resyncs": self.evring_resyncs,
+                "evring_bad_json": self.evring_bad_json,
                 "cmd_age_frames": self._age_summary_from_hist(),
                 "motors_applied": [
                     float(self.last_motors[0]),
@@ -337,6 +356,79 @@ class SimBridge:
                         sim_time_ns=sim_ns,
                     )
 
+    def _drain_evring(self, sim_ns: int) -> None:
+        ev_read = self.bridge.read_events()
+        if ev_read.resynced:
+            self.evring_resyncs += 1
+            self._record_event(
+                {
+                    "t_mono_ns": clock_ns(),
+                    "sim_time_ns": sim_ns,
+                    "src": "sim-bridge",
+                    "event": "EVRING_RESYNC",
+                    "fault_id": None,
+                    "tier": None,
+                    "skipped_bytes": ev_read.skipped_bytes,
+                }
+            )
+        if not ev_read.records:
+            return
+
+        (g_s,) = struct.unpack_from(
+            "<Q", self.bridge._buf, abi.OFF_SYNC + abi.SYNC_OFFSETS["guest_mono_ns"]
+        )
+        h_s = clock_ns()
+
+        for raw in ev_read.records:
+            self.evring_records += 1
+            parsed: dict[str, Any] | None = None
+            try:
+                obj = json.loads(raw.decode("utf-8"))
+                if isinstance(obj, dict):
+                    parsed = obj
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                parsed = None
+
+            if parsed is None:
+                self.evring_bad_json += 1
+                rec: dict[str, Any] = {
+                    "event": "GUEST_TEXT",
+                    "text": raw.decode("utf-8", errors="replace"),
+                }
+            else:
+                rec = dict(parsed)
+
+            raw_guest_t = rec.pop("t_mono_ns", None)
+            t_guest_ns: int | None = (
+                raw_guest_t
+                if isinstance(raw_guest_t, int) and not isinstance(raw_guest_t, bool)
+                else None
+            )
+            t_host_ns = clock_ns()
+
+            if (
+                t_guest_ns is not None
+                and g_s > 0
+                and abs(t_guest_ns - g_s) <= 1_000_000_000
+            ):
+                t_guest_host_ns: int | None = h_s + (t_guest_ns - g_s)
+            else:
+                t_guest_host_ns = None
+
+            raw_src = rec.get("src")
+            src = raw_src if isinstance(raw_src, str) and len(raw_src) > 0 else "guest"
+
+            rec["t_mono_ns"] = t_host_ns
+            rec["t_guest_ns"] = t_guest_ns
+            rec["t_guest_host_ns"] = t_guest_host_ns
+            rec["sim_time_ns"] = sim_ns
+            rec["src"] = src
+            rec["via"] = "evring"
+            rec.setdefault("fault_id", None)
+            rec.setdefault("tier", None)
+
+            self._record_event(rec)
+
     def step(self) -> tuple[float, float, float, float]:
         """Execute one 1 ms host safety + physics + bridge cycle."""
         sim_ns = self.plant.time_ns()
@@ -369,8 +461,9 @@ class SimBridge:
                 sim_ns=sim_ns,
             )
 
-        # 3. Drain QMP events (non-blocking) and trigger SAFE on WATCHDOG.
+        # 3. Drain QMP events (non-blocking) and guest event ring.
         self._drain_qmp(sim_ns)
+        self._drain_evring(sim_ns)
 
         # 4. Host-emulated watchdog (when --fake-wdt-ms > 0; emulation only, no QEMU).
         if self.fake_wdt_ms > 0.0 and self.esc.mode == esc_mod.EscMode.GUEST:
@@ -457,7 +550,8 @@ class SimBridge:
                 self._traj_file.flush()
 
         # 6. Publish latest plant state into shared memory and periodic STATS.
-        self.bridge.write_state(self.plant.state())
+        if self.steps % self.publish_every == 0:
+            self.bridge.write_state(self.plant.state())
         if self._stats_stride > 0 and self.steps % self._stats_stride == 0:
             self._emit_stats(self.plant.time_ns())
         return self.last_motors
@@ -543,7 +637,11 @@ class SimBridge:
             "fake_wdt_ms": self.fake_wdt_ms,
             "seconds": round(self.steps * self.plant.dt, 6),
             "steps": self.steps,
+            "publish_every": self.publish_every,
+            "publish_hz": round(1.0 / (self.plant.dt * self.publish_every), 3),
             "esc_mode": esc_st["mode"],
+            "esc_cmd_period_ms": esc_st["cmd_period_ms"],
+            "esc_arm_gap_ms": esc_st["arm_gap_ms"],
             "fresh_cmds": esc_st["fresh_cmds"],
             "missed_frames": esc_st["missed_frames"],
             "max_stale_ms": esc_st["max_stale_ms"],
@@ -552,6 +650,9 @@ class SimBridge:
             "rearms": esc_st["rearms"],
             "cmd_age_frames": self._age_summary_from_hist(),
             "host_overruns": self.host_overruns,
+            "evring_records": self.evring_records,
+            "evring_resyncs": self.evring_resyncs,
+            "evring_bad_json": self.evring_bad_json,
             "mode_changes": list(self.esc.mode_changes),
             "touchdown": self.safe.touchdown,
             "touchdowns": list(self.touchdowns),
@@ -639,6 +740,21 @@ def main(argv: list[str] | None = None) -> int:
         default=100.0,
         metavar="MS",
         help="emit STATS JSONL events every MS of sim time (default: 100; 0 = off)",
+    )
+    parser.add_argument(
+        "--publish-every",
+        type=int,
+        default=1,
+        metavar="N",
+        help="publish a state frame every N physics steps (default 1 = 1 kHz; use 2 for a QNX guest: 500 Hz, docs/decisions.md GATE-01)",
+    )
+    parser.add_argument(
+        "--arm-gap-ms",
+        type=float,
+        default=None,
+        metavar="MS",
+        help="maximum gap in ms between fresh valid commands while arming/re-arming "
+        "(default: ESC default at --publish-every 1, else 3x command period)",
     )
     parser.add_argument(
         "--fake-guest",
@@ -736,6 +852,19 @@ def main(argv: list[str] | None = None) -> int:
             qmp_client.handshake(timeout=5.0)
 
         plant = plant_mod.QuadPlant()
+        publish_every = int(args.publish_every)
+        if publish_every < 1:
+            raise ValueError(f"--publish-every must be >= 1, got {publish_every}")
+        cmd_period_ns = publish_every * int(round(plant.dt * 1e9))
+        if args.arm_gap_ms is not None:
+            if args.arm_gap_ms <= 0.0:
+                raise ValueError(f"--arm-gap-ms must be > 0, got {args.arm_gap_ms}")
+            arm_gap_ns: int | None = int(round(args.arm_gap_ms * 1_000_000.0))
+        elif publish_every == 1:
+            arm_gap_ns = None
+        else:
+            arm_gap_ns = 3 * cmd_period_ns
+
         sb = SimBridge(
             plant=plant,
             bridge=br,
@@ -746,6 +875,9 @@ def main(argv: list[str] | None = None) -> int:
             traj_file=traj_fp,
             record_traj_ms=float(args.record_traj_ms),
             print_modes=True,
+            publish_every=publish_every,
+            esc_cmd_period_ns=cmd_period_ns,
+            esc_arm_gap_ns=arm_gap_ns,
         )
 
         # Publish initial state before any guest or dashboard starts so frame 1 is ready.

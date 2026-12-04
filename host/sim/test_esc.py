@@ -275,6 +275,191 @@ class EscStateMachineTests(unittest.TestCase):
         self.assertEqual(e.rearms, 1)
         self.assertEqual(e.motors, rearm_cmd)
 
+    def test_500hz_arm_50_and_rearm_200_every_2_steps(self) -> None:
+        e = esc.EscModel(cmd_period_ns=2 * MS_NS, arm_gap_ns=6 * MS_NS)
+        st = e.stats()
+        self.assertEqual(st["cmd_period_ms"], 2.0)
+        self.assertEqual(st["arm_gap_ms"], 6.0)
+
+        seq = 2
+        t_ns = 0
+        # 49 fresh commands spaced every 2 steps (with idle steps between) must stay DISARMED.
+        for _ in range(esc.ARM_FRESH_N - 1):
+            t_ns += MS_NS
+            self.assertEqual(e.step(t_ns, HOVER_U, seq), esc.EscMode.DISARMED)
+            seq += 2
+            t_ns += MS_NS
+            self.assertEqual(e.step(t_ns, HOVER_U, seq - 2), esc.EscMode.DISARMED)
+
+        # 50th fresh command arms immediately.
+        t_ns += MS_NS
+        self.assertEqual(e.step(t_ns, HOVER_U, seq), esc.EscMode.GUEST)
+        seq += 2
+        self.assertEqual(e.fresh_cmds, esc.ARM_FRESH_N)
+
+        # Enter SAFE -> LANDED and verify re-arm after exactly 200 commands at 500 Hz.
+        t_ns += MS_NS
+        e.trigger_safe(source="qmp_watchdog", fault_id="f-500", tier=3, sim_time_ns=t_ns)
+        t_ns += MS_NS
+        e.notify_landed(sim_time_ns=t_ns)
+        self.assertEqual(e.mode, esc.EscMode.LANDED)
+
+        for _ in range(esc.REARM_FRESH_N - 1):
+            t_ns += MS_NS
+            self.assertEqual(e.step(t_ns, HOVER_U, seq), esc.EscMode.LANDED)
+            seq += 2
+            t_ns += MS_NS
+            self.assertEqual(e.step(t_ns, HOVER_U, seq - 2), esc.EscMode.LANDED)
+        self.assertEqual(e.rearms, 0)
+
+        t_ns += MS_NS
+        self.assertEqual(e.step(t_ns, HOVER_U, seq), esc.EscMode.GUEST)
+        self.assertEqual(e.rearms, 1)
+
+    def test_500hz_arm_gap_6ms_ok_7ms_resets_and_invalid_or_safe_req_resets(self) -> None:
+        # 6 ms gap does NOT reset arming count.
+        e1 = esc.EscModel(cmd_period_ns=2 * MS_NS, arm_gap_ns=6 * MS_NS)
+        seq = 2
+        t_ns = 0
+        for _ in range(40):
+            t_ns += 2 * MS_NS
+            e1.step(t_ns, HOVER_U, seq)
+            seq += 2
+        self.assertEqual(e1.mode, esc.EscMode.DISARMED)
+        # 5 idle 1 ms steps, then fresh command at +6 ms (inclusive boundary).
+        for _ in range(5):
+            t_ns += MS_NS
+            e1.step(t_ns, HOVER_U, seq - 2)
+        t_ns += MS_NS
+        e1.step(t_ns, HOVER_U, seq)
+        seq += 2
+        # Need 9 more fresh commands (total 50).
+        for _ in range(8):
+            t_ns += 2 * MS_NS
+            e1.step(t_ns, HOVER_U, seq)
+            seq += 2
+        self.assertEqual(e1.mode, esc.EscMode.DISARMED)
+        t_ns += 2 * MS_NS
+        e1.step(t_ns, HOVER_U, seq)
+        self.assertEqual(e1.mode, esc.EscMode.GUEST)
+
+        # 7 ms gap (> 6 ms) DOES reset arming count.
+        e2 = esc.EscModel(cmd_period_ns=2 * MS_NS, arm_gap_ns=6 * MS_NS)
+        seq = 2
+        t_ns = 0
+        for _ in range(40):
+            t_ns += 2 * MS_NS
+            e2.step(t_ns, HOVER_U, seq)
+            seq += 2
+        for _ in range(6):
+            t_ns += MS_NS
+            e2.step(t_ns, HOVER_U, seq - 2)
+        t_ns += MS_NS  # +7 ms since last fresh valid -> resets to 0, counts as 1
+        e2.step(t_ns, HOVER_U, seq)
+        seq += 2
+        for _ in range(esc.ARM_FRESH_N - 2):  # 48 more -> 49 total since reset
+            t_ns += 2 * MS_NS
+            e2.step(t_ns, HOVER_U, seq)
+            seq += 2
+        self.assertEqual(e2.mode, esc.EscMode.DISARMED)
+        t_ns += 2 * MS_NS
+        e2.step(t_ns, HOVER_U, seq)
+        self.assertEqual(e2.mode, esc.EscMode.GUEST)
+
+        # Invalid fresh command resets count.
+        e3 = esc.EscModel(cmd_period_ns=2 * MS_NS, arm_gap_ns=6 * MS_NS)
+        seq = 2
+        t_ns = 0
+        for _ in range(45):
+            t_ns += 2 * MS_NS
+            e3.step(t_ns, HOVER_U, seq)
+            seq += 2
+        t_ns += 2 * MS_NS
+        e3.step(t_ns, (math.nan, 0.4, 0.4, 0.4), seq)
+        seq += 2
+        for _ in range(esc.ARM_FRESH_N - 1):
+            t_ns += 2 * MS_NS
+            e3.step(t_ns, HOVER_U, seq)
+            seq += 2
+        self.assertEqual(e3.mode, esc.EscMode.DISARMED)
+        t_ns += 2 * MS_NS
+        e3.step(t_ns, HOVER_U, seq)
+        self.assertEqual(e3.mode, esc.EscMode.GUEST)
+
+        # safe_state_req resets count even without a fresh command.
+        e4 = esc.EscModel(cmd_period_ns=2 * MS_NS, arm_gap_ns=6 * MS_NS)
+        seq = 2
+        t_ns = 0
+        for _ in range(45):
+            t_ns += 2 * MS_NS
+            e4.step(t_ns, HOVER_U, seq)
+            seq += 2
+        t_ns += MS_NS
+        e4.step(t_ns, HOVER_U, seq - 2, safe_state_req=True)
+        for _ in range(esc.ARM_FRESH_N - 1):
+            t_ns += 2 * MS_NS
+            e4.step(t_ns, HOVER_U, seq, safe_state_req=False)
+            seq += 2
+        self.assertEqual(e4.mode, esc.EscMode.DISARMED)
+        t_ns += 2 * MS_NS
+        e4.step(t_ns, HOVER_U, seq, safe_state_req=False)
+        self.assertEqual(e4.mode, esc.EscMode.GUEST)
+
+    def test_500hz_guest_missed_frames_and_validation_and_1khz_default(self) -> None:
+        # Validation errors.
+        with self.assertRaises(ValueError):
+            esc.EscModel(cmd_period_ns=0)
+        with self.assertRaises(ValueError):
+            esc.EscModel(cmd_period_ns=2 * MS_NS, arm_gap_ns=1 * MS_NS)
+
+        # 500 Hz in GUEST: nominal every-2-ms commands give missed_frames == 0.
+        e = esc.EscModel(cmd_period_ns=2 * MS_NS, arm_gap_ns=6 * MS_NS)
+        seq = 2
+        t_ns = 0
+        for _ in range(esc.ARM_FRESH_N):
+            t_ns += MS_NS
+            e.step(t_ns, HOVER_U, seq)
+            seq += 2
+            if e.mode != esc.EscMode.GUEST:
+                t_ns += MS_NS
+                e.step(t_ns, HOVER_U, seq - 2)
+        self.assertEqual(e.mode, esc.EscMode.GUEST)
+
+        for _ in range(100):
+            t_ns += MS_NS
+            e.step(t_ns, HOVER_U, seq - 2)  # 1 ms stale < 2 ms period
+            t_ns += MS_NS
+            e.step(t_ns, HOVER_U, seq)      # fresh at 2 ms
+            seq += 2
+        self.assertEqual(e.missed_frames, 0)
+
+        # Silent guest makes missed_frames grow once stale_ns >= cmd_period_ns.
+        for _ in range(10):
+            t_ns += MS_NS
+            e.step(t_ns, HOVER_U, seq - 2)
+        self.assertEqual(e.missed_frames, 9)
+
+        # Defaults (1 ms period, 1.5 ms gap): one missing step restarts arming count at 1.
+        e_def = esc.EscModel()
+        self.assertEqual(e_def.stats()["cmd_period_ms"], 1.0)
+        self.assertEqual(e_def.stats()["arm_gap_ms"], 1.5)
+        seq = 2
+        t_ns = 0
+        for _ in range(esc.ARM_FRESH_N - 1):
+            t_ns += MS_NS
+            e_def.step(t_ns, HOVER_U, seq)
+            seq += 2
+        t_ns += MS_NS
+        e_def.step(t_ns, HOVER_U, seq - 2)  # 1 missing step
+        for _ in range(esc.ARM_FRESH_N - 1):
+            t_ns += MS_NS
+            e_def.step(t_ns, HOVER_U, seq)
+            seq += 2
+        self.assertEqual(e_def.mode, esc.EscMode.DISARMED)
+        t_ns += MS_NS
+        e_def.step(t_ns, HOVER_U, seq)
+        self.assertEqual(e_def.mode, esc.EscMode.GUEST)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

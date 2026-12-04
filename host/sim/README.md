@@ -15,21 +15,52 @@ and shared-memory host bridge (`docs/TETHER_PLAN.md` B6–B9).
 ## Host Safety Loop (ESC, Safe Descent, and Bridge)
 
 - `esc.py` — pure-Python ESC command gate (`DISARMED -> GUEST -> SAFE -> LANDED -> GUEST`):
-  arms after 50 consecutive fresh valid commands, holds last valid command across missed frames,
-  rejects out-of-range/`NaN`/`inf` motor commands, enters `SAFE` immediately from `GUEST` on QMP
-  `WATCHDOG`, host fake-watchdog expiry, or guest `FLAG_SAFE_STATE_REQ` (ignoring triggers with a
-  `TRIGGER_IGNORED` log when already safe on the ground in `DISARMED` or `LANDED`), and re-arms from
-  `LANDED` only after 200 consecutive fresh valid commands with `FLAG_SAFE_STATE_REQ` clear.
+  arms after 50 fresh valid commands (`ARM_FRESH_N`: 50 ms at 1 kHz, 100 ms at 500 Hz), holds last
+  valid command across missed frames, rejects out-of-range/`NaN`/`inf` motor commands, enters `SAFE`
+  immediately from `GUEST` on QMP `WATCHDOG`, host fake-watchdog expiry, or guest
+  `FLAG_SAFE_STATE_REQ` (ignoring triggers with a `TRIGGER_IGNORED` log when already safe on the
+  ground in `DISARMED` or `LANDED`), and re-arms from `LANDED` only after 200 fresh valid commands
+  (`REARM_FRESH_N`: 200 ms at 1 kHz, 400 ms at 500 Hz) with `FLAG_SAFE_STATE_REQ` clear.
+  - **Command-period rule (GATE-01):** `EscModel(cmd_period_ns=1_000_000, arm_gap_ns=None)` supports
+    guest control rates below the 1 kHz physics loop. `arm_gap_ns` defaults to
+    `cmd_period_ns * 3 // 2` (1.5 ms at 1 kHz); in `DISARMED` and `LANDED`, the consecutive counter
+    resets on an invalid fresh command, `safe_state_req`, or a silence gap exceeding `arm_gap_ns`.
+    In `GUEST`, `missed_frames` counts host steps on which the guest command was overdue
+    (`stale_ns >= cmd_period_ns`).
 - `safe_descent.py` — `SafeDescent` controller using its own `HoverController` instance: keeps motors
   at zero if engaged while already in floor contact, otherwise holds `(x, y, yaw, z_engage)` for
   `0.3 s` (`LEVEL`), ramps altitude down at `0.4 m/s` (`DESCEND`), records first floor contact
   (`sim_time_s`, `vz_mps`, `tilt_deg`, `crashed`), cuts motors immediately on inverted/high-tilt
   impact (`tilt > 60 deg`), and disarms after `0.2 s` of settled floor contact.
 - `sim_bridge.py` — 1 kHz host loop linking `QuadPlant`, seqlocked shared memory (`abi.Bridge`),
-  `EscModel`, `SafeDescent`, non-blocking `QmpClient` polling, `--fake-wdt-ms` host emulation, and
-  `--view` (with `--guest-delay` pre-takeoff hold and live `Handle.set_texts` status overlay).
+  `EscModel`, `SafeDescent`, non-blocking `QmpClient` polling, guest event-ring drain, `--fake-wdt-ms`
+  host emulation, and `--view` (with `--guest-delay` pre-takeoff hold and live `Handle.set_texts`
+  status overlay).
+  - **`--publish-every N` (default `1`):** publishes a state frame into shared memory every `N`
+    physics steps while physics, pacing, ESC, QMP, event-ring drain, trajectory recording, and
+    `STATS` continue at 1 kHz (use `--publish-every 2` for a 500 Hz QNX guest, `docs/decisions.md`
+    GATE-01). The host never waits for the guest. `metrics()` reports `publish_every` and
+    `publish_hz`.
+  - **`--arm-gap-ms MS` (default `None`):** overrides the ESC's `arm_gap_ns` threshold. When omitted,
+    uses the ESC default (1.5 ms) at `--publish-every 1`, and `3 * cmd_period_ns` (6 ms at 500 Hz)
+    otherwise to tolerate VM answer jitter (`docs/decisions.md` DEVP-01).
+  - **Guest event-ring drain (`docs/decisions.md` BRIDGE-04, CLOCK-01):** on every physics step,
+    `SimBridge` drains `Bridge.read_events()` into the JSONL log and `self.events`, counting
+    `evring_records`, `evring_resyncs`, and `evring_bad_json` (in both `STATS` and `metrics()`).
+    Non-JSON lines become `{"event": "GUEST_TEXT", "text": ...}` and ring corruption logs
+    `EVRING_RESYNC`. Following CLOCK-01, guest and host clocks are never mixed:
+    - `t_mono_ns` — host monotonic clock at read time (always overwritten by host);
+    - `t_guest_ns` — guest's original `t_mono_ns` (guest clock, or `null` if absent/non-int);
+    - `t_guest_host_ns` — guest timestamp converted to the host clock via `sync.guest_mono_ns`
+      (`h_s + (t_guest_ns - g_s)` when `g_s > 0` and `|t_guest_ns - g_s| <= 1 s`, else `null`);
+    - `via` (`"evring"`) and `sim_time_ns` are always set by the host; `src` defaults to `"guest"`;
+      `fault_id` and `tier` default to `null`.
 - `fake_flightctl.py` — separate-process Python+C guest stand-in for testing without QEMU (`--stall-at`,
-  `--stall-for`, `--nan-at`, `--nan-for`, `--safe-req-at`).
+  `--stall-for`, `--nan-at`, `--nan-for`, `--safe-req-at`, `--on-new-frame`, `--emit-events`):
+  - `--on-new-frame` keeps the 1 ms wake loop but computes and writes a command only when `host_seq`
+    changes, passing the elapsed `sim_time_ns` delta (when `0 < dt <= 0.05 s`, else `0.001 s`) to the
+    controller (mirrors a 500 Hz data-driven QNX guest).
+  - `--emit-events` writes a compact `START` JSON event to the shared-memory event ring on startup.
 
 ```bash
 # Run unit and closed-loop bridge tests:
@@ -38,4 +69,8 @@ python3 -m unittest discover -s host/sim -p "test_*.py" -v
 # Run standalone bridge + separate-process fake guest with emulated 300 ms watchdog:
 python3 host/sim/sim_bridge.py --fake-guest --fake-wdt-ms 300 --seconds 20 \
     --guest-args "--stall-at 5 --stall-for 7" --view
+
+# Run 500 Hz QNX-like pacing with fake guest and event-ring startup record:
+python3 host/sim/sim_bridge.py --publish-every 2 --fake-guest --seconds 10 \
+    --guest-args "--on-new-frame --emit-events"
 ```

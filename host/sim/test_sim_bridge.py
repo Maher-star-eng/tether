@@ -775,22 +775,37 @@ class SimBridgeTests(unittest.TestCase):
 
         stop_poll = threading.Event()
         observed_guest_snap: dict[str, Any] = {}
+        # Diagnostics for the rare failure of this test (docs/decisions.md TEST-01).
+        diag: dict[str, Any] = {
+            "polls": 0, "http_ok": 0, "first_ok_s": None, "last_mode": None,
+            "last_trace_len": None, "modes_seen": [], "last_error": None,
+        }
+        t_poll0 = time.perf_counter()
 
         def _poll_snapshot() -> None:
             url = f"http://127.0.0.1:{port}/api/snapshot"
             while not stop_poll.is_set():
+                diag["polls"] += 1
                 try:
                     with urllib.request.urlopen(url, timeout=0.4) as resp:
                         if resp.status == 200:
                             snap = json.loads(resp.read().decode("utf-8"))
+                            diag["http_ok"] += 1
+                            if diag["first_ok_s"] is None:
+                                diag["first_ok_s"] = round(time.perf_counter() - t_poll0, 3)
+                            mode = snap.get("derived", {}).get("mode")
+                            diag["last_mode"] = mode
+                            diag["last_trace_len"] = len(snap.get("trace", []))
+                            if mode not in diag["modes_seen"]:
+                                diag["modes_seen"].append(mode)
                             if (
-                                snap.get("derived", {}).get("mode") == "GUEST"
+                                mode == "GUEST"
                                 and len(snap.get("trace", [])) > 0
                             ):
                                 observed_guest_snap.update(snap)
                                 return
-                except Exception:
-                    pass
+                except Exception as exc:  # noqa: BLE001 - recorded for the failure message
+                    diag["last_error"] = f"{type(exc).__name__}: {exc}"
                 stop_poll.wait(0.05)
 
         poller = threading.Thread(target=_poll_snapshot, daemon=True)
@@ -817,7 +832,30 @@ class SimBridgeTests(unittest.TestCase):
             poller.join(timeout=2.0)
 
         self.assertEqual(rc, 0, err_buf.getvalue())
-        self.assertEqual(observed_guest_snap.get("derived", {}).get("mode"), "GUEST")
+        if observed_guest_snap.get("derived", {}).get("mode") != "GUEST":
+            diag["run_s"] = round(time.perf_counter() - t_poll0, 3)
+            try:
+                m = json.loads(json_path.read_text(encoding="utf-8"))
+                diag["sim_mode_changes"] = [
+                    (c.get("to"), c.get("sim_time_ns")) for c in m.get("mode_changes", [])
+                ]
+                diag["sim_esc_mode"] = m.get("esc_mode")
+                diag["sim_host_overruns"] = m.get("host_overruns")
+            except (OSError, ValueError) as exc:
+                diag["sim_metrics_error"] = repr(exc)
+            try:
+                lines = log_path.read_text(encoding="utf-8").splitlines()
+                counts: dict[str, int] = {}
+                for ln in lines:
+                    ev = json.loads(ln).get("event", "?")
+                    counts[ev] = counts.get(ev, 0) + 1
+                diag["log_event_counts"] = counts
+            except (OSError, ValueError) as exc:
+                diag["log_error"] = repr(exc)
+            diag["sim_stderr_tail"] = err_buf.getvalue()[-800:]
+        self.assertEqual(
+            observed_guest_snap.get("derived", {}).get("mode"), "GUEST", json.dumps(diag)
+        )
         self.assertGreater(len(observed_guest_snap.get("trace", [])), 0)
 
         # Verify the dashboard subprocess is terminated and the port is closed after exit.
@@ -909,6 +947,281 @@ class SimBridgeTests(unittest.TestCase):
         cli_rows = [json.loads(ln) for ln in cli_traj.read_text(encoding="utf-8").splitlines() if ln]
         self.assertEqual(len(cli_rows), 50)
         print(f"  [sb 13 record_traj] inproc_rows={len(rows)} cli_rows={len(cli_rows)}")
+
+    def test_14_publish_every_rate_and_validation(self) -> None:
+        assert _LIB_PATH is not None
+        buf = bytearray(abi.SHM_MIN)
+        br = abi.Bridge(buf)
+        plant = plant_mod.QuadPlant()
+        try:
+            with self.assertRaises(ValueError):
+                sim_bridge_mod.SimBridge(
+                    plant=plant, bridge=br, publish_every=0, lib_path=_LIB_PATH
+                )
+            with self.assertRaises(ValueError):
+                sim_bridge_mod.SimBridge(
+                    plant=plant, bridge=br, publish_every=-1, lib_path=_LIB_PATH
+                )
+
+            sb = sim_bridge_mod.SimBridge(
+                plant=plant,
+                bridge=br,
+                publish_every=2,
+                esc_cmd_period_ns=2_000_000,
+                esc_arm_gap_ns=6_000_000,
+                lib_path=_LIB_PATH,
+            )
+            try:
+                expected_seqs = [0, 2, 2, 4, 4, 6]
+                for want_seq in expected_seqs:
+                    sb.step()
+                    self.assertEqual(br.header()["host_seq"], want_seq)
+                m = sb.metrics()
+                self.assertEqual(m["publish_every"], 2)
+                self.assertEqual(m["publish_hz"], 500.0)
+            finally:
+                sb.close()
+        finally:
+            br.release()
+
+    def test_15_hover_500hz_on_new_frame_end_to_end(self) -> None:
+        assert _LIB_PATH is not None
+        buf = bytearray(abi.SHM_MIN)
+        br = abi.Bridge(buf)
+        plant = plant_mod.QuadPlant()
+        sb = sim_bridge_mod.SimBridge(
+            plant=plant,
+            bridge=br,
+            publish_every=2,
+            esc_cmd_period_ns=2_000_000,
+            esc_arm_gap_ns=6_000_000,
+            lib_path=_LIB_PATH,
+        )
+        guest_ctl = hover_c.HoverController(_LIB_PATH, plant.params())
+        ref = (0.0, 0.0, 1.0)
+        default_dt = plant.dt
+        last_host_seq: int | None = None
+        prev_sim_ns: int | None = None
+
+        def guest(b: abi.Bridge) -> None:
+            nonlocal last_host_seq, prev_sim_ns
+            got = b.read_state()
+            if got is None or got[1] == 0:
+                return
+            st, sseq = got
+            if sseq == last_host_seq:
+                return
+            if prev_sim_ns is not None:
+                dt_s = (st.sim_time_ns - prev_sim_ns) / 1e9
+                step_dt = dt_s if 0.0 < dt_s <= 0.05 else default_dt
+            else:
+                step_dt = default_dt
+            last_host_seq = sseq
+            prev_sim_ns = st.sim_time_ns
+            u = guest_ctl.step(st, ref, 0.0, step_dt)
+            b.write_cmd(
+                abi.Cmd(
+                    guest_mono_ns=time.perf_counter_ns(),
+                    motor=u,
+                    heartbeat=int(sseq // 2),
+                )
+            )
+
+        try:
+            m = sb.run(seconds=10.0, pace="none", guest=guest)
+        finally:
+            sb.close()
+            br.release()
+
+        final_err = _dist3(m["final_pos"], ref)
+        print(
+            f"  [sb 15 hover_500hz] final_err={final_err:.4f}m mode={m['esc_mode']} "
+            f"missed={m['missed_frames']} age_max={m['cmd_age_frames']['max']}"
+        )
+        self.assertLess(final_err, 0.05)
+        self.assertEqual(m["unsafe_cmds"], 0)
+        self.assertIsNotNone(m["cmd_age_frames"]["max"])
+        self.assertLessEqual(m["cmd_age_frames"]["max"], 1)
+        self.assertEqual(m["esc_mode"], "GUEST")
+        self.assertEqual(m["missed_frames"], 0)
+        self.assertEqual(m["publish_every"], 2)
+        self.assertEqual(m["publish_hz"], 500.0)
+
+    def test_16_evring_drain_clocks_overwrite_bad_json_and_resync(self) -> None:
+        assert _LIB_PATH is not None
+        buf = bytearray(abi.SHM_MIN)
+        br = abi.Bridge(buf)
+        plant = plant_mod.QuadPlant()
+        sb = sim_bridge_mod.SimBridge(
+            plant=plant,
+            bridge=br,
+            stats_ms=0.0,
+            lib_path=_LIB_PATH,
+        )
+        try:
+            # 1. Valid JSON event with spoofed via/sim_time_ns/t_mono_ns and sync.guest_mono_ns == 0.
+            guest_stamp = 123_456_789
+            payload = json.dumps(
+                {
+                    "t_mono_ns": guest_stamp,
+                    "src": "flightctl",
+                    "event": "START",
+                    "fault_id": "f-1",
+                    "tier": 1,
+                    "via": "spoofed",
+                    "sim_time_ns": 999_999,
+                },
+                separators=(",", ":"),
+            ).encode("utf-8")
+            self.assertTrue(br.write_event(payload))
+
+            t_before = sim_bridge_mod.clock_ns()
+            sb.step()
+            t_after = sim_bridge_mod.clock_ns()
+
+            ev1 = next(e for e in sb.events if e.get("event") == "START")
+            self.assertEqual(ev1["via"], "evring")
+            self.assertEqual(ev1["src"], "flightctl")
+            self.assertEqual(ev1["t_guest_ns"], guest_stamp)
+            self.assertGreaterEqual(ev1["t_mono_ns"], t_before)
+            self.assertLessEqual(ev1["t_mono_ns"], t_after)
+            self.assertEqual(ev1["sim_time_ns"], 0)
+            self.assertEqual(ev1["fault_id"], "f-1")
+            self.assertEqual(ev1["tier"], 1)
+            self.assertIsNone(ev1["t_guest_host_ns"])
+
+            # 2. Valid JSON with sync.guest_mono_ns set within 1 s -> t_guest_host_ns converted.
+            g_sync = 5_000_000_000
+            struct.pack_into(
+                "<Q", buf, abi.OFF_SYNC + abi.SYNC_OFFSETS["guest_mono_ns"], g_sync
+            )
+            delta_ns = -2_000_000
+            payload2 = json.dumps(
+                {"t_mono_ns": g_sync + delta_ns, "event": "SYNCED"},
+                separators=(",", ":"),
+            ).encode("utf-8")
+            self.assertTrue(br.write_event(payload2))
+
+            t_before2 = sim_bridge_mod.clock_ns()
+            sb.step()
+            t_after2 = sim_bridge_mod.clock_ns()
+
+            ev2 = next(e for e in sb.events if e.get("event") == "SYNCED")
+            self.assertEqual(ev2["src"], "guest")
+            self.assertIsNone(ev2["fault_id"])
+            self.assertIsNone(ev2["tier"])
+            self.assertIsNotNone(ev2["t_guest_host_ns"])
+            assert ev2["t_guest_host_ns"] is not None
+            self.assertGreaterEqual(ev2["t_guest_host_ns"], t_before2 + delta_ns)
+            self.assertLessEqual(ev2["t_guest_host_ns"], t_after2 + delta_ns)
+
+            # 3. Non-JSON text becomes GUEST_TEXT and increments evring_bad_json.
+            self.assertTrue(br.write_event(b"plain guest panic line"))
+            sb.step()
+            ev3 = next(e for e in sb.events if e.get("event") == "GUEST_TEXT")
+            self.assertEqual(ev3["text"], "plain guest panic line")
+            self.assertEqual(ev3["via"], "evring")
+            self.assertEqual(ev3["src"], "guest")
+            self.assertEqual(sb.evring_bad_json, 1)
+
+            # 4. Corrupt ring (head - tail > EVRING_SIZE) counts resync and logs EVRING_RESYNC.
+            struct.pack_into("<II", buf, abi.OFF_EVRING, 500 + abi.EVRING_SIZE + 10, 500)
+            sb.step()
+            resync_evs = [e for e in sb.events if e.get("event") == "EVRING_RESYNC"]
+            self.assertEqual(len(resync_evs), 1)
+            self.assertEqual(resync_evs[0]["src"], "sim-bridge")
+            self.assertIsNone(resync_evs[0]["fault_id"])
+            self.assertIsNone(resync_evs[0]["tier"])
+            self.assertEqual(resync_evs[0]["skipped_bytes"], 0)
+            self.assertEqual(sb.evring_resyncs, 1)
+
+            m = sb.metrics()
+            self.assertEqual(m["evring_records"], 3)
+            self.assertEqual(m["evring_bad_json"], 1)
+            self.assertEqual(m["evring_resyncs"], 1)
+        finally:
+            sb.close()
+            br.release()
+
+    def test_17_evring_sync_conversion_window(self) -> None:
+        """t_guest_host_ns is converted only within 1 s of the sync sample (CLOCK-01)."""
+        assert _LIB_PATH is not None
+        buf = bytearray(abi.SHM_MIN)
+        br = abi.Bridge(buf)
+        sb = sim_bridge_mod.SimBridge(
+            plant=plant_mod.QuadPlant(), bridge=br, stats_ms=0.0, lib_path=_LIB_PATH
+        )
+        try:
+            g_sync = 50_000_000_000
+            struct.pack_into("<Q", buf, abi.OFF_SYNC + abi.SYNC_OFFSETS["guest_mono_ns"], g_sync)
+            cases = {
+                "AT_PLUS_1S": g_sync + 1_000_000_000,      # exactly 1 s: converted
+                "AT_MINUS_1S": g_sync - 1_000_000_000,     # exactly -1 s: converted
+                "PAST_PLUS_1S": g_sync + 1_000_000_001,    # just over: not converted
+                "PAST_MINUS_1S": g_sync - 1_000_000_001,   # just under: not converted
+                "OTHER_BOOT": 3_000_000_000,               # e.g. stamped before a reboot
+            }
+            for name, t_guest in cases.items():
+                self.assertTrue(
+                    br.write_event(
+                        json.dumps({"t_mono_ns": t_guest, "event": name}).encode("utf-8")
+                    )
+                )
+            t_before = sim_bridge_mod.clock_ns()
+            sb.step()
+            t_after = sim_bridge_mod.clock_ns()
+            got = {e["event"]: e for e in sb.events if e.get("via") == "evring"}
+            for name in ("AT_PLUS_1S", "AT_MINUS_1S"):
+                conv = got[name]["t_guest_host_ns"]
+                self.assertIsNotNone(conv, name)
+                assert conv is not None
+                offset = cases[name] - g_sync
+                self.assertGreaterEqual(conv, t_before + offset, name)
+                self.assertLessEqual(conv, t_after + offset, name)
+            for name in ("PAST_PLUS_1S", "PAST_MINUS_1S", "OTHER_BOOT"):
+                self.assertIsNone(got[name]["t_guest_host_ns"], name)
+                self.assertEqual(got[name]["t_guest_ns"], cases[name], name)
+        finally:
+            sb.close()
+            br.release()
+
+    def test_18_cli_500hz_fake_guest_on_new_frame_arms_and_logs_start(self) -> None:
+        """--publish-every 2 with the real fake guest (--on-new-frame --emit-events) end to end."""
+        assert _TMP_DIR is not None
+        shm_path = Path(_TMP_DIR.name) / "cli500_shm.bin"
+        log_path = Path(_TMP_DIR.name) / "cli500.jsonl"
+        json_path = Path(_TMP_DIR.name) / "cli500_metrics.json"
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+            rc = sim_bridge_mod.main(
+                [
+                    "--shm", str(shm_path),
+                    "--log", str(log_path),
+                    "--seconds", "6",
+                    "--pace", "realtime",
+                    "--publish-every", "2",
+                    "--fake-guest",
+                    "--guest-args", "--on-new-frame --emit-events",
+                    "--json", str(json_path),
+                ]
+            )
+        self.assertEqual(rc, 0, err_buf.getvalue())
+        m = json.loads(json_path.read_text(encoding="utf-8"))
+        self.assertEqual(m["publish_every"], 2)
+        self.assertEqual(m["publish_hz"], 500.0)
+        self.assertEqual(m["esc_cmd_period_ms"], 2.0)
+        self.assertEqual(m["esc_arm_gap_ms"], 6.0)  # CLI default: 3 command periods
+        armed = [c for c in m["mode_changes"] if c.get("reason") == "armed_fresh_cmds"]
+        self.assertEqual(len(armed), 1, json.dumps(m["mode_changes"]))
+        events = [json.loads(ln) for ln in log_path.read_text(encoding="utf-8").splitlines()]
+        starts = [e for e in events if e.get("event") == "START" and e.get("via") == "evring"]
+        self.assertEqual(len(starts), 1)
+        self.assertEqual(starts[0]["src"], "fake-flightctl")
+        self.assertIsInstance(starts[0]["t_guest_ns"], int)
+        # The fake guest answers each frame once, so commands arrive at about 500 per second.
+        self.assertGreater(m["fresh_cmds"], 0)
+        self.assertLess(m["fresh_cmds"], m["steps"] * 0.6)
 
 
 if __name__ == "__main__":
