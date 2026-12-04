@@ -1,0 +1,502 @@
+{
+  "label": "QEMU/KVM nested in WSL2 (Ubuntu 24.04 on Windows 11 Hyper-V)",
+  "qemu_version": "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)",
+  "sdp_version": "8.0.6",
+  "guest_uname": "QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64",
+  "code": {
+    "commit": "0c6ee05",
+    "uncommitted_changes_in_sources": "",
+    "sha256_devp-ivshmem": "698fabfb7f221faec52bb2c2071e9a284d12b083a279958f897baf313dfb36a0",
+    "sha256_tetherctl": "8e4365bafaa5e4cb620d5b476f84dcbb683b6323f4d0079545c6a78e3ccfaee7"
+  },
+  "transport": "ivshmem-plain, polling; publisher tools/killtest/shm_pingpong.py --period-us 2000",
+  "pass_rules": {
+    "step_texts": "module docstring of tools/tetherctl/run_devp_qemu.py",
+    "wait_timeout_window_ms": [
+      190.0,
+      300.0
+    ],
+    "max_missed_share": 0.01,
+    "min_answers_per_s": 495.0,
+    "max_echo_p99_ns_exclusive": 10000000
+  },
+  "timing_note": "QEMU/KVM nested in WSL2; one boot, one run each, comparisons only; guest and host clocks differ",
+  "summary": {
+    "1": "pass",
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass",
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "side_by_side_with_kill_test_b": {
+    "kill_test_b_data_driven_fifo50": {
+      "missed_share_guest_side": 0.000135,
+      "answers_per_s_host": 498.8,
+      "echo_ns_p99": 2142282
+    },
+    "note": "kill test (b) measured missed frames on the guest side (its publisher ran longer than the guest loop, so written minus echoed does not apply to it); one run each",
+    "devp_ivshmem_echo_fifo50": {
+      "missed_share_host_side": 0.001564,
+      "missed_share_guest_side": 0.001491,
+      "answers_per_s_host": 499.2,
+      "echo_ns_p99": 2247889
+    },
+    "devp_ivshmem_echo_default_priority": {
+      "missed_share_host_side": 0.002873,
+      "missed_share_guest_side": 0.002291,
+      "answers_per_s_host": 498.6,
+      "echo_ns_p99": 2481359
+    }
+  },
+  "steps": {
+    "1": {
+      "title": "driver start",
+      "result": "pass",
+      "checks": {
+        "start_line_has_pci_and_ivpos": true,
+        "bar2_len_at_least_69640": true,
+        "dev_tether0_mode_0660": true
+      },
+      "key_lines": [
+        "# {\"t_mono_ns\":21803173950,\"src\":\"devp-ivshmem\",\"event\":\"start\",\"path\":\"/dev/tether0\",\"pci\":\"0:6.0\",\"ivpos\":0,\"bar0_phys\":\"0xfebd7000\",\"bar2_phys\":\"0xfe000000\",\"bar2_len\":69640,\"prio\":50,\"uid\":0,\"gid\":0,\"mode\":\"0660\"}",
+        "crw-rw----  1 root root 0,   1 2026-12-04 00:32 /dev/tether0"
+      ],
+      "outputs": {
+        "start": "./devp-ivshmem -v &\n[1] 315394\n# echo @@END@@$?\n@@END@@0\n# {\"t_mono_ns\":21803173950,\"src\":\"devp-ivshmem\",\"event\":\"start\",\"path\":\"/dev/tether0\",\"pci\":\"0:6.0\",\"ivpos\":0,\"bar0_phys\":\"0xfebd7000\",\"bar2_phys\":\"0xfe000000\",\"bar2_len\":69640,\"prio\":50,\"uid\":0,\"gid\":0,\"mode\":\"0660\"}\n",
+        "ls": "crw-rw----  1 root root 0,   1 2026-12-04 00:32 /dev/tether0"
+      }
+    },
+    "2": {
+      "title": "no host",
+      "result": "pass",
+      "checks": {
+        "host_present_0_frames_0": true,
+        "wait_0_EAGAIN": true,
+        "wait_200000_ETIMEDOUT": true,
+        "timed_out_after_190_to_300_ms": true
+      },
+      "key_lines": [
+        "{\"t_mono_ns\":22386744800,\"src\":\"tetherctl\",\"event\":\"error\",\"op\":\"wait\",\"errno\":11,\"errno_name\":\"EAGAIN\",\"msg\":\"Resource temporarily unavailable\"}",
+        "{\"t_mono_ns\":22721343208,\"src\":\"tetherctl\",\"event\":\"error\",\"op\":\"wait\",\"errno\":260,\"errno_name\":\"ETIMEDOUT\",\"msg\":\"Connection timed out\"}",
+        "stats line -> ETIMEDOUT line: 222.6 ms"
+      ],
+      "timeout_after_ms_guest": 222.6,
+      "outputs": {
+        "stats": "{\"t_mono_ns\":22292717280,\"src\":\"tetherctl\",\"event\":\"stats\",\"version\":1,\"mode\":0,\"host_present\":0,\"ticks\":477,\"frames\":0,\"skipped\":0,\"busy\":0,\"host_restarts\":0,\"no_host_ticks\":477,\"wait_timeouts\":0,\"cmds\":0,\"evring_drops\":0,\"evring_resets\":0,\"last_frame_no\":0,\"interarrival_max_ns\":0,\"tick_late_max_ns\":1279036,\"interarrival_hist\":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}",
+        "wait_0": "{\"t_mono_ns\":22386744800,\"src\":\"tetherctl\",\"event\":\"error\",\"op\":\"wait\",\"errno\":11,\"errno_name\":\"EAGAIN\",\"msg\":\"Resource temporarily unavailable\"}",
+        "wait_200000": "{\"t_mono_ns\":22498694534,\"src\":\"tetherctl\",\"event\":\"stats\",\"version\":1,\"mode\":0,\"host_present\":0,\"ticks\":683,\"frames\":0,\"skipped\":0,\"busy\":0,\"host_restarts\":0,\"no_host_ticks\":683,\"wait_timeouts\":0,\"cmds\":0,\"evring_drops\":0,\"evring_resets\":0,\"last_frame_no\":0,\"interarrival_max_ns\":0,\"tick_late_max_ns\":1279036,\"interarrival_hist\":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}\n{\"t_mono_ns\":22721343208,\"src\":\"tetherctl\",\"event\":\"error\",\"op\":\"wait\",\"errno\":260,\"errno_name\":\"ETIMEDOUT\",\"msg\":\"Connection timed out\"}"
+      }
+    },
+    "3": {
+      "title": "host appears",
+      "result": "pass",
+      "checks": {
+        "wait_returns_frame_no_at_least_1": true,
+        "host_present_1": true
+      },
+      "key_lines": [
+        "{\"t_mono_ns\":24302806506,\"src\":\"tetherctl\",\"event\":\"frame\",\"frame_no\":726,\"skipped_since_last\":0,\"captured_mono_ns\":24302141183,\"sim_time_ns\":2726341733829,\"pos\":[0.000000,0.000000,0.000000],\"vel\":[0.000000,0.000000,0.000000],\"quat\":[1.000000,0.000000,0.000000,0.000000],\"omega\":[0.000000,0.000000,0.000000]}",
+        "stats: host_present 1, frames 777"
+      ],
+      "outputs": {
+        "wait": "{\"t_mono_ns\":24302806506,\"src\":\"tetherctl\",\"event\":\"frame\",\"frame_no\":726,\"skipped_since_last\":0,\"captured_mono_ns\":24302141183,\"sim_time_ns\":2726341733829,\"pos\":[0.000000,0.000000,0.000000],\"vel\":[0.000000,0.000000,0.000000],\"quat\":[1.000000,0.000000,0.000000,0.000000],\"omega\":[0.000000,0.000000,0.000000]}",
+        "stats": "{\"t_mono_ns\":24405585408,\"src\":\"tetherctl\",\"event\":\"stats\",\"version\":1,\"mode\":0,\"host_present\":1,\"ticks\":2587,\"frames\":777,\"skipped\":0,\"busy\":1,\"host_restarts\":0,\"no_host_ticks\":1021,\"wait_timeouts\":1,\"cmds\":0,\"evring_drops\":0,\"evring_resets\":0,\"last_frame_no\":777,\"interarrival_max_ns\":3091686,\"tick_late_max_ns\":1504094,\"interarrival_hist\":[0,0,0,10,20,1,5,335,349,14,0,37,5,0,0,0]}"
+      }
+    },
+    "4": {
+      "title": "echo at 500 Hz (GATE-01 limits)",
+      "result": "pass",
+      "checks": {
+        "publisher_nested_inside_echo": true,
+        "host_frames_missed_at_most_1_percent": true,
+        "answers_per_s_at_least_495": true,
+        "echo_p99_under_10_ms": true
+      },
+      "key_lines": [
+        "FIFO 50: missed 0.001564 (host), 499.2 answers/s, echo p99 2247889 ns; answer gap p50/p99/max 2000000/3020000/17279711 ns"
+      ],
+      "gate_run_fifo50": {
+        "guest_command": "./tetherctl echo -s 60 -r 50",
+        "host_command": "shm_pingpong.py --seconds 55 --period-us 2000",
+        "echo_exit": "0",
+        "publisher_nested_inside_echo": true,
+        "echo_line_after_publisher_end_s": 4.52,
+        "host_loadavg_1m_before_after": [
+          0.353515625,
+          0.29541015625
+        ],
+        "metrics": {
+          "host_frames_written": 27499,
+          "host_frames_echoed": 27456,
+          "host_missed_share_written_minus_echoed": 0.001564,
+          "answers_per_s_host": 499.2,
+          "echo_ns_p50": 2036113,
+          "echo_ns_p99": 2247889,
+          "echo_ns_max": 17275465,
+          "host_late_ns_p99": 338288,
+          "guest_frames_answered": 27458,
+          "guest_frames_skipped": 41,
+          "guest_skipped_share": 0.001491,
+          "guest_echo_timeouts_including_idle_edges": 1200,
+          "answer_gap_p50_ns_le": 2000000,
+          "answer_gap_p99_ns_le": 3020000,
+          "answer_gap_max_ns": 17279711,
+          "driver_stats": {
+            "ticks": 60262,
+            "frames": 27458,
+            "skipped": 41,
+            "busy": 68,
+            "host_restarts": 0,
+            "wait_timeouts": 1200,
+            "cmds": 27458,
+            "tick_late_max_ns": 15603965,
+            "interarrival_max_ns": 17114970,
+            "interarrival_hist": [
+              0,
+              0,
+              9,
+              486,
+              1011,
+              115,
+              247,
+              12335,
+              11902,
+              259,
+              117,
+              672,
+              279,
+              8,
+              3,
+              14
+            ]
+          }
+        },
+        "echo_line": {
+          "t_mono_ns": 85933578785,
+          "src": "tetherctl",
+          "event": "echo",
+          "label": "QEMU/KVM nested in WSL2",
+          "seconds": 60,
+          "elapsed_ns": 60002052752,
+          "timeout_us": 4000,
+          "fifo_prio": 50,
+          "frames": 27458,
+          "skipped": 41,
+          "timeouts": 1200,
+          "errors": 0,
+          "last_errno": 0,
+          "answer_gap_samples": 27457,
+          "answer_gap_p50_ns_le": 2000000,
+          "answer_gap_p99_ns_le": 3020000,
+          "answer_gap_max_ns": 17279711
+        },
+        "host_summary": {
+          "tool": "shm_pingpong.py",
+          "label": "QEMU/KVM host side; echo latency includes both polling periods",
+          "period_us": 2000,
+          "frames_written": 27499,
+          "guest_cmd_updates_seen": 27456,
+          "guest_update_rate_hz": 499.2,
+          "frames_echoed": 27456,
+          "echo_ns_p50": 2036113,
+          "echo_ns_p99": 2247889,
+          "echo_ns_max": 17275465,
+          "host_late_ns_p99": 338288,
+          "host_late_ns_max": 15258407
+        },
+        "stats_output": "{\"t_mono_ns\":86031247239,\"src\":\"tetherctl\",\"event\":\"stats\",\"version\":1,\"mode\":0,\"host_present\":1,\"ticks\":60262,\"frames\":27458,\"skipped\":41,\"busy\":68,\"host_restarts\":0,\"no_host_ticks\":1535,\"wait_timeouts\":1200,\"cmds\":27458,\"evring_drops\":0,\"evring_resets\":0,\"last_frame_no\":27499,\"interarrival_max_ns\":17114970,\"tick_late_max_ns\":15603965,\"interarrival_hist\":[0,0,9,486,1011,115,247,12335,11902,259,117,672,279,8,3,14]}\n[2] + Done                 ( ./tetherctl echo -s 60 -r 50 ; echo ECHO-EXIT"
+      },
+      "outputs": {},
+      "recorded_run_default_priority": {
+        "guest_command": "./tetherctl echo -s 60",
+        "host_command": "shm_pingpong.py --seconds 55 --period-us 2000",
+        "echo_exit": "0",
+        "publisher_nested_inside_echo": true,
+        "echo_line_after_publisher_end_s": 4.18,
+        "host_loadavg_1m_before_after": [
+          0.29541015625,
+          0.27001953125
+        ],
+        "metrics": {
+          "host_frames_written": 27499,
+          "host_frames_echoed": 27420,
+          "host_missed_share_written_minus_echoed": 0.002873,
+          "answers_per_s_host": 498.6,
+          "echo_ns_p50": 2016994,
+          "echo_ns_p99": 2481359,
+          "echo_ns_max": 3517295,
+          "host_late_ns_p99": 569180,
+          "guest_frames_answered": 27436,
+          "guest_frames_skipped": 63,
+          "guest_skipped_share": 0.002291,
+          "guest_echo_timeouts_including_idle_edges": 1118,
+          "answer_gap_p50_ns_le": 2000000,
+          "answer_gap_p99_ns_le": 3360000,
+          "answer_gap_max_ns": 4971752,
+          "driver_stats": {
+            "ticks": 59628,
+            "frames": 27436,
+            "skipped": 63,
+            "busy": 39,
+            "host_restarts": 0,
+            "wait_timeouts": 1118,
+            "cmds": 27436,
+            "tick_late_max_ns": 3098830,
+            "interarrival_max_ns": 4916995,
+            "interarrival_hist": [
+              4,
+              29,
+              204,
+              528,
+              828,
+              590,
+              1516,
+              10317,
+              9997,
+              1371,
+              480,
+              702,
+              512,
+              254,
+              40,
+              63
+            ]
+          }
+        },
+        "echo_line": {
+          "t_mono_ns": 147508258948,
+          "src": "tetherctl",
+          "event": "echo",
+          "label": "QEMU/KVM nested in WSL2",
+          "seconds": 60,
+          "elapsed_ns": 60003238333,
+          "timeout_us": 4000,
+          "fifo_prio": 0,
+          "frames": 27436,
+          "skipped": 63,
+          "timeouts": 1118,
+          "errors": 0,
+          "last_errno": 0,
+          "answer_gap_samples": 27435,
+          "answer_gap_p50_ns_le": 2000000,
+          "answer_gap_p99_ns_le": 3360000,
+          "answer_gap_max_ns": 4971752
+        },
+        "host_summary": {
+          "tool": "shm_pingpong.py",
+          "label": "QEMU/KVM host side; echo latency includes both polling periods",
+          "period_us": 2000,
+          "frames_written": 27499,
+          "guest_cmd_updates_seen": 27420,
+          "guest_update_rate_hz": 498.6,
+          "frames_echoed": 27420,
+          "echo_ns_p50": 2016994,
+          "echo_ns_p99": 2481359,
+          "echo_ns_max": 3517295,
+          "host_late_ns_p99": 569180,
+          "host_late_ns_max": 1562996
+        },
+        "stats_output": "{\"t_mono_ns\":147549667056,\"src\":\"tetherctl\",\"event\":\"stats\",\"version\":1,\"mode\":0,\"host_present\":1,\"ticks\":59628,\"frames\":27436,\"skipped\":63,\"busy\":39,\"host_restarts\":0,\"no_host_ticks\":1484,\"wait_timeouts\":1118,\"cmds\":27436,\"evring_drops\":0,\"evring_resets\":0,\"last_frame_no\":27499,\"interarrival_max_ns\":4916995,\"tick_late_max_ns\":3098830,\"interarrival_hist\":[4,29,204,528,828,590,1516,10317,9997,1371,480,702,512,254,40,63]}\n[2] + Done                 ( ./tetherctl echo -s 60 ; echo ECHO-EXIT=$? ) "
+      }
+    },
+    "5": {
+      "title": "host restart while echo runs",
+      "result": "pass",
+      "checks": {
+        "echo_exit_0": true,
+        "host_restarts_up_by_exactly_1": true,
+        "downtime_measured": true,
+        "answer_gap_max_under_downtime_plus_500_ms": true,
+        "new_publisher_saw_at_least_5000_echoes": true
+      },
+      "key_lines": [
+        "downtime 1059.1 ms (host), answer_gap_max 1034.8 ms (guest), host_restarts +1, exit 0, echoes seen by the new publisher 7151",
+        "# {\"t_mono_ns\":155218124175,\"src\":\"devp-ivshmem\",\"event\":\"host_restart\",\"host_restarts\":2,\"frame_no\":0}"
+      ],
+      "host_downtime_ns": 1059101165,
+      "echo_line": {
+        "t_mono_ns": 169217788118,
+        "src": "tetherctl",
+        "event": "echo",
+        "label": "QEMU/KVM nested in WSL2",
+        "seconds": 20,
+        "elapsed_ns": 20001347022,
+        "timeout_us": 4000,
+        "fifo_prio": 50,
+        "frames": 9668,
+        "skipped": 42,
+        "timeouts": 219,
+        "errors": 0,
+        "last_errno": 0,
+        "answer_gap_samples": 9667,
+        "answer_gap_p50_ns_le": 2000000,
+        "answer_gap_p99_ns_le": 2990000,
+        "answer_gap_max_ns": 1034794278
+      },
+      "second_publisher_summary": {
+        "tool": "shm_pingpong.py",
+        "label": "QEMU/KVM host side; echo latency includes both polling periods",
+        "period_us": 2000,
+        "frames_written": 8999,
+        "guest_cmd_updates_seen": 7151,
+        "guest_update_rate_hz": 499.0,
+        "frames_echoed": 7151,
+        "echo_ns_p50": 2035639,
+        "echo_ns_p99": 2319497,
+        "echo_ns_max": 2797503,
+        "host_late_ns_p99": 356166,
+        "host_late_ns_max": 1516811
+      },
+      "host_restarts_delta": 1,
+      "outputs": {
+        "echo": "(./tetherctl echo -s 20 -r 50; echo ECHO-EXIT=$?) &\n[2] 491538\n# echo @@END@@$?\n@@END@@0\n# {\"t_mono_ns\":155218124175,\"src\":\"devp-ivshmem\",\"event\":\"host_restart\",\"host_restarts\":2,\"frame_no\":0}\n{\"t_mono_ns\":157113234379,\"src\":\"devp-ivshmem\",\"event\":\"stats\",\"frames\":31700,\"skipped\":96,\"busy\":48,\"wait_timeouts\":1337,\"cmds\":30918,\"tick_late_max_ns\":63956230}\n{\"t_mono_ns\":167114146145,\"src\":\"devp-ivshmem\",\"event\":\"stats\",\"frames\":36809,\"skipped\":105,\"busy\":59,\"wait_timeouts\":1337,\"cmds\":36027,\"tick_late_max_ns\":63956230}\n{\"t_mono_ns\":169217788118,\"src\":\"tetherctl\",\"event\":\"echo\",\"label\":\"QEMU/KVM nested in WSL2\",\"seconds\":20,\"elapsed_ns\":20001347022,\"timeout_us\":4000,\"fifo_prio\":50,\"frames\":9668,\"skipped\":42,\"timeouts\":219,\"errors\":0,\"last_errno\":0,\"answer_gap_samples\":9667,\"answer_gap_p50_ns_le\":2000000,\"answer_gap_p99_ns_le\":2990000,\"answer_gap_max_ns\":1034794278}\nECHO-EXIT=0\n./tetherctl stats\n{\"t_mono_ns\":169279578734,\"src\":\"tetherctl\",\"event\":\"stats\",\"version\":1,\"mode\":0,\"host_present\":1,\"ticks\":81254,\"frames\":37917,\"skipped\":105,\"busy\":63,\"host_restarts\":2,\"no_host_ticks\":1484,\"wait_timeouts\":1337,\"cmds\":37104,\"evring_drops\":0,\"evring_resets\":0,\"last_frame_no\":7196,\"interarrival_max_ns\":66183162,\"tick_late_max_ns\":63956230,\"interarrival_hist\":[4,29,214,776,1383,661,1677,14809,14386,1525,529,970,586,259,40,66]}\n[2] + Done                 ( ./tetherctl echo -s 20 -r 50 ; echo ECHO-EXIT\n# echo @@END@@$?\n@@END@@0\n# ",
+        "stats_before": "{\"t_mono_ns\":149113205467,\"src\":\"tetherctl\",\"event\":\"stats\",\"version\":1,\"mode\":0,\"host_present\":1,\"ticks\":61192,\"frames\":28166,\"skipped\":63,\"busy\":39,\"host_restarts\":1,\"no_host_ticks\":1484,\"wait_timeouts\":1118,\"cmds\":27436,\"evring_drops\":0,\"evring_resets\":0,\"last_frame_no\":730,\"interarrival_max_ns\":4916995,\"tick_late_max_ns\":3098830,\"interarrival_hist\":[4,29,205,550,861,594,1524,10630,10317,1373,483,722,514,255,40,63]}",
+        "stats_after": "{\"t_mono_ns\":169279578734,\"src\":\"tetherctl\",\"event\":\"stats\",\"version\":1,\"mode\":0,\"host_present\":1,\"ticks\":81254,\"frames\":37917,\"skipped\":105,\"busy\":63,\"host_restarts\":2,\"no_host_ticks\":1484,\"wait_timeouts\":1337,\"cmds\":37104,\"evring_drops\":0,\"evring_resets\":0,\"last_frame_no\":7196,\"interarrival_max_ns\":66183162,\"tick_late_max_ns\":63956230,\"interarrival_hist\":[4,29,214,776,1383,661,1677,14809,14386,1525,529,970,586,259,40,66]}\n[2] + Done                 ( ./tetherctl echo -s 20 -r 50 ; echo ECHO-EXIT"
+      }
+    },
+    "6": {
+      "title": "flags",
+      "result": "pass",
+      "checks": {
+        "safe_gives_flags_1": true,
+        "clear_gives_flags_0": true
+      },
+      "key_lines": [
+        "host reads hdr.flags: before 0, after safe 1, after clear 0"
+      ],
+      "outputs": {
+        "flags_safe": "{\"t_mono_ns\":177087615767,\"src\":\"tetherctl\",\"event\":\"flags\",\"flags\":1,\"safe_state_req\":1}",
+        "flags_clear": "{\"t_mono_ns\":177191096854,\"src\":\"tetherctl\",\"event\":\"flags\",\"flags\":0,\"safe_state_req\":0}"
+      }
+    },
+    "7": {
+      "title": "event ring",
+      "result": "pass",
+      "checks": {
+        "first_event_exactly_text_plus_newline": true,
+        "head_kept_across_driver_restart": true,
+        "second_event_right_after_first": true,
+        "first_event_still_intact": true
+      },
+      "key_lines": [
+        "head 0 -> 28 -> (restart) 28 -> 56, tail was 0",
+        "ring bytes 1: b'{\"event\":\"devp_test\",\"n\":1}\\n'",
+        "ring bytes 2: b'{\"event\":\"devp_test\",\"n\":2}\\n'"
+      ],
+      "head": [
+        0,
+        28,
+        28,
+        56
+      ],
+      "tail_stored": 56,
+      "outputs": {
+        "event_1": "{\"t_mono_ns\":177290300803,\"src\":\"tetherctl\",\"event\":\"event\",\"ok\":1,\"len\":27}",
+        "driver_restart": "./devp-ivshmem -v &\n[1] 573442\n# echo @@END@@$?\n@@END@@0\n# {\"t_mono_ns\":178366213877,\"src\":\"devp-ivshmem\",\"event\":\"start\",\"path\":\"/dev/tether0\",\"pci\":\"0:6.0\",\"ivpos\":0,\"bar0_phys\":\"0xfebd7000\",\"bar2_phys\":\"0xfe000000\",\"bar2_len\":69640,\"prio\":50,\"uid\":0,\"gid\":0,\"mode\":\"0660\"}\n{\"t_mono_ns\":178368284116,\"src\":\"devp-ivshmem\",\"event\":\"host_appeared\",\"host_present\":1,\"frames\":1}\n",
+        "event_2": "{\"t_mono_ns\":178759822072,\"src\":\"tetherctl\",\"event\":\"event\",\"ok\":1,\"len\":27}"
+      }
+    },
+    "8": {
+      "title": "permissions",
+      "result": "pass",
+      "checks": {
+        "command_ran_as_uid_1000": true,
+        "nonroot_read_open_refused": true,
+        "nonroot_write_open_refused": true,
+        "root_works": true
+      },
+      "key_lines": [
+        "uid=1000(qnxuser) gid=1000(qnxuser) groups=1000(qnxuser)",
+        "{\"t_mono_ns\":178961527443,\"src\":\"tetherctl\",\"event\":\"error\",\"op\":\"open\",\"errno\":13,\"errno_name\":\"EACCES\",\"msg\":\"Permission denied\"}",
+        "{\"t_mono_ns\":179060355518,\"src\":\"tetherctl\",\"event\":\"error\",\"op\":\"open\",\"errno\":13,\"errno_name\":\"EACCES\",\"msg\":\"Permission denied\"}"
+      ],
+      "nonroot_errno": "EACCES",
+      "nonroot_errno_value": 13,
+      "nonroot_exit_status": "1",
+      "outputs": {
+        "id_as_user": "uid=1000(qnxuser) gid=1000(qnxuser) groups=1000(qnxuser)",
+        "stats_as_user": "{\"t_mono_ns\":178961527443,\"src\":\"tetherctl\",\"event\":\"error\",\"op\":\"open\",\"errno\":13,\"errno_name\":\"EACCES\",\"msg\":\"Permission denied\"}",
+        "flags_as_user": "{\"t_mono_ns\":179060355518,\"src\":\"tetherctl\",\"event\":\"error\",\"op\":\"open\",\"errno\":13,\"errno_name\":\"EACCES\",\"msg\":\"Permission denied\"}",
+        "stats_as_root": "{\"t_mono_ns\":179142331453,\"src\":\"tetherctl\",\"event\":\"stats\",\"version\":1,\"mode\":0,\"host_present\":1,\"ticks\":762,\"frames\":1,\"skipped\":0,\"busy\":0,\"host_restarts\":0,\"no_host_ticks\":0,\"wait_timeouts\":0,\"cmds\":0,\"evring_drops\":0,\"evring_resets\":0,\"last_frame_no\":8999,\"interarrival_max_ns\":0,\"tick_late_max_ns\":1332780,\"interarrival_hist\":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}"
+      }
+    },
+    "9": {
+      "title": "waiter table and cleanup",
+      "result": "pass",
+      "checks": {
+        "no_cached_frame_at_the_start": true,
+        "8_block_and_the_9th_gets_EBUSY": true,
+        "slain_clients_are_gone": true,
+        "second_batch_started_less_than_4_s_after_the_first": true,
+        "8_new_clients_all_block": true,
+        "all_killed_at_the_end": true
+      },
+      "key_lines": [
+        "first batch: 8 blocked, 1 EBUSY; second batch 1.51 s later: 8 blocked, 0 errors",
+        "{\"t_mono_ns\": 180727624734, \"src\": \"tetherctl\", \"event\": \"error\", \"op\": \"wait\", \"errno\": 16, \"errno_name\": \"EBUSY\", \"msg\": \"Resource busy\"}"
+      ],
+      "second_batch_after_s": 1.51,
+      "wait_timeouts_at_end": 0,
+      "outputs": {
+        "first_batch": "for i in 1 2 3 4 5 6 7 8 9; do ./tetherctl wait -t 5000000 & done\n[2] 671762\n[3] 671764\n[4] 671766\n[5] 675861\n[6] 679959\n[7] 684056\n[8] 684059\n[9] 684061\n[10] 688158\n# echo @@END@@$?\n@@END@@0\n# {\"t_mono_ns\":180727346565,\"src\":\"devp-ivshmem\",\"event\":\"error\",\"op\":\"wait_frame\",\"errno\":16}\n{\"t_mono_ns\":180727624734,\"src\":\"tetherctl\",\"event\":\"error\",\"op\":\"wait\",\"errno\":16,\"errno_name\":\"EBUSY\",\"msg\":\"Resource busy\"}\npidin arg\n     pid Arguments\n       1 procnto-smp-instr -mr -d 0777 -u 0777 \n   16387 slogger2 -U 21:21 \n   28676 pci-server --aspace-enable --config=/proc/boot/pci_server.cfg \n   49157 devc-ser8250 -e \n   57351 ksh ksh \n   61446 fsevmgr \n   65544 devb-eide cam user=20:20 blk cache=64M,auto=partition,vnode=2000,ncache=2000,commit=low \n  131081 random -U 22:22 -s /data/var/random/rnd-seed \n  143370 pipe -U 24:24 \n  155659 devc-pty -U 37:37 \n  159756 dumper -U 30:30 -d /data/var/dumper -M 1000 -D cores \n  163853 io-sock -m phy -m pci -m usb -d vtnet_pci \n  225297 dhcpcd: [manager] [ip4] [ip6] -bq -f /system/etc/dhcpcd/dhcpcd.conf -c /system/etc/dhcpcd/dhcpcd-run-hooks \n  241679 /system/bin/sshd -f /system/etc/ssh/sshd_config \n  245774 qconn \n  249872 mqueue \n  274451 io-usb-otg -d hcd-uhci -d hcd-ehci -d hcd-xhci \n  659458 ./devp-ivshmem -v \n  671762 ./tetherctl wait -t 5000000 \n  671764 ./tetherctl wait -t 5000000 \n  671766 ./tetherctl wait -t 5000000 \n  675861 ./tetherctl wait -t 5000000 \n  679959 ./tetherctl wait -t 5000000 \n  684056 ./tetherctl wait -t 5000000 \n  684059 ./tetherctl wait -t 5000000 \n  684061 ./tetherctl wait -t 5000000 \n  712729 pidin arg \n[10] + Done (1)             ./tetherctl wait -t 5000000 \n# echo @@END@@$?\n@@END@@0\n# slay -f tetherctl\nslay: ./tetherctl 671762 on (tty not known)\nslay: ./tetherctl 671764 on (tty not known)\nslay: ./tetherctl 675861 on (tty not known)\nslay: ./tetherctl 671766 on (tty not known)\nslay: ./tetherctl 679959 on (tty not known)\nslay: ./tetherctl 684056 on (tty not known)\nslay: ./tetherctl 684059 on (tty not known)\nslay: ./tetherctl 684061 on (tty not known)\n[9] + Terminated           ./tetherctl wait -t 5000000 \n[8] - Terminated           ./tetherctl wait -t 5000000 \n[7]   Terminated           ./tetherctl wait -t 5000000 \n[6]   Terminated           ./tetherctl wait -t 5000000 \n[5]   Terminated           ./tetherctl wait -t 5000000 \n[4]   Terminated           ./tetherctl wait -t 5000000 \n[3]   Terminated           ./tetherctl wait -t 5000000 \n[2]   Terminated           ./tetherctl wait -t 5000000 \n# echo @@END@@$?\n@@END@@8\n# pidin arg\n     pid Arguments\n       1 procnto-smp-instr -mr -d 0777 -u 0777 \n   16387 slogger2 -U 21:21 \n   28676 pci-server --aspace-enable --config=/proc/boot/pci_server.cfg \n   49157 devc-ser8250 -e \n   57351 ksh ksh \n   61446 fsevmgr \n   65544 devb-eide cam user=20:20 blk cache=64M,auto=partition,vnode=2000,ncache=2000,commit=low \n  131081 random -U 22:22 -s /data/var/random/rnd-seed \n  143370 pipe -U 24:24 \n  155659 devc-pty -U 37:37 \n  159756 dumper -U 30:30 -d /data/var/dumper -M 1000 -D cores \n  163853 io-sock -m phy -m pci -m usb -d vtnet_pci \n  225297 dhcpcd: [manager] [ip4] [ip6] -bq -f /system/etc/dhcpcd/dhcpcd.conf -c /system/etc/dhcpcd/dhcpcd-run-hooks \n  241679 /system/bin/sshd -f /system/etc/ssh/sshd_config \n  245774 qconn \n  249872 mqueue \n  274451 io-usb-otg -d hcd-uhci -d hcd-ehci -d hcd-xhci \n  659458 ./devp-ivshmem -v \n  761874 pidin arg \n# echo @@END@@$?\n@@END@@0\n# for i in 1 2 3 4 5 6 7 8; do ./tetherctl wait -t 5000000 & done\n[2] 770066\n[3] 770068\n[4] 770070\n[5] 774167\n[6] 778264\n[7] 782357\n[8] 782363\n[9] 786460\n# echo @@END@@$?\n@@END@@0\n# pidin arg\n     pid Arguments\n       1 procnto-smp-instr -mr -d 0777 -u 0777 \n   16387 slogger2 -U 21:21 \n   28676 pci-server --aspace-enable --config=/proc/boot/pci_server.cfg \n   49157 devc-ser8250 -e \n   57351 ksh ksh \n   61446 fsevmgr \n   65544 devb-eide cam user=20:20 blk cache=64M,auto=partition,vnode=2000,ncache=2000,commit=low \n  131081 random -U 22:22 -s /data/var/random/rnd-seed \n  14337",
+        "stats_end": "{\"t_mono_ns\":183561410936,\"src\":\"tetherctl\",\"event\":\"stats\",\"version\":1,\"mode\":0,\"host_present\":0,\"ticks\":3328,\"frames\":0,\"skipped\":0,\"busy\":0,\"host_restarts\":0,\"no_host_ticks\":3328,\"wait_timeouts\":0,\"cmds\":0,\"evring_drops\":0,\"evring_resets\":0,\"last_frame_no\":0,\"interarrival_max_ns\":0,\"tick_late_max_ns\":3421685,\"interarrival_hist\":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}"
+      }
+    },
+    "10": {
+      "title": "driver death while a client waits",
+      "result": "pass",
+      "checks": {
+        "client_was_blocked_before_the_slay": true,
+        "client_got_an_error_not_ETIMEDOUT": true,
+        "within_1000_ms": true,
+        "client_and_driver_gone": true
+      },
+      "key_lines": [
+        "{\"t_mono_ns\":184197740483,\"src\":\"tetherctl\",\"event\":\"error\",\"op\":\"wait\",\"errno\":4,\"errno_name\":\"EINTR\",\"msg\":\"Interrupted function call\"}",
+        "stats line -> client error line: 25.8 ms"
+      ],
+      "error_after_ms_guest": 25.8,
+      "outputs": {
+        "console": "./tetherctl wait -t 5000000 &\n[2] 868370\n# echo @@END@@$?\n@@END@@0\n# pidin arg\n     pid Arguments\n       1 procnto-smp-instr -mr -d 0777 -u 0777 \n   16387 slogger2 -U 21:21 \n   28676 pci-server --aspace-enable --config=/proc/boot/pci_server.cfg \n   49157 devc-ser8250 -e \n   57351 ksh ksh \n   61446 fsevmgr \n   65544 devb-eide cam user=20:20 blk cache=64M,auto=partition,vnode=2000,ncache=2000,commit=low \n  131081 random -U 22:22 -s /data/var/random/rnd-seed \n  143370 pipe -U 24:24 \n  155659 devc-pty -U 37:37 \n  159756 dumper -U 30:30 -d /data/var/dumper -M 1000 -D cores \n  163853 io-sock -m phy -m pci -m usb -d vtnet_pci \n  225297 dhcpcd: [manager] [ip4] [ip6] -bq -f /system/etc/dhcpcd/dhcpcd.conf -c /system/etc/dhcpcd/dhcpcd-run-hooks \n  241679 /system/bin/sshd -f /system/etc/ssh/sshd_config \n  245774 qconn \n  249872 mqueue \n  274451 io-usb-otg -d hcd-uhci -d hcd-ehci -d hcd-xhci \n  659458 ./devp-ivshmem -v \n  868370 ./tetherctl wait -t 5000000 \n  872468 pidin arg \n# echo @@END@@$?\n@@END@@0\n# ./tetherctl stats; slay devp-ivshmem\n{\"t_mono_ns\":184171927560,\"src\":\"tetherctl\",\"event\":\"stats\",\"version\":1,\"mode\":0,\"host_present\":0,\"ticks\":3938,\"frames\":0,\"skipped\":0,\"busy\":0,\"host_restarts\":0,\"no_host_ticks\":3938,\"wait_timeouts\":0,\"cmds\":0,\"evring_drops\":0,\"evring_resets\":0,\"last_frame_no\":0,\"interarrival_max_ns\":0,\"tick_late_max_ns\":3421685,\"interarrival_hist\":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}\n{\"t_mono_ns\":184197740483,\"src\":\"tetherctl\",\"event\":\"error\",\"op\":\"wait\",\"errno\":4,\"errno_name\":\"EINTR\",\"msg\":\"Interrupted function call\"}\n[1] - Done                 ./devp-ivshmem -v \n# echo @@END@@$?\n@@END@@1\n[2] + Done (1)             ./tetherctl wait -t 5000000 \n# "
+      }
+    },
+    "11": {
+      "title": "slog2info lines",
+      "result": "pass",
+      "checks": {
+        "start_line": true,
+        "host_appeared_line": true,
+        "host_restart_line": true,
+        "stats_line": true
+      },
+      "key_lines": [
+        "Dec 04 00:33:56.271            devp_ivshmem.458754                 main*     0  start path=/dev/tether0 pci=0:6.0 ivpos=0 bar0=0xfebd7000 bar2=0xfe000000 bar2_len=69640 prio=50 uid=0 gid=0 mode=0660",
+        "Dec 04 00:33:57.761            devp_ivshmem.458754                 main      0  host_appeared frames=0",
+        "Dec 04 00:35:04.380            devp_ivshmem.458754                 main      0  host_restart count=2 frame=0",
+        "Dec 04 00:35:16.276            devp_ivshmem.458754                 main      0  stats frames=36809 skipped=105 busy=59 timeouts=1337 cmds=36027 tick_late_max_ns=63956230"
+      ],
+      "devp_line_count": 22,
+      "outputs": {
+        "slog2info_devp_lines": "Dec 04 00:32:50.965            devp_ivshmem.315394                 main*     0  start path=/dev/tether0 pci=0:6.0 ivpos=0 bar0=0xfebd7000 bar2=0xfe000000 bar2_len=69640 prio=50 uid=0 gid=0 mode=0660\nDec 04 00:32:52.001            devp_ivshmem.315394                 main      0  host_appeared frames=0\nDec 04 00:32:54.683            devp_ivshmem.405506                 main*     0  start path=/dev/tether0 pci=0:6.0 ivpos=0 bar0=0xfebd7000 bar2=0xfe000000 bar2_len=69640 prio=50 uid=0 gid=0 mode=0660\nDec 04 00:32:56.220            devp_ivshmem.405506                 main      0  host_appeared frames=0\nDec 04 00:33:04.684            devp_ivshmem.405506                 main      0  stats frames=4214 skipped=2 busy=17 timeouts=241 cmds=4213 tick_late_max_ns=1293201\nDec 04 00:33:14.684            devp_ivshmem.405506                 main      0  stats frames=9196 skipped=4 busy=28 timeouts=241 cmds=9195 tick_late_max_ns=1945041\nDec 04 00:33:24.685            devp_ivshmem.405506                 main      0  stats frames=14172 skipped=29 busy=40 timeouts=242 cmds=14172 tick_late_max_ns=15603965\nDec 04 00:33:34.686            devp_ivshmem.405506                 main      0  stats frames=19289 skipped=31 busy=54 timeouts=242 cmds=19288 tick_late_max_ns=15603965\nDec 04 00:33:44.687            devp_ivshmem.405506                 main      0  stats frames=24399 skipped=39 busy=65 timeouts=245 cmds=24398 tick_late_max_ns=15603965\nDec 04 00:33:54.688            devp_ivshmem.405506                 main      0  stats frames=27458 skipped=41 busy=68 timeouts=1112 cmds=27458 tick_late_max_ns=15603965\nDec 04 00:33:56.271            devp_ivshmem.458754                 main*     0  start path=/dev/tether0 pci=0:6.0 ivpos=0 bar0=0xfebd7000 bar2=0xfe000000 bar2_len=69640 prio=50 uid=0 gid=0 mode=0660\nDec 04 00:33:57.761            devp_ivshmem.458754                 main      0  host_appeared frames=0\nDec 04 00:34:06.272            devp_ivshmem.458754                 main      0  stats frames=4220 skipped=6 busy=3 timeouts=235 cmds=4220 tick_late_max_ns=2262541\nDec 04 00:34:16.273            devp_ivshmem.458754                 main      0  stats frames=9077 skipped=30 busy=9 timeouts=235 cmds=9077 tick_late_max_ns=2528929\nDec 04 00:34:26.273            devp_ivshmem.458754                 main      0  stats frames=14102 skipped=31 busy=13 timeouts=235 cmds=14102 tick_late_max_ns=2528929\nDec 04 00:34:36.274            devp_ivshmem.458754                 main      0  stats frames=19157 skipped=33 busy=27 timeouts=235 cmds=19156 tick_late_max_ns=2528929\nDec 04 00:34:46.274            devp_ivshmem.458754                 main      0  stats frames=24229 skipped=46 busy=37 timeouts=235 cmds=24229 tick_late_max_ns=3098830\nDec 04 00:34:56.275            devp_ivshmem.458754                 main      0  stats frames=27436 skipped=63 busy=39 timeouts=1032 cmds=27436 tick_late_max_ns=3098830\nDec 04 00:34:56.848            devp_ivshmem.458754                 main      0  host_restart count=1 frame=0\nDec 04 00:35:04.380            devp_ivshmem.458754                 main      0  host_restart count=2 frame=0\nDec 04 00:35:06.275            devp_ivshmem.458754                 main      0  stats frames=31700 skipped=96 busy=48 timeouts=1337 cmds=30918 tick_late_max_ns=63956230\nDec 04 00:35:16.276            devp_ivshmem.458754                 main      0  stats frames=36809 skipped=105 busy=59 timeouts=1337 cmds=36027 tick_late_max_ns=63956230"
+      }
+    }
+  },
+  "aborted": null,
+  "qmp_events": [],
+  "qmp_watcher": {
+    "connected": true,
+    "error": null
+  },
+  "host": {
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "python": "3.12.3",
+    "cpus": 20
+  },
+  "pass": true
+}

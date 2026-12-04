@@ -1,0 +1,313 @@
+{
+  "label": "QEMU/KVM nested in WSL2 (Ubuntu 24.04 on Windows 11 Hyper-V)",
+  "qemu_version": "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)",
+  "sdp_version": "8.0.6",
+  "guest_uname": "QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64",
+  "code": {
+    "commit": "0c6ee05",
+    "uncommitted_changes_in_sources": "",
+    "sha256_wdt-i6300esb": "6e904f8c5ca10239f4933131c0d49f29cd0f1723de06016e45b05f8a2df7f6d7",
+    "sha256_wdtctl": "b39280a8cbf9d7af2c0f851a2c2d78d8c454cb0189a58de98edc22d2a62d98d1"
+  },
+  "watchdog_arming": "stage 1 = 500000 us, stage 2 = 500000 us, 1 MHz scale (bite about 1 s after enable or the last kick)",
+  "pass_rules": {
+    "bite_window_ms": [
+      800.0,
+      1300.0
+    ],
+    "kicks_in_5_s_run": [
+      40,
+      51
+    ],
+    "nonroot_user": "1000:1000",
+    "step_texts": "module docstring of tools/wdtctl/run_wdt_qemu.py"
+  },
+  "timing_note": "host monotonic clock, from the arrival of the serial line to the arrival of the QMP event; QEMU/KVM nested in WSL2; one run, comparisons only",
+  "timing": {
+    "step7_bite": {
+      "enable_line_to_qmp_watchdog_ms": 996.0,
+      "qmp_watchdog_to_qmp_reset_ms": 15.7,
+      "qmp_reset_to_guest_startup_complete_s": 19.1
+    },
+    "step10_bite_after_slay": {
+      "enable_line_to_qmp_watchdog_ms": 996.9,
+      "qmp_watchdog_to_qmp_reset_ms": 14.4,
+      "qmp_reset_to_guest_startup_complete_s": 19.3
+    }
+  },
+  "summary": {
+    "1": "pass",
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass",
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "qmp_events": [
+    {
+      "event": "WATCHDOG",
+      "data": {
+        "action": "reset"
+      }
+    },
+    {
+      "event": "RESET",
+      "data": {
+        "guest": true,
+        "reason": "guest-reset"
+      }
+    },
+    {
+      "event": "RESET",
+      "data": {
+        "guest": true,
+        "reason": "guest-reset"
+      }
+    },
+    {
+      "event": "WATCHDOG",
+      "data": {
+        "action": "reset"
+      }
+    },
+    {
+      "event": "RESET",
+      "data": {
+        "guest": true,
+        "reason": "guest-reset"
+      }
+    },
+    {
+      "event": "RESET",
+      "data": {
+        "guest": true,
+        "reason": "guest-reset"
+      }
+    }
+  ],
+  "qmp_watcher": {
+    "connected": true,
+    "error": null
+  },
+  "steps": {
+    "1": {
+      "title": "driver start",
+      "result": "pass",
+      "checks": {
+        "start_line_uid0_mode0600": true,
+        "boot_cause_NORMAL": true,
+        "dev_wdt0_exists": true
+      },
+      "key_lines": [
+        "# {\"t_mono_ns\":22010966712,\"src\":\"wdt-i6300esb\",\"event\":\"start\",\"path\":\"/dev/wdt0\",\"pci\":\"0:5.0\",\"bar0_phys\":\"0xfebd6000\",\"ecam_ok\":1,\"uid\":0,\"gid\":0,\"mode\":\"0600\"}",
+        "{\"t_mono_ns\":22011865211,\"src\":\"wdt-i6300esb\",\"event\":\"boot_cause\",\"boot_cause\":\"NORMAL\",\"boot_raw\":\"0x0000\"}",
+        "crw-------  1 root root 0,   1 2026-12-04 00:26 /dev/wdt0"
+      ],
+      "outputs": {
+        "start": "./wdt-i6300esb -v &\n[1] 323586\n# echo @@END@@$?\n@@END@@0\n# {\"t_mono_ns\":22010966712,\"src\":\"wdt-i6300esb\",\"event\":\"start\",\"path\":\"/dev/wdt0\",\"pci\":\"0:5.0\",\"bar0_phys\":\"0xfebd6000\",\"ecam_ok\":1,\"uid\":0,\"gid\":0,\"mode\":\"0600\"}\n{\"t_mono_ns\":22011865211,\"src\":\"wdt-i6300esb\",\"event\":\"boot_cause\",\"boot_cause\":\"NORMAL\",\"boot_raw\":\"0x0000\"}\n",
+        "ls": "crw-------  1 root root 0,   1 2026-12-04 00:26 /dev/wdt0",
+        "driver_processes": "323586 ./wdt-i6300esb -v"
+      }
+    },
+    "2": {
+      "title": "status before anything",
+      "result": "pass",
+      "checks": {
+        "armed_0": true,
+        "timing_set_0": true
+      },
+      "key_lines": [
+        "{\"t_mono_ns\":22405498704,\"src\":\"wdtctl\",\"event\":\"status\",\"version\":1,\"armed\":0,\"timing_set\":0,\"scale\":\"1kHz\",\"preload1\":0,\"preload2\":0,\"stage1_ns\":0,\"stage2_ns\":0,\"kicks\":0,\"last_kick_mono_ns\":0,\"armed_at_mono_ns\":0,\"boot_cause\":\"NORMAL\",\"boot_raw\":\"0x0000\"}"
+      ],
+      "exit_status": "0",
+      "outputs": {
+        "status": "{\"t_mono_ns\":22405498704,\"src\":\"wdtctl\",\"event\":\"status\",\"version\":1,\"armed\":0,\"timing_set\":0,\"scale\":\"1kHz\",\"preload1\":0,\"preload2\":0,\"stage1_ns\":0,\"stage2_ns\":0,\"kicks\":0,\"last_kick_mono_ns\":0,\"armed_at_mono_ns\":0,\"boot_cause\":\"NORMAL\",\"boot_raw\":\"0x0000\"}"
+      }
+    },
+    "3": {
+      "title": "enable before a timeout",
+      "result": "pass",
+      "checks": {
+        "EINVAL": true
+      },
+      "key_lines": [
+        "{\"t_mono_ns\":22502028226,\"src\":\"wdtctl\",\"event\":\"error\",\"op\":\"enable\",\"errno\":22,\"errno_name\":\"EINVAL\",\"msg\":\"Invalid argument\"}"
+      ],
+      "exit_status": "1",
+      "outputs": {
+        "enable": "{\"t_mono_ns\":22501316081,\"src\":\"wdt-i6300esb\",\"event\":\"error\",\"op\":\"enable\",\"errno\":22}\n{\"t_mono_ns\":22502028226,\"src\":\"wdtctl\",\"event\":\"error\",\"op\":\"enable\",\"errno\":22,\"errno_name\":\"EINVAL\",\"msg\":\"Invalid argument\"}"
+      }
+    },
+    "4": {
+      "title": "timeouts",
+      "result": "pass",
+      "checks": {
+        "set_0_1_EINVAL": true,
+        "set_500000_accepted_1MHz": true,
+        "stages_at_least_500000000_ns": true
+      },
+      "key_lines": [
+        "{\"t_mono_ns\":22607318418,\"src\":\"wdtctl\",\"event\":\"error\",\"op\":\"set_timeout\",\"errno\":22,\"errno_name\":\"EINVAL\",\"msg\":\"Invalid argument\"}",
+        "{\"t_mono_ns\":22706382047,\"src\":\"wdtctl\",\"event\":\"set_timeout\",\"req_stage1_us\":500000,\"req_stage2_us\":500000,\"stage1_ns\":500000640,\"stage2_ns\":500000640,\"scale\":\"1MHz\"}"
+      ],
+      "outputs": {
+        "set_0_1": "{\"t_mono_ns\":22606517798,\"src\":\"wdt-i6300esb\",\"event\":\"error\",\"op\":\"set_timeout\",\"errno\":22}\n{\"t_mono_ns\":22607318418,\"src\":\"wdtctl\",\"event\":\"error\",\"op\":\"set_timeout\",\"errno\":22,\"errno_name\":\"EINVAL\",\"msg\":\"Invalid argument\"}",
+        "set_500000": "{\"t_mono_ns\":22705270890,\"src\":\"wdt-i6300esb\",\"event\":\"set_timeout\",\"req_stage1_us\":500000,\"req_stage2_us\":500000,\"stage1_ns\":500000640,\"stage2_ns\":500000640,\"scale\":\"1MHz\"}\n{\"t_mono_ns\":22706382047,\"src\":\"wdtctl\",\"event\":\"set_timeout\",\"req_stage1_us\":500000,\"req_stage2_us\":500000,\"stage1_ns\":500000640,\"stage2_ns\":500000640,\"scale\":\"1MHz\"}"
+      }
+    },
+    "5": {
+      "title": "kicks hold the bite off",
+      "result": "pass",
+      "checks": {
+        "exit_0": true,
+        "kicks_40_to_51": true,
+        "driver_logged_enable_and_disable": true,
+        "no_qmp_watchdog_or_reset": true
+      },
+      "key_lines": [
+        "{\"t_mono_ns\":22806242037,\"src\":\"wdt-i6300esb\",\"event\":\"enable\",\"stage1_ns\":500000640,\"stage2_ns\":500000640}",
+        "{\"t_mono_ns\":27825371563,\"src\":\"wdt-i6300esb\",\"event\":\"disable\",\"kicks\":49}",
+        "{\"t_mono_ns\":27826636532,\"src\":\"wdtctl\",\"event\":\"disarmed\",\"kicks\":49,\"kick_ms\":100,\"duration_s\":5}"
+      ],
+      "kicks": 49,
+      "host_seconds_for_the_run": 5.02,
+      "qmp_events_seen": [],
+      "outputs": {
+        "run": "./wdtctl run -k 100 -d 5\n{\"t_mono_ns\":22806242037,\"src\":\"wdt-i6300esb\",\"event\":\"enable\",\"stage1_ns\":500000640,\"stage2_ns\":500000640}\n{\"t_mono_ns\":22907655589,\"src\":\"wdt-i6300esb\",\"event\":\"kick\",\"kicks\":1,\"armed\":1}\n{\"t_mono_ns\":27825371563,\"src\":\"wdt-i6300esb\",\"event\":\"disable\",\"kicks\":49}\n{\"t_mono_ns\":27826636532,\"src\":\"wdtctl\",\"event\":\"disarmed\",\"kicks\":49,\"kick_ms\":100,\"duration_s\":5}\n# echo @@END@@$?\n@@END@@0\n# "
+      }
+    },
+    "6": {
+      "title": "permissions",
+      "result": "pass",
+      "checks": {
+        "command_ran_as_uid_1000": true,
+        "nonroot_open_refused_EACCES_or_EPERM": true,
+        "root_open_ok": true
+      },
+      "key_lines": [
+        "uid=1000(qnxuser) gid=1000(qnxuser) groups=1000(qnxuser)",
+        "{\"t_mono_ns\":30541871604,\"src\":\"wdtctl\",\"event\":\"open\",\"ok\":0,\"errno\":13,\"errno_name\":\"EACCES\",\"msg\":\"Permission denied\"}",
+        "{\"t_mono_ns\":30624822859,\"src\":\"wdtctl\",\"event\":\"open\",\"ok\":1}"
+      ],
+      "nonroot_errno": "EACCES",
+      "nonroot_errno_value": 13,
+      "nonroot_exit_status": "1",
+      "outputs": {
+        "id_as_user": "uid=1000(qnxuser) gid=1000(qnxuser) groups=1000(qnxuser)",
+        "open_as_user": "{\"t_mono_ns\":30541871604,\"src\":\"wdtctl\",\"event\":\"open\",\"ok\":0,\"errno\":13,\"errno_name\":\"EACCES\",\"msg\":\"Permission denied\"}",
+        "open_as_root": "{\"t_mono_ns\":30624822859,\"src\":\"wdtctl\",\"event\":\"open\",\"ok\":1}"
+      }
+    },
+    "7": {
+      "title": "bite through the driver",
+      "result": "pass",
+      "checks": {
+        "qmp_watchdog_action_reset": true,
+        "qmp_reset_after_watchdog": true,
+        "watchdog_800_to_1300_ms_after_armed": true,
+        "guest_booted_again": true
+      },
+      "key_lines": [
+        "{\"t_mono_ns\":31663909668,\"src\":\"wdtctl\",\"event\":\"armed\"}",
+        "last waiting line: elapsed_ms 917 (guest clock)"
+      ],
+      "enable_line_to_qmp_watchdog_ms": 996.0,
+      "last_waiting_elapsed_ms_guest": 917,
+      "outputs": {
+        "serial_before_reset": "./wdtctl set 500000 500000; ./wdtctl bite\n{\"t_mono_ns\":31640222364,\"src\":\"wdt-i6300esb\",\"event\":\"set_timeout\",\"req_stage1_us\":500000,\"req_stage2_us\":500000,\"stage1_ns\":500000640,\"stage2_ns\":500000640,\"scale\":\"1MHz\"}\n{\"t_mono_ns\":31640988225,\"src\":\"wdtctl\",\"event\":\"set_timeout\",\"req_stage1_us\":500000,\"req_stage2_us\":500000,\"stage1_ns\":500000640,\"stage2_ns\":500000640,\"scale\":\"1MHz\"}\n{\"t_mono_ns\":31663200156,\"src\":\"wdt-i6300esb\",\"event\":\"enable\",\"stage1_ns\":500000640,\"stage2_ns\":500000640}\n{\"t_mono_ns\":31663909668,\"src\":\"wdtctl\",\"event\":\"armed\"}\n{\"t_mono_ns\":31769358542,\"src\":\"wdtctl\",\"event\":\"waiting\",\"elapsed_ms\":100}\n{\"t_mono_ns\":31871230677,\"src\":\"wdtctl\",\"event\":\"waiting\",\"elapsed_ms\":202}\n{\"t_mono_ns\":31973611291,\"src\":\"wdtctl\",\"event\":\"waiting\",\"elapsed_ms\":304}\n{\"t_mono_ns\":32075363801,\"src\":\"wdtctl\",\"event\":\"waiting\",\"elapsed_ms\":406}\n{\"t_mono_ns\":32177730262,\"src\":\"wdtctl\",\"event\":\"waiting\",\"elapsed_ms\":508}\n{\"t_mono_ns\":32280469761,\"src\":\"wdtctl\",\"event\":\"waiting\",\"elapsed_ms\":611}\n{\"t_mono_ns\":32382309698,\"src\":\"wdtctl\",\"event\":\"waiting\",\"elapsed_ms\":713}\n{\"t_mono_ns\":32484390955,\"src\":\"wdtctl\",\"event\":\"waiting\",\"elapsed_ms\":815}\n{\"t_mono_ns\":32586230865,\"src\":\"wdtctl\",\"event\":\"waiting\",\"elapsed_ms\":917}"
+      }
+    },
+    "8": {
+      "title": "boot cause after the reboot",
+      "result": "pass",
+      "checks": {
+        "driver_boot_cause_WATCHDOG_0x1200": true,
+        "wdtctl_boot_cause_WATCHDOG": true
+      },
+      "key_lines": [
+        "{\"t_mono_ns\":20861081988,\"src\":\"wdt-i6300esb\",\"event\":\"boot_cause\",\"boot_cause\":\"WATCHDOG\",\"boot_raw\":\"0x1200\"}",
+        "{\"t_mono_ns\":20953732594,\"src\":\"wdtctl\",\"event\":\"boot_cause\",\"boot_cause\":\"WATCHDOG\",\"boot_raw\":\"0x1200\"}"
+      ],
+      "outputs": {
+        "start": "./wdt-i6300esb -v &\n[1] 307202\n# echo @@END@@$?\n@@END@@0\n# {\"t_mono_ns\":20860130275,\"src\":\"wdt-i6300esb\",\"event\":\"start\",\"path\":\"/dev/wdt0\",\"pci\":\"0:5.0\",\"bar0_phys\":\"0xfebd6000\",\"ecam_ok\":1,\"uid\":0,\"gid\":0,\"mode\":\"0600\"}\n{\"t_mono_ns\":20861081988,\"src\":\"wdt-i6300esb\",\"event\":\"boot_cause\",\"boot_cause\":\"WATCHDOG\",\"boot_raw\":\"0x1200\"}\n",
+        "boot_cause": "{\"t_mono_ns\":20953732594,\"src\":\"wdtctl\",\"event\":\"boot_cause\",\"boot_cause\":\"WATCHDOG\",\"boot_raw\":\"0x1200\"}"
+      }
+    },
+    "9": {
+      "title": "flag cleared at start",
+      "result": "pass",
+      "checks": {
+        "one_instance_before": true,
+        "slay_removed_process_and_dev_wdt0": true,
+        "new_instance_boot_cause_NORMAL": true
+      },
+      "key_lines": [
+        "ls: /dev/wdt0: No such file or directory",
+        "{\"t_mono_ns\":22445506844,\"src\":\"wdt-i6300esb\",\"event\":\"boot_cause\",\"boot_cause\":\"NORMAL\",\"boot_raw\":\"0x0000\"}"
+      ],
+      "slay_exit_status": "1",
+      "outputs": {
+        "processes_before": "307202 ./wdt-i6300esb -v",
+        "slay": "[1] + Done                 ./wdt-i6300esb -v ",
+        "processes_after": "",
+        "ls_after_slay": "ls: /dev/wdt0: No such file or directory",
+        "restart": "./wdt-i6300esb -v &\n[1] 356354\n# echo @@END@@$?\n@@END@@0\n# {\"t_mono_ns\":22445112534,\"src\":\"wdt-i6300esb\",\"event\":\"start\",\"path\":\"/dev/wdt0\",\"pci\":\"0:5.0\",\"bar0_phys\":\"0xfebd6000\",\"ecam_ok\":1,\"uid\":0,\"gid\":0,\"mode\":\"0600\"}\n{\"t_mono_ns\":22445506844,\"src\":\"wdt-i6300esb\",\"event\":\"boot_cause\",\"boot_cause\":\"NORMAL\",\"boot_raw\":\"0x0000\"}\n"
+      }
+    },
+    "10": {
+      "title": "driver death does not disarm",
+      "result": "pass",
+      "checks": {
+        "check_after_slay_finished_before_reset": true,
+        "driver_gone_before_the_bite": true,
+        "qmp_watchdog_action_reset": true,
+        "watchdog_800_to_1300_ms_after_enable": true,
+        "qmp_reset_after_watchdog": true,
+        "guest_booted_again": true
+      },
+      "key_lines": [
+        "{\"t_mono_ns\":22583848189,\"src\":\"wdtctl\",\"event\":\"enable\",\"ok\":1}",
+        "ls: /dev/wdt0: No such file or directory",
+        "CHECK-AFTER-SLAY-DONE"
+      ],
+      "enable_line_to_qmp_watchdog_ms": 996.9,
+      "outputs": {
+        "serial_before_reset": "./wdtctl set 500000 500000 && ./wdtctl enable && slay wdt-i6300esb; sleep 0.3; ls -l /dev/wdt0; pidin arg; echo CHECK-AFTER-SLAY-DONE\n{\"t_mono_ns\":22569686008,\"src\":\"wdt-i6300esb\",\"event\":\"set_timeout\",\"req_stage1_us\":500000,\"req_stage2_us\":500000,\"stage1_ns\":500000640,\"stage2_ns\":500000640,\"scale\":\"1MHz\"}\n{\"t_mono_ns\":22570042287,\"src\":\"wdtctl\",\"event\":\"set_timeout\",\"req_stage1_us\":500000,\"req_stage2_us\":500000,\"stage1_ns\":500000640,\"stage2_ns\":500000640,\"scale\":\"1MHz\"}\n{\"t_mono_ns\":22583294568,\"src\":\"wdt-i6300esb\",\"event\":\"enable\",\"stage1_ns\":500000640,\"stage2_ns\":500000640}\n{\"t_mono_ns\":22583848189,\"src\":\"wdtctl\",\"event\":\"enable\",\"ok\":1}\nls: /dev/wdt0: No such file or directory\n     pid Arguments\n       1 procnto-smp-instr -mr -d 0777 -u 0777 \n   16387 slogger2 -U 21:21 \n   28676 pci-server --aspace-enable --config=/proc/boot/pci_server.cfg \n   49157 devc-ser8250 -e \n   57351 ksh ksh \n   61446 fsevmgr \n   65544 devb-eide cam user=20:20 blk cache=64M,auto=partition,vnode=2000,ncache=2000,commit=low \n  131081 random -U 22:22 -s /data/var/random/rnd-seed \n  143370 pipe -U 24:24 \n  155659 devc-pty -U 37:37 \n  159756 dumper -U 30:30 -d /data/var/dumper -M 1000 -D cores \n  163853 io-sock -m phy -m pci -m usb -d vtnet_pci \n  225297 dhcpcd: [manager] [ip4] [ip6] -bq -f /system/etc/dhcpcd/dhcpcd.conf -c /system/etc/dhcpcd/dhcpcd-run-hooks \n  241679 /system/bin/sshd -f /system/etc/ssh/sshd_config \n  245774 qconn \n  249872 mqueue \n  274451 io-usb-otg -d hcd-uhci -d hcd-ehci -d hcd-xhci \n  405506 pidin arg \nCHECK-AFTER-SLAY-DONE\n[1] + Done                 ./wdt-i6300esb -v \n#"
+      },
+      "extra_boot_cause_after_second_bite": [
+        "{\"t_mono_ns\":21080695669,\"src\":\"wdt-i6300esb\",\"event\":\"boot_cause\",\"boot_cause\":\"WATCHDOG\",\"boot_raw\":\"0x1200\"}"
+      ]
+    },
+    "11": {
+      "title": "slog2info lines",
+      "result": "pass",
+      "checks": {
+        "start_line": true,
+        "boot_cause_line": true,
+        "set_timeout_line": true,
+        "enable_line": true
+      },
+      "key_lines": [
+        "Dec 04 00:26:31.067            wdt_i6300esb.323586                 main*     0  start path=/dev/wdt0 pci=0:5.0 bar0=0xfebd6000 ecam=ok uid=0 gid=0 mode=0600",
+        "Dec 04 00:26:31.068            wdt_i6300esb.323586                 main      0  boot_cause=NORMAL raw=0x0000",
+        "Dec 04 00:26:31.558            wdt_i6300esb.323586                 main      0  error op=enable errno=22 (Invalid argument)",
+        "Dec 04 00:26:31.663            wdt_i6300esb.323586                 main      0  error op=set_timeout errno=22 (Invalid argument)"
+      ],
+      "wdt_line_count": 8,
+      "outputs": {
+        "slog2info_wdt_lines": "Dec 04 00:26:31.067            wdt_i6300esb.323586                 main*     0  start path=/dev/wdt0 pci=0:5.0 bar0=0xfebd6000 ecam=ok uid=0 gid=0 mode=0600\nDec 04 00:26:31.068            wdt_i6300esb.323586                 main      0  boot_cause=NORMAL raw=0x0000\nDec 04 00:26:31.558            wdt_i6300esb.323586                 main      0  error op=enable errno=22 (Invalid argument)\nDec 04 00:26:31.663            wdt_i6300esb.323586                 main      0  error op=set_timeout errno=22 (Invalid argument)\nDec 04 00:26:31.761            wdt_i6300esb.323586                 main      0  set_timeout req=(500000,500000)us actual=(500000640,500000640)ns scale=1MHz\nDec 04 00:26:31.862            wdt_i6300esb.323586                 main      0  enable stage1=500000640ns stage2=500000640ns\nDec 04 00:26:31.964            wdt_i6300esb.323586                 main      0  kick count=1 armed=1\nDec 04 00:26:36.882            wdt_i6300esb.323586                 main      0  disable kicks=49"
+      }
+    }
+  },
+  "aborted": null,
+  "host": {
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "python": "3.12.3"
+  },
+  "pass": true
+}

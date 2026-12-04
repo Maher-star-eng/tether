@@ -1,0 +1,1467 @@
+{
+  "label": "QEMU/KVM nested in WSL2 (Ubuntu 24.04 on Windows 11 Hyper-V)",
+  "suite": "tools/tetherctl/run_devp_qemu.py",
+  "rules": "module docstring of tools/campaign/repeat_qemu_suites.py; the suite's own docstring for its steps and pass rules",
+  "runs_requested": 20,
+  "runs": 20,
+  "passed": 20,
+  "failed": 0,
+  "result": "20 of 20",
+  "failed_runs": [],
+  "stopped_early": null,
+  "git_commit": "0c6ee05",
+  "uncommitted_changes_in_sources": "",
+  "commits_in_run_jsons": [
+    "0c6ee05"
+  ],
+  "qemu_version": [
+    "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)"
+  ],
+  "sdp_version": [
+    "8.0.6"
+  ],
+  "guest_uname": [
+    "QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64"
+  ],
+  "binaries_sha256": {
+    "sha256_devp-ivshmem": [
+      "698fabfb7f221faec52bb2c2071e9a284d12b083a279958f897baf313dfb36a0"
+    ],
+    "sha256_tetherctl": [
+      "8e4365bafaa5e4cb620d5b476f84dcbb683b6323f4d0079545c6a78e3ccfaee7"
+    ]
+  },
+  "image_sha256": {
+    "ifs.bin": "96ce62999fbfdf48f94f0e7e2200ef8c6d91c2848cf133306c9f3fc8770426d7",
+    "disk-qemu": "aa6337e2b3fe84aa13e299f68446b827562d05468e3b5d446f09f2f38d216b8b",
+    "disk-qemu.vmdk": "a7c67dbe41313359142106a7abcbde5d7bc3b5e6c25098c6b0c60a2bef68b5d3"
+  },
+  "batch_started_utc": "2026-12-03T23:42:32Z",
+  "summary_written_utc": "2026-12-04T11:23:17Z",
+  "host": {
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "python": "3.12.3",
+    "cpus": 20,
+    "note": "load averages are WSL only; Windows-side load is not captured"
+  },
+  "clock_rule": "every number is on one clock, named in 'clocks' (CLOCK-01); guest timings are comparisons only, the guest clock runs fast against the host",
+  "clocks": {
+    "echo_fifo50": {
+      "answer_gap_p99_ns_le": "guest",
+      "answer_gap_max_ns": "guest",
+      "driver_tick_late_max_ns": "guest",
+      "driver_interarrival_max_ns": "guest",
+      "echo_ns_p99": "host",
+      "echo_ns_max": "host",
+      "missed_share_written_minus_echoed": "host",
+      "skipped_share_seen_by_guest": "guest",
+      "answers_per_s": "host",
+      "publisher_late_max_ns": "host"
+    },
+    "echo_default_priority": {
+      "answer_gap_p99_ns_le": "guest",
+      "answer_gap_max_ns": "guest",
+      "driver_tick_late_max_ns": "guest",
+      "driver_interarrival_max_ns": "guest",
+      "echo_ns_p99": "host",
+      "echo_ns_max": "host",
+      "missed_share_written_minus_echoed": "host",
+      "skipped_share_seen_by_guest": "guest",
+      "answers_per_s": "host",
+      "publisher_late_max_ns": "host"
+    },
+    "other": {
+      "restart_downtime_ns": "host",
+      "restart_answer_gap_max_ns": "guest",
+      "wait_200ms_timeout_after_ms": "guest",
+      "driver_death_error_after_ms": "guest"
+    }
+  },
+  "min_and_max_over_runs": {
+    "echo_fifo50": {
+      "answer_gap_p99_ns_le": {
+        "clock": "guest",
+        "min": 2750000,
+        "run_of_min": 2,
+        "max": 3140000,
+        "run_of_max": 7,
+        "runs_with_value": 20
+      },
+      "answer_gap_max_ns": {
+        "clock": "guest",
+        "min": 3611630,
+        "run_of_min": 1,
+        "max": 129123256,
+        "run_of_max": 12,
+        "runs_with_value": 20
+      },
+      "driver_tick_late_max_ns": {
+        "clock": "guest",
+        "min": 1314420,
+        "run_of_min": 3,
+        "max": 102194472,
+        "run_of_max": 12,
+        "runs_with_value": 20
+      },
+      "driver_interarrival_max_ns": {
+        "clock": "guest",
+        "min": 3608270,
+        "run_of_min": 1,
+        "max": 129122197,
+        "run_of_max": 12,
+        "runs_with_value": 20
+      },
+      "echo_ns_p99": {
+        "clock": "host",
+        "min": 2169061,
+        "run_of_min": 3,
+        "max": 2389302,
+        "run_of_max": 15,
+        "runs_with_value": 20
+      },
+      "echo_ns_max": {
+        "clock": "host",
+        "min": 2594153,
+        "run_of_min": 3,
+        "max": 127933740,
+        "run_of_max": 12,
+        "runs_with_value": 20
+      },
+      "missed_share_written_minus_echoed": {
+        "clock": "host",
+        "min": 3.6e-05,
+        "run_of_min": 3,
+        "max": 0.005418,
+        "run_of_max": 12,
+        "runs_with_value": 20
+      },
+      "skipped_share_seen_by_guest": {
+        "clock": "guest",
+        "min": 0.0,
+        "run_of_min": 3,
+        "max": 0.0052,
+        "run_of_max": 12,
+        "runs_with_value": 20
+      },
+      "answers_per_s": {
+        "clock": "host",
+        "min": 497.3,
+        "run_of_min": 12,
+        "max": 500.0,
+        "run_of_max": 19,
+        "runs_with_value": 20
+      },
+      "publisher_late_max_ns": {
+        "clock": "host",
+        "min": 637236,
+        "run_of_min": 3,
+        "max": 126021363,
+        "run_of_max": 12,
+        "runs_with_value": 20
+      }
+    },
+    "echo_default_priority": {
+      "answer_gap_p99_ns_le": {
+        "clock": "guest",
+        "min": 2720000,
+        "run_of_min": 2,
+        "max": 3360000,
+        "run_of_max": 10,
+        "runs_with_value": 20
+      },
+      "answer_gap_max_ns": {
+        "clock": "guest",
+        "min": 3692583,
+        "run_of_min": 1,
+        "max": 124964215,
+        "run_of_max": 7,
+        "runs_with_value": 20
+      },
+      "driver_tick_late_max_ns": {
+        "clock": "guest",
+        "min": 1044555,
+        "run_of_min": 1,
+        "max": 15495172,
+        "run_of_max": 13,
+        "runs_with_value": 20
+      },
+      "driver_interarrival_max_ns": {
+        "clock": "guest",
+        "min": 3693226,
+        "run_of_min": 1,
+        "max": 124977422,
+        "run_of_max": 7,
+        "runs_with_value": 20
+      },
+      "echo_ns_p99": {
+        "clock": "host",
+        "min": 2161403,
+        "run_of_min": 19,
+        "max": 2481359,
+        "run_of_max": 10,
+        "runs_with_value": 20
+      },
+      "echo_ns_max": {
+        "clock": "host",
+        "min": 2900917,
+        "run_of_min": 3,
+        "max": 122078504,
+        "run_of_max": 7,
+        "runs_with_value": 20
+      },
+      "missed_share_written_minus_echoed": {
+        "clock": "host",
+        "min": 3.6e-05,
+        "run_of_min": 19,
+        "max": 0.003164,
+        "run_of_max": 7,
+        "runs_with_value": 20
+      },
+      "skipped_share_seen_by_guest": {
+        "clock": "guest",
+        "min": 0.0,
+        "run_of_min": 1,
+        "max": 0.002946,
+        "run_of_max": 7,
+        "runs_with_value": 20
+      },
+      "answers_per_s": {
+        "clock": "host",
+        "min": 498.5,
+        "run_of_min": 7,
+        "max": 500.0,
+        "run_of_max": 19,
+        "runs_with_value": 20
+      },
+      "publisher_late_max_ns": {
+        "clock": "host",
+        "min": 946939,
+        "run_of_min": 3,
+        "max": 120081881,
+        "run_of_max": 7,
+        "runs_with_value": 20
+      }
+    },
+    "other": {
+      "restart_downtime_ns": {
+        "clock": "host",
+        "min": 1029232676,
+        "run_of_min": 3,
+        "max": 1076033337,
+        "run_of_max": 12,
+        "runs_with_value": 20
+      },
+      "restart_answer_gap_max_ns": {
+        "clock": "guest",
+        "min": 970031723,
+        "run_of_min": 2,
+        "max": 1121834263,
+        "run_of_max": 7,
+        "runs_with_value": 20
+      },
+      "wait_200ms_timeout_after_ms": {
+        "clock": "guest",
+        "min": 204.3,
+        "run_of_min": 17,
+        "max": 223.7,
+        "run_of_max": 6,
+        "runs_with_value": 20
+      },
+      "driver_death_error_after_ms": {
+        "clock": "guest",
+        "min": 6.9,
+        "run_of_min": 2,
+        "max": 25.8,
+        "run_of_max": 10,
+        "runs_with_value": 20
+      }
+    }
+  },
+  "notes": {
+    "host_sleeps": {
+      "meaning": "runs whose wall-clock time exceeded the host monotonic time by more than 10.0 s: the PC slept during the run, and the monotonic clock did not count (all of) the sleep",
+      "runs": [
+        {
+          "run": 4,
+          "result": "pass",
+          "wall_minus_monotonic_s": 66.1,
+          "run_host_monotonic_s": 195.8,
+          "started_utc": "2026-12-03T23:58:47Z"
+        },
+        {
+          "run": 5,
+          "result": "pass",
+          "wall_minus_monotonic_s": 227.3,
+          "run_host_monotonic_s": 196.5,
+          "started_utc": "2026-12-04T00:04:40Z"
+        },
+        {
+          "run": 10,
+          "result": "pass",
+          "wall_minus_monotonic_s": 31855.5,
+          "run_host_monotonic_s": 197.5,
+          "started_utc": "2026-12-04T00:32:29Z"
+        },
+        {
+          "run": 11,
+          "result": "pass",
+          "wall_minus_monotonic_s": 13.4,
+          "run_host_monotonic_s": 195.9,
+          "started_utc": "2026-12-04T09:28:56Z"
+        }
+      ],
+      "windows_standby_periods": {
+        "source": "Windows System log (Kernel-Power 506/507 and 42/107), read after the batch; UTC. 'seconds' is the whole standby period; the VM does not freeze for all of it (a run can even start inside one), so compare with the run's wall_minus_monotonic_s",
+        "overlapping_runs": [
+          {
+            "run": 4,
+            "result": "pass",
+            "seconds": 62,
+            "entered_utc": "2026-12-03T23:58:42Z",
+            "left_utc": "2026-12-03T23:59:44Z",
+            "reason": "lid closed"
+          },
+          {
+            "run": 5,
+            "result": "pass",
+            "seconds": 251,
+            "entered_utc": "2026-12-04T00:05:44Z",
+            "left_utc": "2026-12-04T00:09:55Z",
+            "reason": "idle timeout"
+          },
+          {
+            "run": 10,
+            "result": "pass",
+            "seconds": 31868,
+            "entered_utc": "2026-12-04T00:33:20Z",
+            "left_utc": "2026-12-04T09:24:28Z",
+            "reason": "lid closed; standby battery budget exceeded, then hibernation"
+          },
+          {
+            "run": 11,
+            "result": "pass",
+            "seconds": 26,
+            "entered_utc": "2026-12-04T09:31:42Z",
+            "left_utc": "2026-12-04T09:32:08Z",
+            "reason": "idle timeout"
+          },
+          {
+            "run": 12,
+            "result": "pass",
+            "seconds": 4,
+            "entered_utc": "2026-12-04T09:35:14Z",
+            "left_utc": "2026-12-04T09:35:18Z",
+            "reason": "idle timeout"
+          }
+        ]
+      }
+    },
+    "wall_vs_monotonic_clock": {
+      "meaning": "runs without a sleep: how much WSL's wall clock gained on its monotonic clock, in percent of the run. 'host' durations here use the monotonic (or perf_counter) clock. Which of the two clocks is off was not determined",
+      "percent_by_run": {
+        "1": 2.6,
+        "2": 3.0,
+        "3": 3.8,
+        "6": 3.0,
+        "7": 3.7,
+        "8": 2.6,
+        "9": 2.7,
+        "13": 0.3,
+        "14": 0.0,
+        "15": 0.0,
+        "16": 0.0,
+        "17": -0.0,
+        "18": 0.0,
+        "19": 0.0,
+        "20": 1.4
+      }
+    },
+    "pauses": {
+      "meaning": "longest stalls of the two echo runs of step 4 (the deliberate host restart of step 5 is not counted). Guest and host numbers are separate maxima on separate clocks, never subtracted. publisher_late is the host publisher's own worst wake-up lateness in that echo run; driver_tick_late is the guest driver's own worst lateness of its 1 ms tick",
+      "max_over_all_runs": {
+        "answer_gap_max_ns_guest": {
+          "value": 129123256,
+          "run": 12,
+          "echo_run": "echo_fifo50"
+        },
+        "echo_ns_max_host": {
+          "value": 127933740,
+          "run": 12,
+          "echo_run": "echo_fifo50"
+        }
+      },
+      "per_run_max": [
+        {
+          "run": 1,
+          "answer_gap_max_ns_guest": 3692583,
+          "echo_ns_max_host": 2953476
+        },
+        {
+          "run": 2,
+          "answer_gap_max_ns_guest": 4550334,
+          "echo_ns_max_host": 3062249
+        },
+        {
+          "run": 3,
+          "answer_gap_max_ns_guest": 3895970,
+          "echo_ns_max_host": 2900917
+        },
+        {
+          "run": 4,
+          "answer_gap_max_ns_guest": 18933633,
+          "echo_ns_max_host": 19230463
+        },
+        {
+          "run": 5,
+          "answer_gap_max_ns_guest": 6576570,
+          "echo_ns_max_host": 7076624
+        },
+        {
+          "run": 6,
+          "answer_gap_max_ns_guest": 86069746,
+          "echo_ns_max_host": 81970543
+        },
+        {
+          "run": 7,
+          "answer_gap_max_ns_guest": 124964215,
+          "echo_ns_max_host": 122078504
+        },
+        {
+          "run": 8,
+          "answer_gap_max_ns_guest": 6971601,
+          "echo_ns_max_host": 6437680
+        },
+        {
+          "run": 9,
+          "answer_gap_max_ns_guest": 4970033,
+          "echo_ns_max_host": 4325203
+        },
+        {
+          "run": 10,
+          "answer_gap_max_ns_guest": 17279711,
+          "echo_ns_max_host": 17275465
+        },
+        {
+          "run": 11,
+          "answer_gap_max_ns_guest": 17893320,
+          "echo_ns_max_host": 4886190
+        },
+        {
+          "run": 12,
+          "answer_gap_max_ns_guest": 129123256,
+          "echo_ns_max_host": 127933740
+        },
+        {
+          "run": 13,
+          "answer_gap_max_ns_guest": 126299864,
+          "echo_ns_max_host": 126679369
+        },
+        {
+          "run": 14,
+          "answer_gap_max_ns_guest": 4657415,
+          "echo_ns_max_host": 3121687
+        },
+        {
+          "run": 15,
+          "answer_gap_max_ns_guest": 16043955,
+          "echo_ns_max_host": 15734355
+        },
+        {
+          "run": 16,
+          "answer_gap_max_ns_guest": 32106310,
+          "echo_ns_max_host": 32081777
+        },
+        {
+          "run": 17,
+          "answer_gap_max_ns_guest": 4097433,
+          "echo_ns_max_host": 3967799
+        },
+        {
+          "run": 18,
+          "answer_gap_max_ns_guest": 16749914,
+          "echo_ns_max_host": 15538629
+        },
+        {
+          "run": 19,
+          "answer_gap_max_ns_guest": 3968062,
+          "echo_ns_max_host": 3175869
+        },
+        {
+          "run": 20,
+          "answer_gap_max_ns_guest": 17225739,
+          "echo_ns_max_host": 8640401
+        }
+      ],
+      "five_largest_by_answer_gap": [
+        {
+          "run": 12,
+          "echo_run": "echo_fifo50",
+          "answer_gap_max_ns_guest": 129123256,
+          "echo_ns_max_host": 127933740,
+          "publisher_late_max_ns_host": 126021363,
+          "driver_tick_late_max_ns_guest": 102194472,
+          "driver_interarrival_max_ns_guest": 129122197
+        },
+        {
+          "run": 13,
+          "echo_run": "echo_fifo50",
+          "answer_gap_max_ns_guest": 126299864,
+          "echo_ns_max_host": 126679369,
+          "publisher_late_max_ns_host": 124787810,
+          "driver_tick_late_max_ns_guest": 2474671,
+          "driver_interarrival_max_ns_guest": 126324299
+        },
+        {
+          "run": 7,
+          "echo_run": "echo_default_priority",
+          "answer_gap_max_ns_guest": 124964215,
+          "echo_ns_max_host": 122078504,
+          "publisher_late_max_ns_host": 120081881,
+          "driver_tick_late_max_ns_guest": 15081479,
+          "driver_interarrival_max_ns_guest": 124977422
+        },
+        {
+          "run": 6,
+          "echo_run": "echo_default_priority",
+          "answer_gap_max_ns_guest": 86069746,
+          "echo_ns_max_host": 81970543,
+          "publisher_late_max_ns_host": 80001099,
+          "driver_tick_late_max_ns_guest": 8775188,
+          "driver_interarrival_max_ns_guest": 86076079
+        },
+        {
+          "run": 16,
+          "echo_run": "echo_fifo50",
+          "answer_gap_max_ns_guest": 32106310,
+          "echo_ns_max_host": 32081777,
+          "publisher_late_max_ns_host": 30163360,
+          "driver_tick_late_max_ns_guest": 2013983,
+          "driver_interarrival_max_ns_guest": 32099059
+        }
+      ]
+    }
+  },
+  "summary_code_commit": "086e689",
+  "per_run": [
+    {
+      "run": 1,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-03T23:44:02Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.12353515625,
+      "host_seconds": 195.1,
+      "wall_minus_monotonic_s": 5.0,
+      "load_1m_end": 0.369140625,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/devp/run-01.json",
+      "metrics": {
+        "echo_fifo50": {
+          "answer_gap_p99_ns_le": 3010000,
+          "answer_gap_max_ns": 3611630,
+          "driver_tick_late_max_ns": 1718443,
+          "driver_interarrival_max_ns": 3608270,
+          "echo_ns_p99": 2189252,
+          "echo_ns_max": 2930862,
+          "missed_share_written_minus_echoed": 0.000145,
+          "skipped_share_seen_by_guest": 7.3e-05,
+          "answers_per_s": 499.9,
+          "publisher_late_max_ns": 1058275
+        },
+        "echo_default_priority": {
+          "answer_gap_p99_ns_le": 3020000,
+          "answer_gap_max_ns": 3692583,
+          "driver_tick_late_max_ns": 1044555,
+          "driver_interarrival_max_ns": 3693226,
+          "echo_ns_p99": 2180873,
+          "echo_ns_max": 2953476,
+          "missed_share_written_minus_echoed": 7.3e-05,
+          "skipped_share_seen_by_guest": 0.0,
+          "answers_per_s": 500.0,
+          "publisher_late_max_ns": 1082438
+        },
+        "other": {
+          "restart_downtime_ns": 1032504113,
+          "restart_answer_gap_max_ns": 1072752621,
+          "wait_200ms_timeout_after_ms": 211.2,
+          "driver_death_error_after_ms": 12.7
+        }
+      }
+    },
+    {
+      "run": 2,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-03T23:48:50Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.31005859375,
+      "host_seconds": 204.0,
+      "wall_minus_monotonic_s": 6.1,
+      "load_1m_end": 0.29248046875,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/devp/run-02.json",
+      "metrics": {
+        "echo_fifo50": {
+          "answer_gap_p99_ns_le": 2750000,
+          "answer_gap_max_ns": 4550334,
+          "driver_tick_late_max_ns": 1773817,
+          "driver_interarrival_max_ns": 4547935,
+          "echo_ns_p99": 2320763,
+          "echo_ns_max": 3062249,
+          "missed_share_written_minus_echoed": 0.000255,
+          "skipped_share_seen_by_guest": 0.000109,
+          "answers_per_s": 499.9,
+          "publisher_late_max_ns": 1210739
+        },
+        "echo_default_priority": {
+          "answer_gap_p99_ns_le": 2720000,
+          "answer_gap_max_ns": 4252124,
+          "driver_tick_late_max_ns": 2280976,
+          "driver_interarrival_max_ns": 4254435,
+          "echo_ns_p99": 2336111,
+          "echo_ns_max": 3000091,
+          "missed_share_written_minus_echoed": 0.0004,
+          "skipped_share_seen_by_guest": 0.000218,
+          "answers_per_s": 499.8,
+          "publisher_late_max_ns": 1038857
+        },
+        "other": {
+          "restart_downtime_ns": 1030585488,
+          "restart_answer_gap_max_ns": 970031723,
+          "wait_200ms_timeout_after_ms": 210.4,
+          "driver_death_error_after_ms": 6.9
+        }
+      }
+    },
+    {
+      "run": 3,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-03T23:53:53Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.2080078125,
+      "host_seconds": 193.9,
+      "wall_minus_monotonic_s": 7.4,
+      "load_1m_end": 0.32275390625,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/devp/run-03.json",
+      "metrics": {
+        "echo_fifo50": {
+          "answer_gap_p99_ns_le": 3020000,
+          "answer_gap_max_ns": 3720477,
+          "driver_tick_late_max_ns": 1314420,
+          "driver_interarrival_max_ns": 3720096,
+          "echo_ns_p99": 2169061,
+          "echo_ns_max": 2594153,
+          "missed_share_written_minus_echoed": 3.6e-05,
+          "skipped_share_seen_by_guest": 0.0,
+          "answers_per_s": 500.0,
+          "publisher_late_max_ns": 637236
+        },
+        "echo_default_priority": {
+          "answer_gap_p99_ns_le": 3050000,
+          "answer_gap_max_ns": 3895970,
+          "driver_tick_late_max_ns": 1869130,
+          "driver_interarrival_max_ns": 3881982,
+          "echo_ns_p99": 2249420,
+          "echo_ns_max": 2900917,
+          "missed_share_written_minus_echoed": 0.000182,
+          "skipped_share_seen_by_guest": 3.6e-05,
+          "answers_per_s": 499.9,
+          "publisher_late_max_ns": 946939
+        },
+        "other": {
+          "restart_downtime_ns": 1029232676,
+          "restart_answer_gap_max_ns": 1022063705,
+          "wait_200ms_timeout_after_ms": 212.0,
+          "driver_death_error_after_ms": 12.8
+        }
+      }
+    },
+    {
+      "run": 4,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-03T23:58:47Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.21240234375,
+      "host_seconds": 195.8,
+      "wall_minus_monotonic_s": 66.1,
+      "load_1m_end": 0.5712890625,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/devp/run-04.json",
+      "metrics": {
+        "echo_fifo50": {
+          "answer_gap_p99_ns_le": 3040000,
+          "answer_gap_max_ns": 5480143,
+          "driver_tick_late_max_ns": 3575868,
+          "driver_interarrival_max_ns": 5225902,
+          "echo_ns_p99": 2344418,
+          "echo_ns_max": 4950346,
+          "missed_share_written_minus_echoed": 0.001273,
+          "skipped_share_seen_by_guest": 0.000982,
+          "answers_per_s": 499.4,
+          "publisher_late_max_ns": 3002514
+        },
+        "echo_default_priority": {
+          "answer_gap_p99_ns_le": 3080000,
+          "answer_gap_max_ns": 18933633,
+          "driver_tick_late_max_ns": 14228697,
+          "driver_interarrival_max_ns": 18940765,
+          "echo_ns_p99": 2328527,
+          "echo_ns_max": 19230463,
+          "missed_share_written_minus_echoed": 0.001855,
+          "skipped_share_seen_by_guest": 0.001527,
+          "answers_per_s": 499.1,
+          "publisher_late_max_ns": 17253911
+        },
+        "other": {
+          "restart_downtime_ns": 1067028625,
+          "restart_answer_gap_max_ns": 1066753589,
+          "wait_200ms_timeout_after_ms": 221.9,
+          "driver_death_error_after_ms": 25.4
+        }
+      }
+    },
+    {
+      "run": 5,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T00:04:40Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.30322265625,
+      "host_seconds": 196.5,
+      "wall_minus_monotonic_s": 227.3,
+      "load_1m_end": 0.58935546875,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/devp/run-05.json",
+      "metrics": {
+        "echo_fifo50": {
+          "answer_gap_p99_ns_le": 3030000,
+          "answer_gap_max_ns": 6576570,
+          "driver_tick_late_max_ns": 7038073,
+          "driver_interarrival_max_ns": 6578068,
+          "echo_ns_p99": 2316969,
+          "echo_ns_max": 7076624,
+          "missed_share_written_minus_echoed": 0.001164,
+          "skipped_share_seen_by_guest": 0.000836,
+          "answers_per_s": 499.4,
+          "publisher_late_max_ns": 5099736
+        },
+        "echo_default_priority": {
+          "answer_gap_p99_ns_le": 3020000,
+          "answer_gap_max_ns": 4059532,
+          "driver_tick_late_max_ns": 7411917,
+          "driver_interarrival_max_ns": 4050411,
+          "echo_ns_p99": 2274008,
+          "echo_ns_max": 3522886,
+          "missed_share_written_minus_echoed": 0.000691,
+          "skipped_share_seen_by_guest": 0.000327,
+          "answers_per_s": 499.7,
+          "publisher_late_max_ns": 1522950
+        },
+        "other": {
+          "restart_downtime_ns": 1037378539,
+          "restart_answer_gap_max_ns": 1030781677,
+          "wait_200ms_timeout_after_ms": 213.6,
+          "driver_death_error_after_ms": 23.7
+        }
+      }
+    },
+    {
+      "run": 6,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T00:13:14Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.2802734375,
+      "host_seconds": 194.5,
+      "wall_minus_monotonic_s": 5.8,
+      "load_1m_end": 0.2705078125,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/devp/run-06.json",
+      "metrics": {
+        "echo_fifo50": {
+          "answer_gap_p99_ns_le": 3080000,
+          "answer_gap_max_ns": 4743712,
+          "driver_tick_late_max_ns": 2886455,
+          "driver_interarrival_max_ns": 4738311,
+          "echo_ns_p99": 2278288,
+          "echo_ns_max": 4195905,
+          "missed_share_written_minus_echoed": 0.0008,
+          "skipped_share_seen_by_guest": 0.000473,
+          "answers_per_s": 499.6,
+          "publisher_late_max_ns": 2206190
+        },
+        "echo_default_priority": {
+          "answer_gap_p99_ns_le": 3060000,
+          "answer_gap_max_ns": 86069746,
+          "driver_tick_late_max_ns": 8775188,
+          "driver_interarrival_max_ns": 86076079,
+          "echo_ns_p99": 2308636,
+          "echo_ns_max": 81970543,
+          "missed_share_written_minus_echoed": 0.001927,
+          "skipped_share_seen_by_guest": 0.001746,
+          "answers_per_s": 499.1,
+          "publisher_late_max_ns": 80001099
+        },
+        "other": {
+          "restart_downtime_ns": 1033655539,
+          "restart_answer_gap_max_ns": 1091770639,
+          "wait_200ms_timeout_after_ms": 223.7,
+          "driver_death_error_after_ms": 18.3
+        }
+      }
+    },
+    {
+      "run": 7,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T00:18:06Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.20556640625,
+      "host_seconds": 191.4,
+      "wall_minus_monotonic_s": 7.0,
+      "load_1m_end": 0.37060546875,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/devp/run-07.json",
+      "metrics": {
+        "echo_fifo50": {
+          "answer_gap_p99_ns_le": 3140000,
+          "answer_gap_max_ns": 5035147,
+          "driver_tick_late_max_ns": 2650557,
+          "driver_interarrival_max_ns": 4842192,
+          "echo_ns_p99": 2285317,
+          "echo_ns_max": 3658109,
+          "missed_share_written_minus_echoed": 0.000727,
+          "skipped_share_seen_by_guest": 0.0004,
+          "answers_per_s": 499.7,
+          "publisher_late_max_ns": 1698244
+        },
+        "echo_default_priority": {
+          "answer_gap_p99_ns_le": 3120000,
+          "answer_gap_max_ns": 124964215,
+          "driver_tick_late_max_ns": 15081479,
+          "driver_interarrival_max_ns": 124977422,
+          "echo_ns_p99": 2273825,
+          "echo_ns_max": 122078504,
+          "missed_share_written_minus_echoed": 0.003164,
+          "skipped_share_seen_by_guest": 0.002946,
+          "answers_per_s": 498.5,
+          "publisher_late_max_ns": 120081881
+        },
+        "other": {
+          "restart_downtime_ns": 1057236910,
+          "restart_answer_gap_max_ns": 1121834263,
+          "wait_200ms_timeout_after_ms": 216.5,
+          "driver_death_error_after_ms": 21.8
+        }
+      }
+    },
+    {
+      "run": 8,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T00:22:52Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.08740234375,
+      "host_seconds": 192.2,
+      "wall_minus_monotonic_s": 5.0,
+      "load_1m_end": 0.302734375,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/devp/run-08.json",
+      "metrics": {
+        "echo_fifo50": {
+          "answer_gap_p99_ns_le": 3120000,
+          "answer_gap_max_ns": 5402663,
+          "driver_tick_late_max_ns": 2837087,
+          "driver_interarrival_max_ns": 5401744,
+          "echo_ns_p99": 2233304,
+          "echo_ns_max": 3775056,
+          "missed_share_written_minus_echoed": 0.000582,
+          "skipped_share_seen_by_guest": 0.000182,
+          "answers_per_s": 499.7,
+          "publisher_late_max_ns": 1995853
+        },
+        "echo_default_priority": {
+          "answer_gap_p99_ns_le": 3110000,
+          "answer_gap_max_ns": 6971601,
+          "driver_tick_late_max_ns": 3529141,
+          "driver_interarrival_max_ns": 6976116,
+          "echo_ns_p99": 2294927,
+          "echo_ns_max": 6437680,
+          "missed_share_written_minus_echoed": 0.000909,
+          "skipped_share_seen_by_guest": 0.000436,
+          "answers_per_s": 499.6,
+          "publisher_late_max_ns": 4461462
+        },
+        "other": {
+          "restart_downtime_ns": 1055231831,
+          "restart_answer_gap_max_ns": 1054971155,
+          "wait_200ms_timeout_after_ms": 219.8,
+          "driver_death_error_after_ms": 16.8
+        }
+      }
+    },
+    {
+      "run": 9,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T00:27:37Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.28369140625,
+      "host_seconds": 195.8,
+      "wall_minus_monotonic_s": 5.3,
+      "load_1m_end": 0.80712890625,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/devp/run-09.json",
+      "metrics": {
+        "echo_fifo50": {
+          "answer_gap_p99_ns_le": 3040000,
+          "answer_gap_max_ns": 4420948,
+          "driver_tick_late_max_ns": 2541403,
+          "driver_interarrival_max_ns": 4417237,
+          "echo_ns_p99": 2322238,
+          "echo_ns_max": 4325203,
+          "missed_share_written_minus_echoed": 0.000618,
+          "skipped_share_seen_by_guest": 0.000291,
+          "answers_per_s": 499.7,
+          "publisher_late_max_ns": 2369067
+        },
+        "echo_default_priority": {
+          "answer_gap_p99_ns_le": 3020000,
+          "answer_gap_max_ns": 4970033,
+          "driver_tick_late_max_ns": 2081023,
+          "driver_interarrival_max_ns": 4971073,
+          "echo_ns_p99": 2224677,
+          "echo_ns_max": 4110538,
+          "missed_share_written_minus_echoed": 0.000509,
+          "skipped_share_seen_by_guest": 0.000291,
+          "answers_per_s": 499.8,
+          "publisher_late_max_ns": 2103446
+        },
+        "other": {
+          "restart_downtime_ns": 1064018544,
+          "restart_answer_gap_max_ns": 1068477282,
+          "wait_200ms_timeout_after_ms": 214.1,
+          "driver_death_error_after_ms": 19.8
+        }
+      }
+    },
+    {
+      "run": 10,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T00:32:29Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.3759765625,
+      "host_seconds": 197.5,
+      "wall_minus_monotonic_s": 31855.5,
+      "load_1m_end": 0.3134765625,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/devp/run-10.json",
+      "metrics": {
+        "echo_fifo50": {
+          "answer_gap_p99_ns_le": 3020000,
+          "answer_gap_max_ns": 17279711,
+          "driver_tick_late_max_ns": 15603965,
+          "driver_interarrival_max_ns": 17114970,
+          "echo_ns_p99": 2247889,
+          "echo_ns_max": 17275465,
+          "missed_share_written_minus_echoed": 0.001564,
+          "skipped_share_seen_by_guest": 0.001491,
+          "answers_per_s": 499.2,
+          "publisher_late_max_ns": 15258407
+        },
+        "echo_default_priority": {
+          "answer_gap_p99_ns_le": 3360000,
+          "answer_gap_max_ns": 4971752,
+          "driver_tick_late_max_ns": 3098830,
+          "driver_interarrival_max_ns": 4916995,
+          "echo_ns_p99": 2481359,
+          "echo_ns_max": 3517295,
+          "missed_share_written_minus_echoed": 0.002873,
+          "skipped_share_seen_by_guest": 0.002291,
+          "answers_per_s": 498.6,
+          "publisher_late_max_ns": 1562996
+        },
+        "other": {
+          "restart_downtime_ns": 1059101165,
+          "restart_answer_gap_max_ns": 1034794278,
+          "wait_200ms_timeout_after_ms": 222.6,
+          "driver_death_error_after_ms": 25.8
+        }
+      }
+    },
+    {
+      "run": 11,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T09:28:56Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.1787109375,
+      "host_seconds": 195.9,
+      "wall_minus_monotonic_s": 13.4,
+      "load_1m_end": 0.294921875,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/devp/run-11.json",
+      "metrics": {
+        "echo_fifo50": {
+          "answer_gap_p99_ns_le": 3050000,
+          "answer_gap_max_ns": 17893320,
+          "driver_tick_late_max_ns": 17053944,
+          "driver_interarrival_max_ns": 17912633,
+          "echo_ns_p99": 2293211,
+          "echo_ns_max": 4199384,
+          "missed_share_written_minus_echoed": 0.002218,
+          "skipped_share_seen_by_guest": 0.001855,
+          "answers_per_s": 498.9,
+          "publisher_late_max_ns": 2529296
+        },
+        "echo_default_priority": {
+          "answer_gap_p99_ns_le": 3040000,
+          "answer_gap_max_ns": 6388711,
+          "driver_tick_late_max_ns": 4555019,
+          "driver_interarrival_max_ns": 6322927,
+          "echo_ns_p99": 2331219,
+          "echo_ns_max": 4886190,
+          "missed_share_written_minus_echoed": 0.001127,
+          "skipped_share_seen_by_guest": 0.000945,
+          "answers_per_s": 499.5,
+          "publisher_late_max_ns": 3130278
+        },
+        "other": {
+          "restart_downtime_ns": 1057335606,
+          "restart_answer_gap_max_ns": 1081788537,
+          "wait_200ms_timeout_after_ms": 215.8,
+          "driver_death_error_after_ms": 15.6
+        }
+      }
+    },
+    {
+      "run": 12,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T09:33:53Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.208984375,
+      "host_seconds": 192.6,
+      "wall_minus_monotonic_s": 1.2,
+      "load_1m_end": 0.71923828125,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/devp/run-12.json",
+      "metrics": {
+        "echo_fifo50": {
+          "answer_gap_p99_ns_le": 3100000,
+          "answer_gap_max_ns": 129123256,
+          "driver_tick_late_max_ns": 102194472,
+          "driver_interarrival_max_ns": 129122197,
+          "echo_ns_p99": 2348274,
+          "echo_ns_max": 127933740,
+          "missed_share_written_minus_echoed": 0.005418,
+          "skipped_share_seen_by_guest": 0.0052,
+          "answers_per_s": 497.3,
+          "publisher_late_max_ns": 126021363
+        },
+        "echo_default_priority": {
+          "answer_gap_p99_ns_le": 3170000,
+          "answer_gap_max_ns": 7915819,
+          "driver_tick_late_max_ns": 5529009,
+          "driver_interarrival_max_ns": 7935002,
+          "echo_ns_p99": 2362828,
+          "echo_ns_max": 7003647,
+          "missed_share_written_minus_echoed": 0.001527,
+          "skipped_share_seen_by_guest": 0.001127,
+          "answers_per_s": 499.3,
+          "publisher_late_max_ns": 5145591
+        },
+        "other": {
+          "restart_downtime_ns": 1076033337,
+          "restart_answer_gap_max_ns": 1103825348,
+          "wait_200ms_timeout_after_ms": 221.3,
+          "driver_death_error_after_ms": 24.4
+        }
+      }
+    },
+    {
+      "run": 13,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T09:38:36Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.29638671875,
+      "host_seconds": 198.5,
+      "wall_minus_monotonic_s": 0.5,
+      "load_1m_end": 0.82470703125,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/devp/run-13.json",
+      "metrics": {
+        "echo_fifo50": {
+          "answer_gap_p99_ns_le": 3030000,
+          "answer_gap_max_ns": 126299864,
+          "driver_tick_late_max_ns": 2474671,
+          "driver_interarrival_max_ns": 126324299,
+          "echo_ns_p99": 2254254,
+          "echo_ns_max": 126679369,
+          "missed_share_written_minus_echoed": 0.002873,
+          "skipped_share_seen_by_guest": 0.002582,
+          "answers_per_s": 498.6,
+          "publisher_late_max_ns": 124787810
+        },
+        "echo_default_priority": {
+          "answer_gap_p99_ns_le": 2970000,
+          "answer_gap_max_ns": 15814501,
+          "driver_tick_late_max_ns": 15495172,
+          "driver_interarrival_max_ns": 15824287,
+          "echo_ns_p99": 2274698,
+          "echo_ns_max": 15767395,
+          "missed_share_written_minus_echoed": 0.000727,
+          "skipped_share_seen_by_guest": 0.000545,
+          "answers_per_s": 499.7,
+          "publisher_late_max_ns": 13883517
+        },
+        "other": {
+          "restart_downtime_ns": 1065212436,
+          "restart_answer_gap_max_ns": 1041846846,
+          "wait_200ms_timeout_after_ms": 211.7,
+          "driver_death_error_after_ms": 14.4
+        }
+      }
+    },
+    {
+      "run": 14,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T10:48:18Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.23291015625,
+      "host_seconds": 194.7,
+      "wall_minus_monotonic_s": 0.0,
+      "load_1m_end": 0.18310546875,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/devp/run-14.json",
+      "metrics": {
+        "echo_fifo50": {
+          "answer_gap_p99_ns_le": 3080000,
+          "answer_gap_max_ns": 4204739,
+          "driver_tick_late_max_ns": 2371958,
+          "driver_interarrival_max_ns": 4208606,
+          "echo_ns_p99": 2335613,
+          "echo_ns_max": 3121687,
+          "missed_share_written_minus_echoed": 0.000545,
+          "skipped_share_seen_by_guest": 0.000327,
+          "answers_per_s": 499.7,
+          "publisher_late_max_ns": 1251504
+        },
+        "echo_default_priority": {
+          "answer_gap_p99_ns_le": 3050000,
+          "answer_gap_max_ns": 4657415,
+          "driver_tick_late_max_ns": 2354919,
+          "driver_interarrival_max_ns": 4655862,
+          "echo_ns_p99": 2331802,
+          "echo_ns_max": 2998725,
+          "missed_share_written_minus_echoed": 0.0004,
+          "skipped_share_seen_by_guest": 0.000218,
+          "answers_per_s": 499.8,
+          "publisher_late_max_ns": 1154605
+        },
+        "other": {
+          "restart_downtime_ns": 1032645163,
+          "restart_answer_gap_max_ns": 1026999227,
+          "wait_200ms_timeout_after_ms": 212.2,
+          "driver_death_error_after_ms": 13.0
+        }
+      }
+    },
+    {
+      "run": 15,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T10:53:00Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.23193359375,
+      "host_seconds": 193.9,
+      "wall_minus_monotonic_s": 0.0,
+      "load_1m_end": 0.5576171875,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/devp/run-15.json",
+      "metrics": {
+        "echo_fifo50": {
+          "answer_gap_p99_ns_le": 3100000,
+          "answer_gap_max_ns": 16043955,
+          "driver_tick_late_max_ns": 2491380,
+          "driver_interarrival_max_ns": 16045296,
+          "echo_ns_p99": 2389302,
+          "echo_ns_max": 15734355,
+          "missed_share_written_minus_echoed": 0.001236,
+          "skipped_share_seen_by_guest": 0.000836,
+          "answers_per_s": 499.4,
+          "publisher_late_max_ns": 13762253
+        },
+        "echo_default_priority": {
+          "answer_gap_p99_ns_le": 3040000,
+          "answer_gap_max_ns": 4076039,
+          "driver_tick_late_max_ns": 1987261,
+          "driver_interarrival_max_ns": 4076210,
+          "echo_ns_p99": 2324220,
+          "echo_ns_max": 2911277,
+          "missed_share_written_minus_echoed": 0.000327,
+          "skipped_share_seen_by_guest": 7.3e-05,
+          "answers_per_s": 499.9,
+          "publisher_late_max_ns": 984580
+        },
+        "other": {
+          "restart_downtime_ns": 1030166299,
+          "restart_answer_gap_max_ns": 1052997886,
+          "wait_200ms_timeout_after_ms": 211.9,
+          "driver_death_error_after_ms": 13.5
+        }
+      }
+    },
+    {
+      "run": 16,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T10:57:42Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.1904296875,
+      "host_seconds": 197.3,
+      "wall_minus_monotonic_s": 0.0,
+      "load_1m_end": 0.23291015625,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/devp/run-16.json",
+      "metrics": {
+        "echo_fifo50": {
+          "answer_gap_p99_ns_le": 3020000,
+          "answer_gap_max_ns": 32106310,
+          "driver_tick_late_max_ns": 2013983,
+          "driver_interarrival_max_ns": 32099059,
+          "echo_ns_p99": 2288577,
+          "echo_ns_max": 32081777,
+          "missed_share_written_minus_echoed": 0.000691,
+          "skipped_share_seen_by_guest": 0.000618,
+          "answers_per_s": 499.7,
+          "publisher_late_max_ns": 30163360
+        },
+        "echo_default_priority": {
+          "answer_gap_p99_ns_le": 3010000,
+          "answer_gap_max_ns": 4262765,
+          "driver_tick_late_max_ns": 1918028,
+          "driver_interarrival_max_ns": 4226313,
+          "echo_ns_p99": 2329756,
+          "echo_ns_max": 2927241,
+          "missed_share_written_minus_echoed": 0.000291,
+          "skipped_share_seen_by_guest": 0.000182,
+          "answers_per_s": 499.9,
+          "publisher_late_max_ns": 1046418
+        },
+        "other": {
+          "restart_downtime_ns": 1031576075,
+          "restart_answer_gap_max_ns": 1026947749,
+          "wait_200ms_timeout_after_ms": 211.4,
+          "driver_death_error_after_ms": 13.2
+        }
+      }
+    },
+    {
+      "run": 17,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T11:02:26Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.169921875,
+      "host_seconds": 197.6,
+      "wall_minus_monotonic_s": -0.0,
+      "load_1m_end": 0.1884765625,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/devp/run-17.json",
+      "metrics": {
+        "echo_fifo50": {
+          "answer_gap_p99_ns_le": 3000000,
+          "answer_gap_max_ns": 4097433,
+          "driver_tick_late_max_ns": 2174504,
+          "driver_interarrival_max_ns": 4083417,
+          "echo_ns_p99": 2222521,
+          "echo_ns_max": 3186559,
+          "missed_share_written_minus_echoed": 0.000109,
+          "skipped_share_seen_by_guest": 7.3e-05,
+          "answers_per_s": 500.0,
+          "publisher_late_max_ns": 1220619
+        },
+        "echo_default_priority": {
+          "answer_gap_p99_ns_le": 3000000,
+          "answer_gap_max_ns": 4015686,
+          "driver_tick_late_max_ns": 1671686,
+          "driver_interarrival_max_ns": 4023096,
+          "echo_ns_p99": 2214676,
+          "echo_ns_max": 3967799,
+          "missed_share_written_minus_echoed": 0.000182,
+          "skipped_share_seen_by_guest": 7.3e-05,
+          "answers_per_s": 499.9,
+          "publisher_late_max_ns": 998670
+        },
+        "other": {
+          "restart_downtime_ns": 1037598487,
+          "restart_answer_gap_max_ns": 1031974590,
+          "wait_200ms_timeout_after_ms": 204.3,
+          "driver_death_error_after_ms": 13.0
+        }
+      }
+    },
+    {
+      "run": 18,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T11:07:12Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.15087890625,
+      "host_seconds": 197.3,
+      "wall_minus_monotonic_s": 0.0,
+      "load_1m_end": 0.244140625,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/devp/run-18.json",
+      "metrics": {
+        "echo_fifo50": {
+          "answer_gap_p99_ns_le": 2990000,
+          "answer_gap_max_ns": 3744898,
+          "driver_tick_late_max_ns": 3040418,
+          "driver_interarrival_max_ns": 3746604,
+          "echo_ns_p99": 2169109,
+          "echo_ns_max": 4156945,
+          "missed_share_written_minus_echoed": 7.3e-05,
+          "skipped_share_seen_by_guest": 3.6e-05,
+          "answers_per_s": 500.0,
+          "publisher_late_max_ns": 2195310
+        },
+        "echo_default_priority": {
+          "answer_gap_p99_ns_le": 3000000,
+          "answer_gap_max_ns": 16749914,
+          "driver_tick_late_max_ns": 14678117,
+          "driver_interarrival_max_ns": 16572609,
+          "echo_ns_p99": 2189633,
+          "echo_ns_max": 15538629,
+          "missed_share_written_minus_echoed": 0.000327,
+          "skipped_share_seen_by_guest": 0.000255,
+          "answers_per_s": 499.9,
+          "publisher_late_max_ns": 13578645
+        },
+        "other": {
+          "restart_downtime_ns": 1032493832,
+          "restart_answer_gap_max_ns": 1026994492,
+          "wait_200ms_timeout_after_ms": 207.5,
+          "driver_death_error_after_ms": 13.2
+        }
+      }
+    },
+    {
+      "run": 19,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T11:11:57Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.2197265625,
+      "host_seconds": 196.0,
+      "wall_minus_monotonic_s": 0.0,
+      "load_1m_end": 0.23828125,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/devp/run-19.json",
+      "metrics": {
+        "echo_fifo50": {
+          "answer_gap_p99_ns_le": 3000000,
+          "answer_gap_max_ns": 3852220,
+          "driver_tick_late_max_ns": 1661274,
+          "driver_interarrival_max_ns": 3840716,
+          "echo_ns_p99": 2171683,
+          "echo_ns_max": 3118650,
+          "missed_share_written_minus_echoed": 0.000109,
+          "skipped_share_seen_by_guest": 3.6e-05,
+          "answers_per_s": 500.0,
+          "publisher_late_max_ns": 1150137
+        },
+        "echo_default_priority": {
+          "answer_gap_p99_ns_le": 3000000,
+          "answer_gap_max_ns": 3968062,
+          "driver_tick_late_max_ns": 1484508,
+          "driver_interarrival_max_ns": 3964780,
+          "echo_ns_p99": 2161403,
+          "echo_ns_max": 3175869,
+          "missed_share_written_minus_echoed": 3.6e-05,
+          "skipped_share_seen_by_guest": 0.0,
+          "answers_per_s": 500.0,
+          "publisher_late_max_ns": 1221726
+        },
+        "other": {
+          "restart_downtime_ns": 1031363435,
+          "restart_answer_gap_max_ns": 1018026782,
+          "wait_200ms_timeout_after_ms": 213.2,
+          "driver_death_error_after_ms": 13.8
+        }
+      }
+    },
+    {
+      "run": 20,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T11:16:41Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.23583984375,
+      "host_seconds": 192.1,
+      "wall_minus_monotonic_s": 2.7,
+      "load_1m_end": 0.3251953125,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/devp/run-20.json",
+      "metrics": {
+        "echo_fifo50": {
+          "answer_gap_p99_ns_le": 3060000,
+          "answer_gap_max_ns": 3861997,
+          "driver_tick_late_max_ns": 1840717,
+          "driver_interarrival_max_ns": 3857723,
+          "echo_ns_p99": 2288488,
+          "echo_ns_max": 3000857,
+          "missed_share_written_minus_echoed": 0.000145,
+          "skipped_share_seen_by_guest": 0.0,
+          "answers_per_s": 499.9,
+          "publisher_late_max_ns": 1052735
+        },
+        "echo_default_priority": {
+          "answer_gap_p99_ns_le": 3100000,
+          "answer_gap_max_ns": 17225739,
+          "driver_tick_late_max_ns": 14750952,
+          "driver_interarrival_max_ns": 17219279,
+          "echo_ns_p99": 2295097,
+          "echo_ns_max": 8640401,
+          "missed_share_written_minus_echoed": 0.000545,
+          "skipped_share_seen_by_guest": 0.000436,
+          "answers_per_s": 499.7,
+          "publisher_late_max_ns": 6676709
+        },
+        "other": {
+          "restart_downtime_ns": 1032243524,
+          "restart_answer_gap_max_ns": 1053949812,
+          "wait_200ms_timeout_after_ms": 212.7,
+          "driver_death_error_after_ms": 12.9
+        }
+      }
+    }
+  ]
+}

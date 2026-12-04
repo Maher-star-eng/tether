@@ -1,0 +1,694 @@
+{
+  "label": "QEMU/KVM nested in WSL2 (Ubuntu 24.04 on Windows 11 Hyper-V)",
+  "suite": "tools/wdtctl/run_wdt_qemu.py",
+  "rules": "module docstring of tools/campaign/repeat_qemu_suites.py; the suite's own docstring for its steps and pass rules",
+  "runs_requested": 20,
+  "runs": 20,
+  "passed": 20,
+  "failed": 0,
+  "result": "20 of 20",
+  "failed_runs": [],
+  "stopped_early": null,
+  "git_commit": "0c6ee05",
+  "uncommitted_changes_in_sources": "",
+  "commits_in_run_jsons": [
+    "0c6ee05"
+  ],
+  "qemu_version": [
+    "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)"
+  ],
+  "sdp_version": [
+    "8.0.6"
+  ],
+  "guest_uname": [
+    "QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64"
+  ],
+  "binaries_sha256": {
+    "sha256_wdt-i6300esb": [
+      "6e904f8c5ca10239f4933131c0d49f29cd0f1723de06016e45b05f8a2df7f6d7"
+    ],
+    "sha256_wdtctl": [
+      "b39280a8cbf9d7af2c0f851a2c2d78d8c454cb0189a58de98edc22d2a62d98d1"
+    ]
+  },
+  "image_sha256": {
+    "ifs.bin": "96ce62999fbfdf48f94f0e7e2200ef8c6d91c2848cf133306c9f3fc8770426d7",
+    "disk-qemu": "aa6337e2b3fe84aa13e299f68446b827562d05468e3b5d446f09f2f38d216b8b",
+    "disk-qemu.vmdk": "a7c67dbe41313359142106a7abcbde5d7bc3b5e6c25098c6b0c60a2bef68b5d3"
+  },
+  "batch_started_utc": "2026-12-03T23:42:32Z",
+  "summary_written_utc": "2026-12-04T11:23:17Z",
+  "host": {
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "python": "3.12.3",
+    "cpus": 20,
+    "note": "load averages are WSL only; Windows-side load is not captured"
+  },
+  "clock_rule": "every number is on one clock, named in 'clocks' (CLOCK-01); guest timings are comparisons only, the guest clock runs fast against the host",
+  "clocks": {
+    "wdt": {
+      "kick_hold_kicks": "count",
+      "kick_hold_run_s": "host",
+      "bite_after_enable_ms": "host",
+      "bite_after_driver_kill_ms": "host",
+      "qmp_watchdog_to_reset_ms_step7": "host",
+      "reset_to_startup_complete_s_step7": "host",
+      "last_waiting_line_ms_step7": "guest"
+    }
+  },
+  "min_and_max_over_runs": {
+    "wdt": {
+      "kick_hold_kicks": {
+        "clock": "count",
+        "min": 47,
+        "run_of_min": 4,
+        "max": 50,
+        "run_of_max": 20,
+        "runs_with_value": 20
+      },
+      "kick_hold_run_s": {
+        "clock": "host",
+        "min": 4.71,
+        "run_of_min": 8,
+        "max": 5.32,
+        "run_of_max": 7,
+        "runs_with_value": 20
+      },
+      "bite_after_enable_ms": {
+        "clock": "host",
+        "min": 995.6,
+        "run_of_min": 11,
+        "max": 1009.5,
+        "run_of_max": 16,
+        "runs_with_value": 20
+      },
+      "bite_after_driver_kill_ms": {
+        "clock": "host",
+        "min": 993.7,
+        "run_of_min": 18,
+        "max": 1004.1,
+        "run_of_max": 15,
+        "runs_with_value": 20
+      },
+      "qmp_watchdog_to_reset_ms_step7": {
+        "clock": "host",
+        "min": 5.7,
+        "run_of_min": 15,
+        "max": 90.4,
+        "run_of_max": 14,
+        "runs_with_value": 20
+      },
+      "reset_to_startup_complete_s_step7": {
+        "clock": "host",
+        "min": 19.1,
+        "run_of_min": 9,
+        "max": 21.5,
+        "run_of_max": 1,
+        "runs_with_value": 20
+      },
+      "last_waiting_line_ms_step7": {
+        "clock": "guest",
+        "min": 908,
+        "run_of_min": 16,
+        "max": 1065,
+        "run_of_max": 1,
+        "runs_with_value": 20
+      }
+    }
+  },
+  "notes": {
+    "host_sleeps": {
+      "meaning": "runs whose wall-clock time exceeded the host monotonic time by more than 10.0 s: the PC slept during the run, and the monotonic clock did not count (all of) the sleep",
+      "runs": [
+        {
+          "run": 11,
+          "result": "pass",
+          "wall_minus_monotonic_s": 45.1,
+          "run_host_monotonic_s": 88.8,
+          "started_utc": "2026-12-04T09:26:42Z"
+        },
+        {
+          "run": 14,
+          "result": "pass",
+          "wall_minus_monotonic_s": 3894.3,
+          "run_host_monotonic_s": 88.6,
+          "started_utc": "2026-12-04T09:41:55Z"
+        }
+      ],
+      "windows_standby_periods": {
+        "source": "Windows System log (Kernel-Power 506/507 and 42/107), read after the batch; UTC. 'seconds' is the whole standby period; the VM does not freeze for all of it (a run can even start inside one), so compare with the run's wall_minus_monotonic_s",
+        "overlapping_runs": [
+          {
+            "run": 4,
+            "result": "pass",
+            "seconds": 62,
+            "entered_utc": "2026-12-03T23:58:42Z",
+            "left_utc": "2026-12-03T23:59:44Z",
+            "reason": "lid closed"
+          },
+          {
+            "run": 11,
+            "result": "pass",
+            "seconds": 55,
+            "entered_utc": "2026-12-04T09:27:43Z",
+            "left_utc": "2026-12-04T09:28:38Z",
+            "reason": "idle timeout"
+          },
+          {
+            "run": 14,
+            "result": "pass",
+            "seconds": 3902,
+            "entered_utc": "2026-12-04T09:42:14Z",
+            "left_utc": "2026-12-04T10:47:16Z",
+            "reason": "lid closed; standby battery budget exceeded"
+          }
+        ]
+      }
+    },
+    "wall_vs_monotonic_clock": {
+      "meaning": "runs without a sleep: how much WSL's wall clock gained on its monotonic clock, in percent of the run. 'host' durations here use the monotonic (or perf_counter) clock. Which of the two clocks is off was not determined",
+      "percent_by_run": {
+        "1": 0.9,
+        "2": 3.3,
+        "3": 4.2,
+        "5": 3.3,
+        "6": 2.2,
+        "7": 3.4,
+        "8": 2.0,
+        "9": 2.1,
+        "10": 2.8,
+        "12": 0.0,
+        "13": -0.0,
+        "15": -0.0,
+        "16": -0.0,
+        "17": 0.0,
+        "18": 0.5,
+        "19": 0.0,
+        "20": -0.0
+      }
+    }
+  },
+  "summary_code_commit": "086e689",
+  "per_run": [
+    {
+      "run": 1,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-03T23:42:32Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.08935546875,
+      "host_seconds": 88.6,
+      "wall_minus_monotonic_s": 0.8,
+      "load_1m_end": 0.12353515625,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/wdt/run-01.json",
+      "metrics": {
+        "wdt": {
+          "kick_hold_kicks": 50,
+          "kick_hold_run_s": 5.11,
+          "bite_after_enable_ms": 997.4,
+          "bite_after_driver_kill_ms": 997.6,
+          "qmp_watchdog_to_reset_ms_step7": 8.0,
+          "reset_to_startup_complete_s_step7": 21.5,
+          "last_waiting_line_ms_step7": 1065
+        }
+      }
+    },
+    {
+      "run": 2,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-03T23:47:22Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.369140625,
+      "host_seconds": 85.8,
+      "wall_minus_monotonic_s": 2.8,
+      "load_1m_end": 0.31005859375,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/wdt/run-02.json",
+      "metrics": {
+        "wdt": {
+          "kick_hold_kicks": 50,
+          "kick_hold_run_s": 5.11,
+          "bite_after_enable_ms": 998.0,
+          "bite_after_driver_kill_ms": 998.3,
+          "qmp_watchdog_to_reset_ms_step7": 6.6,
+          "reset_to_startup_complete_s_step7": 19.2,
+          "last_waiting_line_ms_step7": 1015
+        }
+      }
+    },
+    {
+      "run": 3,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-03T23:52:21Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.29248046875,
+      "host_seconds": 88.7,
+      "wall_minus_monotonic_s": 3.7,
+      "load_1m_end": 0.2080078125,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/wdt/run-03.json",
+      "metrics": {
+        "wdt": {
+          "kick_hold_kicks": 48,
+          "kick_hold_run_s": 5.11,
+          "bite_after_enable_ms": 997.3,
+          "bite_after_driver_kill_ms": 997.5,
+          "qmp_watchdog_to_reset_ms_step7": 6.1,
+          "reset_to_startup_complete_s_step7": 19.9,
+          "last_waiting_line_ms_step7": 920
+        }
+      }
+    },
+    {
+      "run": 4,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-03T23:57:14Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.32275390625,
+      "host_seconds": 88.7,
+      "wall_minus_monotonic_s": 3.7,
+      "load_1m_end": 0.21240234375,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/wdt/run-04.json",
+      "metrics": {
+        "wdt": {
+          "kick_hold_kicks": 47,
+          "kick_hold_run_s": 4.81,
+          "bite_after_enable_ms": 997.3,
+          "bite_after_driver_kill_ms": 997.9,
+          "qmp_watchdog_to_reset_ms_step7": 6.3,
+          "reset_to_startup_complete_s_step7": 19.9,
+          "last_waiting_line_ms_step7": 913
+        }
+      }
+    },
+    {
+      "run": 5,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T00:03:09Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.60595703125,
+      "host_seconds": 88.2,
+      "wall_minus_monotonic_s": 2.9,
+      "load_1m_end": 0.30322265625,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/wdt/run-05.json",
+      "metrics": {
+        "wdt": {
+          "kick_hold_kicks": 49,
+          "kick_hold_run_s": 5.22,
+          "bite_after_enable_ms": 998.5,
+          "bite_after_driver_kill_ms": 997.6,
+          "qmp_watchdog_to_reset_ms_step7": 16.2,
+          "reset_to_startup_complete_s_step7": 19.8,
+          "last_waiting_line_ms_step7": 938
+        }
+      }
+    },
+    {
+      "run": 6,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T00:11:44Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.58935546875,
+      "host_seconds": 87.7,
+      "wall_minus_monotonic_s": 1.9,
+      "load_1m_end": 0.2802734375,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/wdt/run-06.json",
+      "metrics": {
+        "wdt": {
+          "kick_hold_kicks": 49,
+          "kick_hold_run_s": 5.12,
+          "bite_after_enable_ms": 995.7,
+          "bite_after_driver_kill_ms": 998.1,
+          "qmp_watchdog_to_reset_ms_step7": 20.3,
+          "reset_to_startup_complete_s_step7": 20.1,
+          "last_waiting_line_ms_step7": 940
+        }
+      }
+    },
+    {
+      "run": 7,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T00:16:34Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.2705078125,
+      "host_seconds": 88.8,
+      "wall_minus_monotonic_s": 3.0,
+      "load_1m_end": 0.20556640625,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/wdt/run-07.json",
+      "metrics": {
+        "wdt": {
+          "kick_hold_kicks": 49,
+          "kick_hold_run_s": 5.32,
+          "bite_after_enable_ms": 996.3,
+          "bite_after_driver_kill_ms": 997.7,
+          "qmp_watchdog_to_reset_ms_step7": 19.4,
+          "reset_to_startup_complete_s_step7": 19.6,
+          "last_waiting_line_ms_step7": 927
+        }
+      }
+    },
+    {
+      "run": 8,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T00:21:25Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.37060546875,
+      "host_seconds": 85.3,
+      "wall_minus_monotonic_s": 1.7,
+      "load_1m_end": 0.08740234375,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/wdt/run-08.json",
+      "metrics": {
+        "wdt": {
+          "kick_hold_kicks": 49,
+          "kick_hold_run_s": 4.71,
+          "bite_after_enable_ms": 997.8,
+          "bite_after_driver_kill_ms": 998.2,
+          "qmp_watchdog_to_reset_ms_step7": 16.8,
+          "reset_to_startup_complete_s_step7": 19.6,
+          "last_waiting_line_ms_step7": 1021
+        }
+      }
+    },
+    {
+      "run": 9,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T00:26:09Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.302734375,
+      "host_seconds": 85.6,
+      "wall_minus_monotonic_s": 1.8,
+      "load_1m_end": 0.28369140625,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/wdt/run-09.json",
+      "metrics": {
+        "wdt": {
+          "kick_hold_kicks": 49,
+          "kick_hold_run_s": 5.02,
+          "bite_after_enable_ms": 996.0,
+          "bite_after_driver_kill_ms": 996.9,
+          "qmp_watchdog_to_reset_ms_step7": 15.7,
+          "reset_to_startup_complete_s_step7": 19.1,
+          "last_waiting_line_ms_step7": 917
+        }
+      }
+    },
+    {
+      "run": 10,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T00:30:58Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.80712890625,
+      "host_seconds": 88.4,
+      "wall_minus_monotonic_s": 2.5,
+      "load_1m_end": 0.3759765625,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/wdt/run-10.json",
+      "metrics": {
+        "wdt": {
+          "kick_hold_kicks": 49,
+          "kick_hold_run_s": 5.11,
+          "bite_after_enable_ms": 997.8,
+          "bite_after_driver_kill_ms": 996.8,
+          "qmp_watchdog_to_reset_ms_step7": 16.3,
+          "reset_to_startup_complete_s_step7": 20.1,
+          "last_waiting_line_ms_step7": 927
+        }
+      }
+    },
+    {
+      "run": 11,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T09:26:42Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.3134765625,
+      "host_seconds": 88.8,
+      "wall_minus_monotonic_s": 45.1,
+      "load_1m_end": 0.1787109375,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/wdt/run-11.json",
+      "metrics": {
+        "wdt": {
+          "kick_hold_kicks": 50,
+          "kick_hold_run_s": 5.23,
+          "bite_after_enable_ms": 995.6,
+          "bite_after_driver_kill_ms": 998.9,
+          "qmp_watchdog_to_reset_ms_step7": 16.6,
+          "reset_to_startup_complete_s_step7": 20.6,
+          "last_waiting_line_ms_step7": 921
+        }
+      }
+    },
+    {
+      "run": 12,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T09:32:25Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.294921875,
+      "host_seconds": 88.0,
+      "wall_minus_monotonic_s": 0.0,
+      "load_1m_end": 0.208984375,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/wdt/run-12.json",
+      "metrics": {
+        "wdt": {
+          "kick_hold_kicks": 50,
+          "kick_hold_run_s": 5.12,
+          "bite_after_enable_ms": 998.1,
+          "bite_after_driver_kill_ms": 998.1,
+          "qmp_watchdog_to_reset_ms_step7": 14.6,
+          "reset_to_startup_complete_s_step7": 20.2,
+          "last_waiting_line_ms_step7": 920
+        }
+      }
+    },
+    {
+      "run": 13,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T09:37:07Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.71923828125,
+      "host_seconds": 88.5,
+      "wall_minus_monotonic_s": -0.0,
+      "load_1m_end": 0.29638671875,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/wdt/run-13.json",
+      "metrics": {
+        "wdt": {
+          "kick_hold_kicks": 49,
+          "kick_hold_run_s": 4.92,
+          "bite_after_enable_ms": 997.8,
+          "bite_after_driver_kill_ms": 998.5,
+          "qmp_watchdog_to_reset_ms_step7": 16.9,
+          "reset_to_startup_complete_s_step7": 20.2,
+          "last_waiting_line_ms_step7": 923
+        }
+      }
+    },
+    {
+      "run": 14,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T09:41:55Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.82470703125,
+      "host_seconds": 88.6,
+      "wall_minus_monotonic_s": 3894.3,
+      "load_1m_end": 0.23291015625,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/wdt/run-14.json",
+      "metrics": {
+        "wdt": {
+          "kick_hold_kicks": 50,
+          "kick_hold_run_s": 5.11,
+          "bite_after_enable_ms": 997.3,
+          "bite_after_driver_kill_ms": 1000.9,
+          "qmp_watchdog_to_reset_ms_step7": 90.4,
+          "reset_to_startup_complete_s_step7": 20.8,
+          "last_waiting_line_ms_step7": 909
+        }
+      }
+    },
+    {
+      "run": 15,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T10:51:32Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.18310546875,
+      "host_seconds": 87.7,
+      "wall_minus_monotonic_s": -0.0,
+      "load_1m_end": 0.23193359375,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/wdt/run-15.json",
+      "metrics": {
+        "wdt": {
+          "kick_hold_kicks": 50,
+          "kick_hold_run_s": 5.14,
+          "bite_after_enable_ms": 998.0,
+          "bite_after_driver_kill_ms": 1004.1,
+          "qmp_watchdog_to_reset_ms_step7": 5.7,
+          "reset_to_startup_complete_s_step7": 20.2,
+          "last_waiting_line_ms_step7": 912
+        }
+      }
+    },
+    {
+      "run": 16,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T10:56:14Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.5576171875,
+      "host_seconds": 88.3,
+      "wall_minus_monotonic_s": -0.0,
+      "load_1m_end": 0.1904296875,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/wdt/run-16.json",
+      "metrics": {
+        "wdt": {
+          "kick_hold_kicks": 49,
+          "kick_hold_run_s": 5.03,
+          "bite_after_enable_ms": 1009.5,
+          "bite_after_driver_kill_ms": 998.0,
+          "qmp_watchdog_to_reset_ms_step7": 5.8,
+          "reset_to_startup_complete_s_step7": 20.1,
+          "last_waiting_line_ms_step7": 908
+        }
+      }
+    },
+    {
+      "run": 17,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T11:01:00Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.23291015625,
+      "host_seconds": 86.1,
+      "wall_minus_monotonic_s": 0.0,
+      "load_1m_end": 0.169921875,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/wdt/run-17.json",
+      "metrics": {
+        "wdt": {
+          "kick_hold_kicks": 50,
+          "kick_hold_run_s": 4.91,
+          "bite_after_enable_ms": 998.3,
+          "bite_after_driver_kill_ms": 997.8,
+          "qmp_watchdog_to_reset_ms_step7": 7.4,
+          "reset_to_startup_complete_s_step7": 19.2,
+          "last_waiting_line_ms_step7": 1019
+        }
+      }
+    },
+    {
+      "run": 18,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T11:05:44Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.1884765625,
+      "host_seconds": 87.8,
+      "wall_minus_monotonic_s": 0.4,
+      "load_1m_end": 0.15087890625,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/wdt/run-18.json",
+      "metrics": {
+        "wdt": {
+          "kick_hold_kicks": 50,
+          "kick_hold_run_s": 5.11,
+          "bite_after_enable_ms": 998.2,
+          "bite_after_driver_kill_ms": 993.7,
+          "qmp_watchdog_to_reset_ms_step7": 6.0,
+          "reset_to_startup_complete_s_step7": 19.9,
+          "last_waiting_line_ms_step7": 910
+        }
+      }
+    },
+    {
+      "run": 19,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T11:10:29Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.244140625,
+      "host_seconds": 88.0,
+      "wall_minus_monotonic_s": 0.0,
+      "load_1m_end": 0.2197265625,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/wdt/run-19.json",
+      "metrics": {
+        "wdt": {
+          "kick_hold_kicks": 50,
+          "kick_hold_run_s": 5.11,
+          "bite_after_enable_ms": 997.4,
+          "bite_after_driver_kill_ms": 997.7,
+          "qmp_watchdog_to_reset_ms_step7": 5.8,
+          "reset_to_startup_complete_s_step7": 20.0,
+          "last_waiting_line_ms_step7": 910
+        }
+      }
+    },
+    {
+      "run": 20,
+      "result": "pass",
+      "exit_code": 0,
+      "timed_out": false,
+      "started_utc": "2026-12-04T11:15:14Z",
+      "other_qemu_at_start": 0,
+      "load_1m_start": 0.23828125,
+      "host_seconds": 87.7,
+      "wall_minus_monotonic_s": -0.0,
+      "load_1m_end": 0.23583984375,
+      "stray_processes_killed": 0,
+      "run_json": "results/runs/wdt/run-20.json",
+      "metrics": {
+        "wdt": {
+          "kick_hold_kicks": 50,
+          "kick_hold_run_s": 5.23,
+          "bite_after_enable_ms": 997.2,
+          "bite_after_driver_kill_ms": 997.9,
+          "qmp_watchdog_to_reset_ms_step7": 5.9,
+          "reset_to_startup_complete_s_step7": 19.8,
+          "last_waiting_line_ms_step7": 909
+        }
+      }
+    }
+  ]
+}
