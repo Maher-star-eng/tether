@@ -42,6 +42,12 @@ B="$REPO/drivers/devp-ivshmem"
     -o "$OUT/test_bridge_core" "$B/test/test_bridge_core.c" "$B/bridge_core.c"
 "$OUT/test_bridge_core"
 
+echo "== C: flightctl core"
+F="$REPO/apps/flightctl"
+"$CC" -std=c11 -O2 -Wall -Wextra -Werror -Wconversion -I"$F" -I"$REPO/include" \
+    -o "$OUT/test_flightctl_core" "$F/test/test_flightctl_core.c" "$F/flightctl_core.c" "$F/hover_ctl.c" -lm
+"$OUT/test_flightctl_core"
+
 # host/sim, tools/ftti, and tools/video (renderer/e2e) use mujoco when installed; tests skip cleanly without it.
 for d in host/qmp host/bridge host/dashboard tools/killtest host/sim tools/ftti tools/video; do
     echo "== Python: $d"
