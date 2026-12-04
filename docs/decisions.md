@@ -61,6 +61,7 @@ After the gate, the plan's dates stand: evidence Dec 6–9 (work that does not n
 **CODELAB-01 (2026-12-03, decided by Maher): ENV-06 is the codelab's hook.** The title is about the watchdog, not "your first PCI driver"; working title "Why your QNX watchdog never fires". Before the write-up: pin down the exact SDP 8.0.6 call that issued the 32-bit config write (function name, header, library), and check whether a correct-width config-write API exists (assigned to the WSL2 session after GATE-01; result in `results/env06-cfg-width.json`). Required wording: "QEMU's i6300esb model only accepts exact-width config writes; this path widened them." It is never called a QNX PCI server bug.
 
 **REPO-01 (2026-12-03, decided by Maher): the repo stays private until Dec 10.** Before it goes public: (1) `git filter-repo` removes `docs/TETHER_PLAN.md` and every progress report (`docs/reports/`) from the whole history, while the commit history itself stays, because it shows the work was done during the hackathon; (2) the personal detail once in ENV-02 is removed from the whole history too, since a new commit alone does not remove it (the current text was reworded on Dec 3); (3) CLAUDE.md is audited for odds and rival names. On Dec 10 the repo goes public and the qnx/codelabs PR opens. The history rewrite needs a force-push, so Maher confirms it on the day.
+- **Update (2026-12-03, decided by Maher after progress report 4):** the clean-up with force-push is approved in principle for Dec 10; Maher is still asked on the day. Before it runs, a `git bundle create <file> --all` backup is written outside the repo and verified: a clone from the bundle must list the same branches and the same `main` commit as the repo.
 
 **PRESENT-01 (2026-12-03, decided by Maher): presentation rules, no new scope.**
 - The video and the README lead with tier 3: watchdog bite → QMP event → ESC safe state → descent → VM reset → "last reset: WATCHDOG" → flight resumes. Tiers 1 and 2 come after.
@@ -71,6 +72,66 @@ After the gate, the plan's dates stand: evidence Dec 6–9 (work that does not n
 - Every timing is labelled "QEMU/KVM nested in WSL2".
 - Judge mode gets a host-only replay path for judges who don't have QNX installed.
 - Devpost title: "TETHER: hardware-watchdog fault recovery for a QNX flight controller", with the line "Not related to himanshu748/tether-qnx."
+
+**SCHED-05 (2026-12-03, decided by Maher after progress report 4): GO for the flight controller on QNX.** Order:
+1. Two host pieces: the host bridge publishes frames at 500 Hz while the physics keeps its own step (GATE-01); a host reader moves the guest event ring (BRIDGE-04) into the JSONL log and the dashboard.
+2. `flightctl` on QNX.
+3. `kicker` + HAM.
+4. The full scripted demo for the Dec 8 gate (SCHED-04).
+
+The codelab draft is written in parallel by the manager session (CODELAB-02).
+
+**TEST-01 (2026-12-03, decided by Maher): test output is never filtered again, and every run keeps its full log.** Reason: in the host-test run for progress report 4, `host/sim` failed once and the cause was lost, because that run's output had been piped through `grep`.
+- `scripts/test-host.sh` writes its full output to `logs/test-host/<UTC time>.log` and runs the Python tests verbose, so the log names every test.
+- `scripts/loop-tests.sh -n N DIR` runs one test directory N times and keeps every run's log under `logs/loop/` (local and gitignored, like `results/raw/`).
+- The `host/sim` failure is looped (50 runs first) until it reproduces, then fixed. **It must be closed before the Dec 8 gate.**
+  - First loop (2026-12-04, 50 runs of `host/sim`): 49 passed. Run 38 failed in `test_12_smoke_dashboard_subprocess` (the dashboard never showed GUEST mode within the test's 6 s). It happened in the same second that Gemini was rewriting `host/bridge/abi.py`, which the dashboard loads, so it doesn't count as a clean repeat. The test now reports what the dashboard showed when it fails, and it is being looped on its own under load.
+- Found while setting this up: on the Windows box `python3` is the Microsoft Store stub and the default `python` has no MuJoCo, so the MuJoCo tests would skip and still pass. Both scripts now prefer the repo's `.venv` when it exists.
+
+**CLOCK-01 (2026-12-03, decided by Maher): one clock per number.**
+- Any timing that crosses from QNX to the host is measured on the host clock only, or converted to it through the `tether_sync` records. This covers fault → detection → bite → safe state → resume, and FDTI/FRTI/FTTI. (`sync.guest_mono_ns` is written by the guest at every 1 ms tick; the host pairs it with its own time when it reads it.)
+- Guest and host clocks are never mixed in one number.
+- Guest-only timings stay on the guest clock and are labelled so: loop period, CPU budget, kick spacing, wake-up lateness.
+- Every timing in a results JSON names its clock: `host`, `guest`, or `guest->host via sync`.
+- The host's event-ring reader stamps each guest record with the host time at which it read it (`t_mono_ns`, host clock). It keeps the guest's own stamp in a separate field (`t_guest_ns`) and never puts a guest time in `t_mono_ns`.
+- Reason: the guest clock ran 0.2–2.4 % fast against the host's (GATE-01), so a mixed number carries an unknown error.
+
+**THRESH-01 (2026-12-03; rule decided by Maher, values chosen by Claude): the kicker's and HAM's thresholds tolerate VM pauses.**
+- **Measured so far (QEMU/KVM nested in WSL2):**
+  - a 10 ms guest stall in the GATE-01 run;
+  - in the DEVP-01 60 s run at FIFO 50: longest gap between answers 4.7 ms (p99 3.1 ms), worst driver tick lateness 2.5 ms.
+- **Rule:**
+  - every threshold is at least 10× the worst pause seen;
+  - where one pause can inflate a single sample, a time window is judged instead of the sample.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `flightctl` `TETHER_WAIT_FRAME` timeout | 20 ms (10 frames) | On a timeout `flightctl` is still alive: it beats and logs `data_stale`, but computes nothing. "No data from the host" must not look like "controller dead". |
+| `flightctl` liveness beat to the kicker | every loop pass (new frame or timeout) | Same reason |
+| Kicker: beat too old | 100 ms | 10× the 10 ms pause, 21× the 4.7 ms gap |
+| Kicker: CPU budget blown | the control thread used more than 50 ms of CPU in the last 100 ms (50 %) | A VM pause while the thread runs is billed to it as CPU time, so a one-sample budget check would trip on a pause. One 10 ms pause adds 10 %; a runaway loop gives about 100 %. |
+| Kick period | 50 ms | 20 kicks per watchdog timeout |
+| Watchdog timeout, last kick to bite | 1 s | The value WDT-01's QEMU run used (bite at 993.9 ms) |
+| HAM heartbeat | period 50 ms; restart after 4 missed (about 200 ms) | 20× the pause, and well before the bite |
+
+- **Ordering check:**
+  - A hung `flightctl`: the kicker stops kicking at 100 ms, so the bite would come at about 1.1 s. HAM restarts `flightctl` at about 200 ms plus the restart time, and kicks resume when its beats come back. So a hang is a tier-2 HAM restart, not a bite, with about 0.9 s minus the restart time to spare.
+  - A whole-guest stall stops the kicker and HAM together, so the bite comes at most 1 s after the last kick (tier 3).
+- **Rechecks:**
+  - These values are checked against the longest pause in the unattended driver-suite runs (EVID-01) and in the gate runs. A pause longer than one fifth of a threshold raises that threshold before the gate.
+  - The exact meaning of HAM's heartbeat parameters (period and missed counts in `ham_attach_self()` / `ham_condition()`) is checked in the QNX 8.0 HAM docs before the kicker spec, and recorded in QNX-DOC.
+
+**EVID-01 (2026-12-03, decided by Maher): evidence, no new features.**
+- (a) Each driver's 11-step QNX suite (`tools/wdtctl/run_wdt_qemu.py`, `tools/tetherctl/run_devp_qemu.py`) runs about 20 times unattended, overnight. The result is reported as "N of N runs", and every run's JSON is kept.
+- (b) After the Dec 8 gate passes: 30 minutes of fault-free flight on QNX, counting false recoveries (HAM restarts, withheld kicks, bites, ESC safe-state entries), with a target of 0. The README calls it "negative control for the recovery system".
+
+**CODELAB-02 (2026-12-03, decided by Maher): the codelab draft starts now,** written by the manager session in parallel with `flightctl`. Hook: ENV-06. It explains why bypassing the PCI server for 0x60/0x68 is safe: only those two vendor-specific registers, written once at init, before the driver drops privileges. Wording rule unchanged (CODELAB-01).
+- **Checked against the driver (Claude, 2026-12-04): not true yet.** `wdt-i6300esb` maps the device's ECAM page once at start-up. But:
+  - it writes CONFIG (0x60) and LOCK (0x68) whenever `WDT_SET_TIMEOUT`, `WDT_ENABLE` or `WDT_DISABLE` is called, not only at init;
+  - its ECAM write helpers accept any offset in the 4 KB page, not just 0x60 and 0x68;
+  - it keeps the I/O privilege it took at start-up (`ThreadCtl(_NTO_TCTL_IO)`) and drops nothing.
+  
+  Until Maher decides between changing the driver and changing the sentence, the draft describes the driver as it is and marks the gap.
 
 **BUDGET-01 (2026-11-24, decided by Maher).** The zero-budget rule now allows credits included in Maher's Google Ultra subscription (for example Google Cloud credits). Nothing may bill beyond those credits: stop and ask first. Hardware and the QEMU/KVM-only rule are unchanged. CLAUDE.md section 1 updated.
 
@@ -274,8 +335,17 @@ No layout change; ABI version stays 1.
   - Guest: reads `tail` with acquire, copies the whole record (wrapping at the end of `buf`), then stores the new `head` with release. Without room for the whole record it writes nothing and counts a drop (`evring_drops`), so a record is never half-written.
   - Host: reads `head` with acquire, consumes up to it, then stores `tail`.
   - After a driver restart or a VM reset the guest continues from the existing `head`, so events written before a watchdog bite are still read by the host. If `head - tail` is out of range (corrupt), the guest sets `head = tail` and counts `evring_resets`.
-  - The host-side reader (ring into the JSONL log and the dashboard) is not written yet.
+  - **Host reader (2026-12-04; specified by Claude, written by Gemini, reviewed by Claude):** `abi.Bridge.read_events()` consumes whole records up to the last `'
+'`. It never writes `head` or `buf`, and leaves bytes after the last `'
+'` in the ring. A corrupt ring (`head - tail > TETHER_EVRING_SIZE`, or a full ring with no `'
+'`) is resynced with `tail = head`, logged as `EVRING_RESYNC` and counted. `abi.Bridge.write_event()` is the Python mirror of the guest producer, for tests and the fake guest.
+  - `sim_bridge` drains the ring on every physics step into the JSONL log. Fields follow CLOCK-01: `t_mono_ns` is the host read time, `t_guest_ns` is the guest's own stamp, and `t_guest_host_ns` is the guest stamp converted through `sync.guest_mono_ns`, only within 1 s of the sync sample (so never across a reboot) and accurate to about the 1 ms sync period. The host always sets `via: "evring"` and `sim_time_ns`. A line that isn't a JSON object becomes `GUEST_TEXT`. The dashboard shows the last 20 guest events.
 
+- **DECISION (ESC-03, guest command rate below the physics rate, 2026-12-04):** for QNX runs `sim_bridge --publish-every 2` publishes a frame every 2nd 1 ms physics step (500 Hz, GATE-01). The physics, ESC, QMP and fake watchdog still run every step, and the host never waits for the guest. Found while writing the spec: the ESC reset its arming count on every step without a new command, so at 500 Hz the drone would never have armed under QNX. The ESC now takes a command period (`cmd_period_ns`, 2 ms at 500 Hz) and an arming gap (`arm_gap_ns`):
+  - Arming (50 commands) and re-arming (200 commands) still count commands, so they take 100 ms and 400 ms at 500 Hz. The count restarts on an invalid command, on `safe_state_req`, or after more than `arm_gap_ns` without a fresh valid command.
+  - The default gap is 1.5 command periods, which reproduces the 1 kHz behaviour exactly (every existing test passes unchanged). At `--publish-every 2` the command-line default is 3 periods (6 ms), because DEVP-01 measured answer gaps up to 4.7 ms in normal running.
+  - `missed_frames` now counts host steps on which the guest's command was overdue (stale for at least one command period).
+  - Negative controls: 32 of 33 deliberate breakages of the new host code are caught. The one left (not clearing the last arming time on a mode change) can't change behaviour, because the count is already 0 after every transition.
 - **DECISION (ESC-02, fake watchdog):** for runs without QEMU (the Windows box, tests), `sim_bridge --fake-wdt-ms N` emulates the i6300esb on the host. It is logged as `src: "fake-wdt"`, and its numbers are never reported as watchdog measurements.
 
 ## DASH: host dashboard (2026-11-24)
