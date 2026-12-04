@@ -43,6 +43,10 @@ snippet="$IMAGE_DIR/local/snippets/system_files.custom"
     for tool in tools/probe/pci-probe tools/killtest/wdt-bite tools/killtest/shm-pingpong tools/killtest/clock-tick drivers/wdt-i6300esb/wdt-i6300esb tools/wdtctl/wdtctl drivers/devp-ivshmem/devp-ivshmem tools/tetherctl/tetherctl apps/flightctl/flightctl apps/seu-inject/seu-inject; do
         [ -f "$REPO/$tool" ] && echo "[perms=0755] bin/$(basename "$tool")=$REPO/$tool"
     done
+    # flightctl links libham.so.2, which the default image does not carry (goes to /system/lib).
+    if [ -f "$REPO/apps/flightctl/flightctl" ]; then
+        echo "[uid=0 gid=0 perms=0755] lib/libham.so.2=usr/lib/libham.so.2"
+    fi
 } >"$snippet"
 cd "$IMAGE_DIR"
 echo "build-image: building in $IMAGE_DIR"
