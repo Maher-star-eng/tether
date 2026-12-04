@@ -21,6 +21,11 @@ Clocks (CLOCK-01): every number in a summary names its clock, "guest" or "host";
 
 Usage, in the WSL clone after the drivers, tools and image are built:
   python3 tools/campaign/repeat_qemu_suites.py --runs 20
+  python3 tools/campaign/repeat_qemu_suites.py --runs 20 --summarise-only
+
+The summaries' "notes" (host sleeps, clock agreement, longest stalls) were added after the first counted batch
+had started; they are observations and change no pass or loop rule above. If logs/runs/windows-standby.json
+exists (a list of {"entered_utc", "left_utc", "reason"}), the notes also name the runs each period overlaps.
 
 Copyright 2026 The TETHER authors. SPDX-License-Identifier: Apache-2.0
 """
@@ -43,6 +48,7 @@ from typing import Any
 
 REPO = Path(__file__).resolve().parents[2]
 LABEL = "QEMU/KVM nested in WSL2 (Ubuntu 24.04 on Windows 11 Hyper-V)"
+SLEEP_NOTE_S = 10.0  # wall clock ahead of the monotonic clock by more than this: the host slept (a note only)
 IMAGE_FILES = ("ifs.bin", "disk-qemu", "disk-qemu.vmdk")  # what scripts/qemu-base.args boots from output/
 SUITES: dict[str, dict[str, Any]] = {
     "wdt": {"script": "tools/wdtctl/run_wdt_qemu.py", "optional_steps": ("11",),
@@ -130,6 +136,80 @@ def over_runs(suite: str, runs: list[dict[str, Any]]) -> dict[str, Any]:
             result[group][name] = {"clock": clock, "min": low[0], "run_of_min": low[1], "max": high[0],
                                    "run_of_max": high[1], "runs_with_value": len(values)}
     return result
+
+
+def epoch(stamp: str) -> float:
+    return datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+
+
+def sleep_notes(records: list[dict[str, Any]], standby: list[dict[str, str]]) -> dict[str, Any]:
+    slept = [r for r in records if (r.get("wall_minus_monotonic_s") or 0) > SLEEP_NOTE_S]
+    notes: dict[str, Any] = {"host_sleeps": {
+        "meaning": f"runs whose wall-clock time exceeded the host monotonic time by more than {SLEEP_NOTE_S} s: "
+                   "the PC slept during the run, and the monotonic clock did not count (all of) the sleep",
+        "runs": [{"run": r["run"], "result": r["result"], "wall_minus_monotonic_s": r["wall_minus_monotonic_s"],
+                  "run_host_monotonic_s": r.get("host_seconds"), "started_utc": r.get("started_utc")} for r in slept]}}
+    asleep = {r["run"] for r in slept}
+    if standby:
+        hits = []
+        for period in standby:
+            begin, end = epoch(period["entered_utc"]), epoch(period["left_utc"])
+            for r in records:
+                start = epoch(r["started_utc"])
+                stop = start + (r.get("host_seconds") or 0) + (r.get("wall_minus_monotonic_s") or 0)
+                if begin < stop and end > start:
+                    hits.append({"run": r["run"], "result": r["result"], "seconds": round(end - begin), **period})
+                    asleep.add(r["run"])
+        notes["host_sleeps"]["windows_standby_periods"] = {
+            "source": "Windows System log (Kernel-Power 506/507 and 42/107), read after the batch; UTC. 'seconds' is "
+                      "the whole standby period; the VM does not freeze for all of it (a run can even start inside "
+                      "one), so compare with the run's wall_minus_monotonic_s",
+            "overlapping_runs": hits}
+    notes["wall_vs_monotonic_clock"] = {
+        "meaning": "runs without a sleep: how much WSL's wall clock gained on its monotonic clock, in percent of "
+                   "the run. 'host' durations here use the monotonic (or perf_counter) clock. Which of the two "
+                   "clocks is off was not determined",
+        "percent_by_run": {str(r["run"]): round(100.0 * r["wall_minus_monotonic_s"] / r["host_seconds"], 1)
+                           for r in records
+                           if r["run"] not in asleep and r.get("host_seconds") and "wall_minus_monotonic_s" in r}}
+    return notes
+
+
+def notes_of(suite: str, records: list[dict[str, Any]], standby: list[dict[str, str]]) -> dict[str, Any]:
+    """Observations written next to the results. They decide nothing: no pass or loop rule reads them."""
+    notes = sleep_notes(records, standby)
+    if suite != "devp":
+        return notes
+    echo_runs = []
+    for r in records:
+        for group in DEVP_ECHO_BLOCKS:
+            m = (r.get("metrics") or {}).get(group, {})
+            if m.get("answer_gap_max_ns") is not None:
+                echo_runs.append({"run": r["run"], "echo_run": group,
+                                  "answer_gap_max_ns_guest": m["answer_gap_max_ns"],
+                                  "echo_ns_max_host": m.get("echo_ns_max"),
+                                  "publisher_late_max_ns_host": m.get("publisher_late_max_ns"),
+                                  "driver_tick_late_max_ns_guest": m.get("driver_tick_late_max_ns"),
+                                  "driver_interarrival_max_ns_guest": m.get("driver_interarrival_max_ns")})
+    names = ("answer_gap_max_ns_guest", "echo_ns_max_host")
+
+    def worst(items: list[dict[str, Any]], name: str) -> dict[str, Any] | None:
+        have = [e for e in items if e[name] is not None]
+        if not have:
+            return None
+        top = max(have, key=lambda e: e[name])
+        return {"value": top[name], "run": top["run"], "echo_run": top["echo_run"]}
+
+    notes["pauses"] = {
+        "meaning": "longest stalls of the two echo runs of step 4 (the deliberate host restart of step 5 is not "
+                   "counted). Guest and host numbers are separate maxima on separate clocks, never subtracted. "
+                   "publisher_late is the host publisher's own worst wake-up lateness in that echo run; "
+                   "driver_tick_late is the guest driver's own worst lateness of its 1 ms tick",
+        "max_over_all_runs": {n: worst(echo_runs, n) for n in names},
+        "per_run_max": [{"run": r["run"], **{n: (worst([e for e in echo_runs if e["run"] == r["run"]], n) or {})
+                                             .get("value") for n in names}} for r in records],
+        "five_largest_by_answer_gap": sorted(echo_runs, key=lambda e: -e["answer_gap_max_ns_guest"])[:5]}
+    return notes
 
 
 def failure_of(suite: str, data: dict[str, Any] | None, exit_code: int | None, timed_out: bool) -> dict[str, Any]:
@@ -395,9 +475,28 @@ class Batch:
                               "comparisons only, the guest clock runs fast against the host",
                 "clocks": clocks_of(key),
                 "min_and_max_over_runs": over_runs(key, records),
+                "notes": notes_of(key, records, load_json(self.logs / "windows-standby.json") or []),
+                "summary_code_commit": git("log", "-1", "--format=%h", "--", "tools/campaign/repeat_qemu_suites.py"),
                 "per_run": [{k: v for k, v in r.items() if k not in ("code", "versions", "failure")} for r in records],
             }
             save_json(self.results / f"{key}-qemu-x{self.runs}.json", summary)
+
+    def summarise_only(self) -> int:
+        """Rewrite the summaries from the per-run records of a batch; runs nothing and judges nothing again."""
+        info = load_json(self.logs / "batch.json")
+        if info is None:
+            print("no batch to summarise (logs/runs/batch.json is missing)")
+            return 2
+        for key in SUITES:
+            for number in range(1, self.runs + 1):
+                meta = load_json(self.logs / key / f"run-{number:02d}" / "meta.json")
+                if meta is not None:
+                    self.records[key].append(meta)
+            old = load_json(self.results / f"{key}-qemu-x{self.runs}.json")
+            self.stopped = self.stopped or (old or {}).get("stopped_early")
+            print(f"{key}: {sum(r['result'] == 'pass' for r in self.records[key])} of {len(self.records[key])} passed")
+        self.summarise(info)
+        return 0
 
     def go(self) -> int:
         problems = self.preflight()
@@ -426,7 +525,11 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--runs", type=int, default=20, help="runs of each suite")
     ap.add_argument("--run-timeout", type=float, default=900.0, help="seconds before a run is interrupted")
-    batch = Batch(ap.parse_args(argv))
+    ap.add_argument("--summarise-only", action="store_true", help="rewrite the summaries from the records; run nothing")
+    args = ap.parse_args(argv)
+    batch = Batch(args)
+    if args.summarise_only:
+        return batch.summarise_only()
 
     def on_term(*_: Any) -> None:
         raise KeyboardInterrupt
