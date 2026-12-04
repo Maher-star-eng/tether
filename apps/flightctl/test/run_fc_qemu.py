@@ -1,0 +1,983 @@
+#!/usr/bin/env python3
+"""flightctl on QNX in QEMU, scripted: the 11 steps of docs/decisions.md FC-02, run once.
+
+Boots the image through scripts/run-qemu.sh, drives the guest's serial console, runs `wdt-i6300esb` (never
+armed), `devp-ivshmem -g 1000`, `flightctl` and `seu-inject` from /system/bin, and runs the host simulator
+(`host/sim/sim_bridge.py --publish-every 2 --pace realtime --log --json --record-traj`, no fake guest) as
+the host side. No HAM and no kicker. U:G is 1000:1000 (qnxuser).
+
+Pass rules: the table in docs/decisions.md FC-02, copied here as checks. They are fixed before the run.
+  1   `flightctl -P 0` and `flightctl -H -h 999` exit 2
+  2   LEAST_PRIV ok:true, io_errno 1, wdt_errno 13; START uid U, sched "sporadic"; every flightctl record in
+      the host log has a non-null t_guest_host_ns
+  3   `flightctl -n 5` as root: LEAST_PRIV ok:false, wdt_errno 0; `wdtctl status`: armed 0
+  4   sim 45 s, `flightctl -n 60`: ESC reaches GUEST (armed_fresh_cmds) within 3 s of START (host clock);
+      at the sim's end final_pos within 0.10 m of (0,0,1), final_tilt_deg < 5, esc_mode GUEST, unsafe_cmds 0,
+      safe_entries 0, missed_frames <= 1 % of the steps after arming, evring_bad_json 0, evring_resyncs 0;
+      EXIT: budget_blown_windows 0, events_dropped 0
+  5   during step 4, pidin: control thread priority 40 sporadic, fault thread 20 FIFO
+  6   while flying, the three invalid seu-inject messages return ok:false errno 22; no FAULT_RX for them; the
+      flight continues (ESC GUEST, no safe entry)
+  7   overrun (id 10, 3000 ms, 1500 us): FAULT_RX and FAULT_OVERRUN_BEGIN fault_id 10; BUDGET_BLOWN (10,
+      tier 2) within 1.5 s of BEGIN (guest); FAULT_OVERRUN_END 2.9-3.3 s after BEGIN (guest); BUDGET_OK within
+      1.5 s of END (guest); the process is still running afterwards
+  8   seu bit 62 (id 20): SEU_FLIP then SEU_DETECTED (20, tier 1, check 1), ends by SIGABRT; restarted by
+      this script it flies again: within 0.10 m of (0,0,1) 10 s later. The same with bit 1982: check 2.
+      Reported only: bit 1600, detected or not
+  9   crash (id 30): ok:true; FAULT_RX and FAULT_CRASH (30, tier 1) in the host log; ends by SIGSEGV
+  10  hang (id 40): ok:true; FAULT_HANG (40, tier 2); 2 s later the process still exists and the simulator
+      receives no new commands (fresh_cmds does not rise); then this script kills it
+  11  (a) SIGTERM: EXIT with its counters, exit status 0. (b) while flying, devp-ivshmem is killed and
+      restarted 1 s later: DEVP_ERROR, then DATA_RESUMED within 2 s of the restart, without restarting
+      flightctl
+
+How the rules are measured here (also fixed before the run):
+  - Every flightctl instance runs with -v and its stderr goes to a file in the guest: the complete event list,
+    including what the event ring cannot carry to the host (DEVP_ERROR while the driver is gone, events written
+    when no simulator is reading). Host times and the host-log rules use the simulator's JSONL log. Times
+    between two flightctl events use their guest stamps (CLOCK-01).
+  - Every flightctl instance that gets past option parsing is started while a simulator reads the event ring.
+  - FAULT_RX carries tier null by design; the tier in a rule applies to the other event it names.
+  - "the flight continues" / "it flies again": besides the written conditions, new commands arrive
+    (fresh_cmds rises).
+  - "ends by SIGxxx": the guest shell's exit status is 128 + the signal number (SIGABRT 134, SIGSEGV 139).
+  - Step 5: one `pidin -P flightctl` snapshot 15 s after START, before any fault message; control thread =
+    tid 1 ("40s"), fault thread = tid 2 ("20f").
+  - Step 10: fresh_cmds of the first STATS at least 100 ms after FAULT_HANG against the first STATS at least
+    2000 ms after it (host clock).
+  - Step 11: SIGTERM is `slay` (its default); "devp-ivshmem is killed" is SIGKILL; "the restart" is the host
+    time at which this script sends the start command; DEVP_ERROR is read from flightctl's own output.
+
+At the first failed step the run stops; the steps after it are recorded as "not run". One JSON file with the
+versions and the raw evidence is written; the serial transcript, the simulator logs and the QMP log go to
+results/raw/. Timings are "QEMU/KVM nested in WSL2" numbers: comparisons, not benchmarks.
+
+Build first: `make -C apps/flightctl && make -C apps/seu-inject` (and the drivers and tools), then
+`./tether build`. Run with the Python that has MuJoCo: `.venv/bin/python apps/flightctl/test/run_fc_qemu.py`.
+Exit code 0 only if all 11 steps pass.
+
+Copyright 2026 The TETHER authors. SPDX-License-Identifier: Apache-2.0
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import math
+import mmap
+import os
+import platform
+import re
+import signal
+import struct
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any, Callable
+
+REPO = Path(__file__).resolve().parents[3]
+for sub in (("tools", "envcheck"), ("tools", "killtest"), ("tools", "wdtctl"), ("host", "qmp"), ("host", "bridge")):
+    sys.path.insert(0, str(REPO.joinpath(*sub)))
+import abi  # noqa: E402
+from run_a import TimedConsole  # noqa: E402
+from run_wdt_qemu import Qmp, Run, key_lines, last_event, sha256  # noqa: E402
+
+SIM_SCRIPT = REPO / "host" / "sim" / "sim_bridge.py"
+USER_ID, GROUP_ID = 1000, 1000
+REF = (0.0, 0.0, 1.0)
+
+ARM_WITHIN_MS = 3000.0
+POS_LIMIT_M = 0.10
+TILT_LIMIT_DEG = 5.0
+MAX_MISSED_SHARE = 0.01
+BLOWN_WITHIN_S = 1.5
+OVERRUN_END_WINDOW_S = (2.9, 3.3)
+OK_WITHIN_S = 1.5
+RESUME_WITHIN_S = 2.0
+SIGABRT_STATUS, SIGSEGV_STATUS = 134, 139
+EXIT_COUNTERS = ("frames", "timeouts", "stale_episodes", "budget_blown_windows", "events_dropped")
+INVALID_MESSAGES = ((1, "overrun", 0, 1500), (2, "crash", 5, None), (3, "seu", 2048, None))
+
+STEP_TITLES = {
+    "1": "bad options", "2": "start-up and least privilege", "3": "negative control: the self-check can fail",
+    "4": "hover from QNX", "5": "scheduling", "6": "fault message validation", "7": "overrun",
+    "8": "SEU detected, fail-stop", "9": "crash", "10": "hang", "11": "clean stop and driver restart",
+}
+
+Record = dict[str, Any]
+
+
+class StepFailed(Exception):
+    pass
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Pure helpers and checks (no guest, no simulator), so that they can be tried with made-up records.
+# ---------------------------------------------------------------------------------------------------------
+def fc(records: list[Record], event: str, **match: Any) -> list[Record]:
+    """flightctl records of one event that match the given fields."""
+    return [r for r in records if r.get("src") == "flightctl" and r.get("event") == event
+            and all(r.get(k) == v for k, v in match.items())]
+
+
+def first(records: list[Record]) -> Record:
+    return records[0] if records else {}
+
+
+def guest_seconds(a: Record, b: Record, key: str = "t_guest_ns") -> float | None:
+    """b - a on the guest clock, in seconds; None if either record or stamp is missing."""
+    if not a or not b or a.get(key) is None or b.get(key) is None:
+        return None
+    return (b[key] - a[key]) / 1e9
+
+
+def parse_events(text: str) -> list[Record]:
+    """The JSON lines in flightctl's own -v output; other lines (warnings, shell messages) are skipped."""
+    found = []
+    for line in text.splitlines():
+        at = line.find('{"t_mono_ns":')
+        if at < 0:
+            continue
+        try:
+            found.append(json.loads(line[at:].strip()))
+        except ValueError:
+            continue
+    return found
+
+
+def stale_episodes(events: list[Record]) -> list[Record]:
+    """DATA_STALE / DATA_RESUMED pairs from one instance's own event list (guest stamps)."""
+    episodes: list[Record] = []
+    begun: Record | None = None
+    for e in events:
+        if e.get("event") == "DATA_STALE":
+            begun = e
+        elif e.get("event") == "DATA_RESUMED":
+            episodes.append({"stale_t_guest_ns": begun.get("t_mono_ns") if begun else None,
+                             "resumed_t_guest_ns": e.get("t_mono_ns"), "stale_ms": e.get("stale_ms")})
+            begun = None
+    if begun is not None:
+        episodes.append({"stale_t_guest_ns": begun.get("t_mono_ns"), "resumed_t_guest_ns": None, "stale_ms": None})
+    return episodes
+
+
+def distance_m(qpos: list[float]) -> float:
+    return math.dist(qpos[:3], REF)
+
+
+def row_at(traj: list[Record], t_mono_ns: int, tolerance_ns: int = 50_000_000) -> Record:
+    """The trajectory row closest to a host time; {} if none lies within the tolerance."""
+    if not traj:
+        return {}
+    best = min(traj, key=lambda r: abs(r["t_mono_ns"] - t_mono_ns))
+    return best if abs(best["t_mono_ns"] - t_mono_ns) <= tolerance_ns else {}
+
+
+def pidin_threads(text: str, name: str = "flightctl") -> dict[tuple[int, int], tuple[int, str]]:
+    """{(pid, tid): (priority, policy letter)} from `pidin` lines of one program."""
+    rx = re.compile(r"^\s*(\d+)\s+(\d+)\s+\S*\b" + re.escape(name) + r"\s+(\d+)([a-z?])\s", re.M)
+    return {(int(m[1]), int(m[2])): (int(m[3]), m[4]) for m in rx.finditer(text)}
+
+
+def pids_of(pidin_arg_text: str, name: str) -> list[int]:
+    rx = re.compile(r"^\s*(\d+)\s+\S*\b" + re.escape(name) + r"(?=\s|$)", re.M)
+    return [int(m[1]) for m in rx.finditer(pidin_arg_text)]
+
+
+def check_step2(host: list[Record]) -> dict[str, bool]:
+    mine = [r for r in host if r.get("src") == "flightctl"]
+    lp, start = first(fc(host, "LEAST_PRIV")), first(fc(host, "START"))
+    return {
+        "least_priv_ok_true": lp.get("ok") is True,
+        "least_priv_io_errno_1_EPERM": lp.get("io_errno") == 1,
+        "least_priv_wdt_errno_13_EACCES": lp.get("wdt_errno") == 13,
+        "start_uid_is_the_test_user": start.get("uid") == USER_ID,
+        "start_sched_sporadic": start.get("sched") == "sporadic",
+        "every_flightctl_record_in_the_host_log_has_t_guest_host_ns":
+            bool(mine) and all(r.get("t_guest_host_ns") is not None for r in mine),
+    }
+
+
+def check_step3(host: list[Record], wdt_status: Record) -> dict[str, bool]:
+    lp = first(fc(host, "LEAST_PRIV"))
+    return {
+        "least_priv_ok_false": lp.get("ok") is False,
+        "least_priv_wdt_errno_0": lp.get("wdt_errno") == 0,
+        "watchdog_still_not_armed": wdt_status.get("armed") == 0,
+    }
+
+
+def check_step4(summary: Record, start: Record, arm: Record, exit_event: Record) -> tuple[dict[str, bool], Record]:
+    arm_ms = ((arm["t_mono_ns"] - start["t_mono_ns"]) / 1e6) if arm and start else None
+    after = (summary.get("steps", 0) - int(round(arm.get("sim_time_ns", 0) / 1e6))) if arm else 0
+    missed = summary.get("missed_frames")
+    pos = summary.get("final_pos")
+    dist = distance_m(pos) if pos else None
+    checks = {
+        "esc_GUEST_by_armed_fresh_cmds_within_3_s_of_START":
+            arm.get("reason") == "armed_fresh_cmds" and arm_ms is not None and arm_ms <= ARM_WITHIN_MS,
+        "final_pos_within_0_10_m_of_the_reference": dist is not None and dist <= POS_LIMIT_M,
+        "final_tilt_under_5_deg": summary.get("final_tilt_deg") is not None
+                                  and summary["final_tilt_deg"] < TILT_LIMIT_DEG,
+        "esc_mode_GUEST": summary.get("esc_mode") == "GUEST",
+        "unsafe_cmds_0": summary.get("unsafe_cmds") == 0,
+        "safe_entries_0": summary.get("safe_entries") == 0,
+        "missed_frames_at_most_1_percent_of_steps_after_arming":
+            missed is not None and after > 0 and missed <= MAX_MISSED_SHARE * after,
+        "evring_bad_json_0": summary.get("evring_bad_json") == 0,
+        "evring_resyncs_0": summary.get("evring_resyncs") == 0,
+        "EXIT_budget_blown_windows_0": exit_event.get("budget_blown_windows") == 0,
+        "EXIT_events_dropped_0": exit_event.get("events_dropped") == 0,
+    }
+    info = {"arm_after_start_ms_host": None if arm_ms is None else round(arm_ms, 1),
+            "final_distance_m": None if dist is None else round(dist, 4), "steps_after_arming": after,
+            "missed_share": round(missed / after, 6) if missed is not None and after > 0 else None}
+    return checks, info
+
+
+def check_step5(threads: dict[tuple[int, int], tuple[int, str]]) -> dict[str, bool]:
+    by_tid = {tid: v for (_, tid), v in threads.items()}
+    return {
+        "one_process": len({pid for pid, _ in threads}) == 1,
+        "control_thread_priority_40_sporadic": by_tid.get(1) == (40, "s"),
+        "fault_thread_priority_20_fifo": by_tid.get(2) == (20, "f"),
+    }
+
+
+def check_step7(host: list[Record], still_running: bool) -> tuple[dict[str, bool], Record]:
+    rx = first(fc(host, "FAULT_RX", fault_id=10))
+    begin = first(fc(host, "FAULT_OVERRUN_BEGIN", fault_id=10))
+    blown = first(fc(host, "BUDGET_BLOWN", fault_id=10, tier=2))
+    end = first(fc(host, "FAULT_OVERRUN_END"))
+    ok = first([r for r in fc(host, "BUDGET_OK") if end and r.get("t_guest_ns", 0) >= end.get("t_guest_ns", 0)])
+    to_blown, to_end, to_ok = guest_seconds(begin, blown), guest_seconds(begin, end), guest_seconds(end, ok)
+    checks = {
+        "FAULT_RX_fault_id_10": bool(rx),
+        "FAULT_OVERRUN_BEGIN_fault_id_10": bool(begin),
+        "BUDGET_BLOWN_id_10_tier_2_within_1_5_s_of_BEGIN": to_blown is not None and 0 <= to_blown <= BLOWN_WITHIN_S,
+        "FAULT_OVERRUN_END_2_9_to_3_3_s_after_BEGIN":
+            to_end is not None and OVERRUN_END_WINDOW_S[0] <= to_end <= OVERRUN_END_WINDOW_S[1],
+        "BUDGET_OK_within_1_5_s_of_END": to_ok is not None and 0 <= to_ok <= OK_WITHIN_S,
+        "process_still_running_afterwards": still_running,
+    }
+    info = {"begin_to_BUDGET_BLOWN_s_guest": to_blown, "begin_to_END_s_guest": to_end,
+            "end_to_BUDGET_OK_s_guest": to_ok, "cpu_permille_blown": blown.get("cpu_permille"),
+            "cpu_permille_ok": ok.get("cpu_permille")}
+    return checks, info
+
+
+def check_seu(host: list[Record], fault_id: int, bit: int, check: int, status: int | None) -> dict[str, bool]:
+    flips = fc(host, "SEU_FLIP", fault_id=fault_id, bit=bit)
+    found = fc(host, "SEU_DETECTED", fault_id=fault_id, tier=1, check=check)
+    order = bool(flips) and bool(found) and host.index(flips[0]) < host.index(found[0])
+    return {
+        f"bit_{bit}_SEU_FLIP": bool(flips),
+        f"bit_{bit}_SEU_DETECTED_tier_1_check_{check}_after_the_flip": order,
+        f"bit_{bit}_ends_by_SIGABRT": status == SIGABRT_STATUS,
+    }
+
+
+def check_flies_again(row: Record, fresh_before: int, fresh_after: int, label: str) -> dict[str, bool]:
+    return {
+        f"{label}_new_commands_arrive": fresh_after > fresh_before,
+        f"{label}_within_0_10_m_10_s_after_restart": bool(row) and distance_m(row["qpos"]) <= POS_LIMIT_M,
+    }
+
+
+def check_step9(result: Record, host: list[Record], status: int | None) -> dict[str, bool]:
+    return {
+        "seu_inject_ok_true": result.get("ok") is True,
+        "FAULT_RX_fault_id_30_in_the_host_log": bool(fc(host, "FAULT_RX", fault_id=30)),
+        "FAULT_CRASH_id_30_tier_1_in_the_host_log": bool(fc(host, "FAULT_CRASH", fault_id=30, tier=1)),
+        "ends_by_SIGSEGV": status == SIGSEGV_STATUS,
+    }
+
+
+def stats_after(records: list[Record], t_mono_ns: int) -> Record:
+    """The first STATS record at least at this host time."""
+    return first([r for r in records if r.get("event") == "STATS" and r.get("t_mono_ns", 0) >= t_mono_ns])
+
+
+def check_step10(result: Record, hang: Record, a: Record, b: Record, exists: bool) -> dict[str, bool]:
+    return {
+        "seu_inject_ok_true": result.get("ok") is True,
+        "FAULT_HANG_id_40_tier_2": hang.get("fault_id") == 40 and hang.get("tier") == 2,
+        "process_still_exists_2_s_later": exists,
+        "fresh_cmds_does_not_rise": bool(a) and bool(b) and b.get("fresh_cmds") == a.get("fresh_cmds"),
+    }
+
+
+def check_step11a(status: int | None, exit_event: Record) -> dict[str, bool]:
+    return {
+        "a_EXIT_with_its_counters": all(isinstance(exit_event.get(k), int) for k in EXIT_COUNTERS),
+        "a_exit_status_0": status == 0,
+    }
+
+
+def check_step11b(own: list[Record], host: list[Record], t_restart_ns: int, pid_start: int | None,
+                  pids_after: list[int]) -> tuple[dict[str, bool], Record]:
+    names = [e.get("event") for e in own]
+    err_at = names.index("DEVP_ERROR") if "DEVP_ERROR" in names else None
+    resumed_later = err_at is not None and "DATA_RESUMED" in names[err_at + 1:]
+    resumed = first([r for r in fc(host, "DATA_RESUMED") if r.get("t_mono_ns", 0) >= t_restart_ns])
+    seconds = (resumed["t_mono_ns"] - t_restart_ns) / 1e9 if resumed else None
+    checks = {
+        "b_DEVP_ERROR": err_at is not None,
+        "b_DATA_RESUMED_after_DEVP_ERROR": resumed_later,
+        "b_DATA_RESUMED_within_2_s_of_the_restart": seconds is not None and seconds <= RESUME_WITHIN_S,
+        "b_flightctl_not_restarted": pid_start is not None and pids_after == [pid_start],
+    }
+    info = {"restart_to_DATA_RESUMED_s_host": None if seconds is None else round(seconds, 3),
+            "stale_ms_reported": resumed.get("stale_ms")}
+    return checks, info
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Host side: shared memory and simulator
+# ---------------------------------------------------------------------------------------------------------
+def drain_ring(shm: str) -> list[str]:
+    """Read what is left in the event ring (events written while no simulator was running)."""
+    with open(shm, "r+b") as f, mmap.mmap(f.fileno(), 0) as mm:
+        if struct.unpack_from("<I", mm, 0)[0] == 0 and struct.unpack_from("<I", mm, abi.OFF_EVRING)[0] == 0:
+            return []
+        bridge = abi.Bridge(mm)
+        try:
+            return [r.decode("utf-8", errors="replace") for r in bridge.read_events().records]
+        finally:
+            bridge.release()
+
+
+def repair_host_seq(shm: str) -> bool:
+    """A simulator stopped by a signal in the middle of a write leaves host_seq odd; finish that write."""
+    with open(shm, "r+b") as f, mmap.mmap(f.fileno(), 0) as mm:
+        off = abi.OFF_HDR + abi.HDR_OFFSETS["host_seq"]
+        (seq,) = struct.unpack_from("<Q", mm, off)
+        if seq & 1:
+            struct.pack_into("<Q", mm, off, seq + 1)
+        return bool(seq & 1)
+
+
+class Sim:
+    """One run of host/sim/sim_bridge.py with its JSONL log, summary and trajectory."""
+
+    def __init__(self, name: str, seconds: float, shm: str, raw_dir: Path) -> None:
+        base = raw_dir / f"fc-{name}"
+        self.name = name
+        self.log_path = Path(f"{base}-log.jsonl")
+        self.json_path = Path(f"{base}-summary.json")
+        self.traj_path = Path(f"{base}-traj.jsonl")
+        self.out_path = Path(f"{base}-sim-output.txt")
+        for p in (self.log_path, self.json_path, self.traj_path, self.out_path):
+            p.unlink(missing_ok=True)
+        self.args = ["--shm", shm, "--seconds", str(seconds), "--publish-every", "2", "--pace", "realtime",
+                     "--log", str(self.log_path), "--json", str(self.json_path),
+                     "--record-traj", str(self.traj_path)]
+        self._records: list[Record] = []
+        self._pos, self._partial = 0, b""
+        with self.out_path.open("w") as out:
+            self.proc = subprocess.Popen([sys.executable, str(SIM_SCRIPT), *self.args], cwd=REPO, stdout=out,
+                                         stderr=subprocess.STDOUT,
+                                         preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+
+    def records(self) -> list[Record]:
+        if self.log_path.exists():
+            with self.log_path.open("rb") as f:
+                f.seek(self._pos)
+                data = self._partial + f.read()
+                self._pos = f.tell()
+            *lines, self._partial = data.split(b"\n")
+            self._records.extend(json.loads(ln) for ln in lines if ln.strip())
+        return self._records
+
+    def mark(self) -> int:
+        return len(self.records())
+
+    def wait(self, pred: Callable[[Record], bool], timeout: float, after: int = 0) -> Record:
+        """The first record from index `after` on that matches, or {} after the timeout."""
+        end, i = time.monotonic() + timeout, after
+        while True:
+            records = self.records()
+            while i < len(records):
+                if pred(records[i]):
+                    return records[i]
+                i += 1
+            if time.monotonic() >= end:
+                return {}
+            time.sleep(0.02)
+
+    def wait_event(self, event: str, timeout: float, after: int = 0, **match: Any) -> Record:
+        return self.wait(lambda r: r.get("src") == "flightctl" and r.get("event") == event
+                         and all(r.get(k) == v for k, v in match.items()), timeout, after)
+
+    def stats(self) -> Record:
+        return next((r for r in reversed(self.records()) if r.get("event") == "STATS"), {})
+
+    def wait_new_commands(self, timeout: float) -> bool:
+        base = self.stats().get("fresh_cmds", 0)
+        return bool(self.wait(lambda r: r.get("event") == "STATS" and r.get("fresh_cmds", 0) > base, timeout,
+                              self.mark()))
+
+    def traj(self) -> list[Record]:
+        if not self.traj_path.exists():
+            return []
+        lines = self.traj_path.read_bytes().split(b"\n")[:-1]  # the last piece may be half a line
+        return [json.loads(ln) for ln in lines if ln.strip()]
+
+    def stop(self) -> None:
+        if self.proc.poll() is None:
+            self.proc.send_signal(signal.SIGINT)  # lets the simulator flush its trajectory
+            try:
+                self.proc.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+
+
+def sleep_until(t_mono_ns: int) -> None:
+    time.sleep(max(0.0, (t_mono_ns - time.monotonic_ns()) / 1e9))
+
+
+# ---------------------------------------------------------------------------------------------------------
+# The run
+# ---------------------------------------------------------------------------------------------------------
+class Fc(Run):
+    def __init__(self, console: TimedConsole, qmp: Qmp, boot_timeout: float, shm: str, raw_dir: Path) -> None:
+        super().__init__(console, qmp, boot_timeout)
+        self.shm, self.raw_dir = shm, raw_dir
+        self.sim: Sim | None = None
+        self.sims: dict[str, Record] = {}
+        self.instances: dict[str, Record] = {}
+        self.leftovers: list[Record] = []
+        self.guest: dict[str, str] = {}
+
+    def step(self, n: str, checks: dict[str, bool], keys: list[str], outputs: dict[str, Any], **extra: Any) -> None:
+        if not self.record(n, STEP_TITLES[n], checks, keys, outputs, **extra):
+            raise StepFailed(f"step {n} failed")
+
+    # ---- simulator ----
+    def new_sim(self, name: str, seconds: float = 300.0) -> Sim:
+        self.end_sim()
+        self.sim = Sim(name, seconds, self.shm, self.raw_dir)
+        if not self.sim.wait(lambda r: r.get("event") == "STATS", 60.0):
+            raise RuntimeError(f"simulator {name} did not start")
+        return self.sim
+
+    def end_sim(self) -> None:
+        if self.sim is None:
+            return
+        self.sim.stop()
+        entry: Record = {"args": self.sim.args, "records": len(self.sim.records()),
+                         "exit_status": self.sim.proc.returncode,
+                         "flightctl_records": [r for r in self.sim.records() if r.get("src") == "flightctl"],
+                         "other_records": [r for r in self.sim.records()
+                                           if r.get("src") != "flightctl" and r.get("event") != "STATS"],
+                         "last_stats": self.sim.stats()}
+        if self.sim.json_path.exists():
+            entry["summary"] = json.loads(self.sim.json_path.read_text(encoding="utf-8"))
+        entry["host_seq_repaired"] = repair_host_seq(self.shm)
+        self.sims[self.sim.name] = entry
+        self.drain(f"after simulator {self.sim.name}")
+        self.sim = None
+
+    def drain(self, when: str) -> None:
+        lines = drain_ring(self.shm)
+        if lines:
+            self.leftovers.append({"when": when, "lines": lines})
+
+    # ---- flightctl in the guest ----
+    def start_fc(self, tag: str, args: str = "-n 200", root: bool = False) -> None:
+        user = "" if root else f"-u {USER_ID} -g {GROUP_ID} "
+        command = f"(./flightctl {user}{args} -v 2>/tmp/fc-{tag}.err; echo FC-{tag}-EXIT=$?) &"
+        self.instances[tag] = {"command": command, "mark": self.console.size(), "exit_status": None}
+        self.sh(command)
+
+    def fly(self, tag: str, args: str = "-n 200", root: bool = False) -> Record:
+        """Start flightctl and return its START record from the simulator's log ({} if none came)."""
+        assert self.sim is not None
+        mark = self.sim.mark()
+        self.start_fc(tag, args, root)
+        start = self.sim.wait_event("START", 20.0, mark)
+        self.instances[tag]["start_record"] = start
+        return start
+
+    def wait_exit(self, tag: str, timeout: float) -> int | None:
+        entry = self.instances[tag]
+        m = self.console.wait_for(rf"FC-{tag}-EXIT=(\d+)", entry["mark"], timeout)
+        if m:
+            entry["exit_status"] = int(m.group(1))
+        return entry["exit_status"]
+
+    def own_events(self, tag: str) -> list[Record]:
+        """What this instance printed itself (its -v output, kept in full)."""
+        out, _ = self.sh(f"cat /tmp/fc-{tag}.err")
+        self.instances[tag]["own_output"] = out.splitlines()
+        return parse_events(out)
+
+    def slay_fc(self, tag: str, signal_name: str = "", timeout: float = 20.0) -> int | None:
+        option = f"-s {signal_name} " if signal_name else ""
+        self.sh(f"slay -f {option}flightctl")
+        status = self.wait_exit(tag, timeout)
+        time.sleep(0.3)
+        return status
+
+    def flightctl_pids(self) -> tuple[list[int], str]:
+        out, _ = self.sh("pidin arg")
+        return pids_of(out, "flightctl"), "\n".join(key_lines(out, "flightctl"))
+
+    def inject(self, fault: str, fault_id: int, a: int | None = None, b: int | None = None) -> tuple[Record, str]:
+        command = f"./seu-inject once -f {fault} -i {fault_id}"
+        command += "" if a is None else f" -a {a}"
+        command += "" if b is None else f" -b {b}"
+        out, status = self.sh(command)
+        result = last_event(out, "seu-inject", "FAULT_SENT")
+        return result, f"$ {command}\n{out}\n[exit status {status}]"
+
+    def armed(self, mark: int, timeout: float = 15.0) -> Record:
+        assert self.sim is not None
+        return self.sim.wait(lambda r: r.get("src") == "esc" and r.get("event") == "MODE"
+                             and r.get("to") == "GUEST", timeout, mark)
+
+
+def lines_of(records: list[Record], *events: str) -> list[str]:
+    return [json.dumps(r, separators=(",", ":")) for r in records if r.get("event") in events]
+
+
+def run_steps(r: Fc) -> None:
+    c = r.console
+    if c.wait_for(r"Startup complete", 0, r.boot_timeout) is None:
+        raise RuntimeError("the guest did not finish its start-up")
+    c.send("\n")
+    time.sleep(1.0)
+    r.guest["uname"] = r.sh("uname -a")[0]
+    r.sh("cd /system/bin")
+    r.guest["files"] = r.sh("ls -l /system/lib/libham.so.2 flightctl seu-inject")[0]
+
+    # Set-up: the watchdog driver (never armed) and the bridge driver for the test user's group.
+    mark = c.size()
+    r.sh("./wdt-i6300esb -v &")
+    c.wait_for(r'"src":"wdt-i6300esb","event":"boot_cause"[^\n]*\}', mark, 15.0)
+    r.sh(f"./devp-ivshmem -v -g {GROUP_ID} &")
+    c.wait_for(r'"src":"devp-ivshmem","event":"start"[^\n]*\}', mark, 15.0)
+    time.sleep(0.3)
+    status_out, _ = r.sh("./wdtctl status")
+    r.guest["setup"] = c.text(mark)
+    r.guest["devices"] = r.sh("ls -l /dev/wdt0 /dev/tether0")[0]
+    r.guest["wdt_status_at_start"] = status_out
+
+    # 1
+    out_p, rc_p = r.sh("./flightctl -P 0")
+    out_h, rc_h = r.sh("./flightctl -H -h 999")
+    r.step("1", {"flightctl_P_0_exits_2": rc_p == "2", "flightctl_H_h_999_exits_2": rc_h == "2"},
+           [f"-P 0: exit {rc_p}", f"-H -h 999: exit {rc_h}"], {"P_0": out_p, "H_h_999": out_h})
+
+    # 2
+    sim = r.new_sim("s2")
+    r.fly("2", "-n 5")
+    status = r.wait_exit("2", 40.0)
+    time.sleep(0.7)
+    r.own_events("2")
+    host = list(sim.records())
+    r.end_sim()
+    r.step("2", check_step2(host), lines_of(host, "LEAST_PRIV", "START"),
+           {"own_output": r.instances["2"]["own_output"],
+            "host_log_flightctl_records": [x for x in host if x.get("src") == "flightctl"]}, exit_status=status)
+
+    # 3
+    sim = r.new_sim("s3")
+    r.fly("3", "-n 5", root=True)
+    status = r.wait_exit("3", 40.0)
+    time.sleep(0.7)
+    r.own_events("3")
+    host = list(sim.records())
+    wdt_out, _ = r.sh("./wdtctl status")
+    r.end_sim()
+    r.step("3", check_step3(host, last_event(wdt_out, "wdtctl", "status")),
+           lines_of(host, "LEAST_PRIV", "START") + key_lines(wdt_out, '"event":"status"'),
+           {"own_output": r.instances["3"]["own_output"], "wdtctl_status": wdt_out}, exit_status=status)
+
+    # 4 and 5 share one flight
+    sim = r.new_sim("s4", seconds=45)
+    mark = sim.mark()
+    start = r.fly("4", "-n 60")
+    arm = r.armed(mark)
+    t_start = start.get("t_mono_ns", time.monotonic_ns())
+    sleep_until(t_start + 15_000_000_000)
+    snapshot, _ = r.sh("pidin -P flightctl")
+    args_snapshot, _ = r.sh("pidin arg")
+    try:
+        sim.proc.wait(timeout=90)  # the simulator ends by itself
+    except subprocess.TimeoutExpired:
+        pass
+    summary = json.loads(sim.json_path.read_text(encoding="utf-8")) if sim.json_path.exists() else {}
+    host = list(sim.records())
+    status = r.wait_exit("4", 60.0)
+    time.sleep(0.5)
+    own = r.own_events("4")
+    traj = sim.traj()
+    r.end_sim()
+    exit_event = first([e for e in own if e.get("event") == "EXIT"])
+    checks4, info4 = check_step4(summary, start, arm, exit_event)
+    settled = [distance_m(x["qpos"]) for x in traj if x["t_mono_ns"] >= t_start + 10_000_000_000]
+    reported = {"max_stale_ms_host_esc": summary.get("max_stale_ms"), "stale_episodes": stale_episodes(own),
+                "largest_distance_from_10_s_after_START_m": round(max(settled), 4) if settled else None}
+    ok4 = r.record("4", STEP_TITLES["4"], checks4,
+                   lines_of(host, "START", "MODE") + lines_of(own, "EXIT", "DATA_STALE", "DATA_RESUMED")
+                   + [json.dumps({k: summary.get(k) for k in ("final_pos", "final_tilt_deg", "esc_mode",
+                                  "unsafe_cmds", "safe_entries", "missed_frames", "steps", "max_stale_ms",
+                                  "evring_bad_json", "evring_resyncs", "fresh_cmds", "host_overruns")})],
+                   {"sim_summary": summary, "own_output": r.instances["4"]["own_output"],
+                    "host_log_flightctl_records": [x for x in host if x.get("src") == "flightctl"]},
+                   measured=info4, reported=reported, exit_status=status)
+    threads = pidin_threads(snapshot)
+    ok5 = r.record("5", STEP_TITLES["5"], check_step5(threads), key_lines(snapshot, "flightctl"),
+                   {"pidin_P_flightctl": snapshot, "pidin_arg": "\n".join(key_lines(args_snapshot, "flightctl"))})
+    if not (ok4 and ok5):
+        raise StepFailed("step 4 or 5 failed")
+
+    # 6 and 7 share one flight
+    sim = r.new_sim("s6")
+    mark = sim.mark()
+    r.fly("6")
+    r.armed(mark)
+    time.sleep(8.0)
+    before = sim.stats()
+    results, texts = [], []
+    for fault_id, fault, a, b in INVALID_MESSAGES:
+        result, text = r.inject(fault, fault_id, a, b)
+        results.append(result)
+        texts.append(text)
+    time.sleep(2.0)
+    after = sim.stats()
+    own = r.own_events("6")
+    host = list(sim.records())
+    ids = [m[0] for m in INVALID_MESSAGES]
+    rx = [e for e in host + own if e.get("event") == "FAULT_RX" and e.get("fault_id") in ids]
+    r.step("6", {
+        "all_three_return_ok_false_errno_22": len(results) == 3 and all(
+            x.get("ok") is False and x.get("errno") == 22 for x in results),
+        "no_FAULT_RX_for_them": not rx,
+        "esc_still_GUEST_and_no_safe_entry": after.get("mode") == "GUEST" and after.get("safe_entries") == 0,
+        "new_commands_keep_arriving": after.get("fresh_cmds", 0) > before.get("fresh_cmds", 0),
+    }, [json.dumps(x) for x in results] + [f"fresh_cmds {before.get('fresh_cmds')} -> {after.get('fresh_cmds')}, "
+        f"mode {after.get('mode')}, safe_entries {after.get('safe_entries')}"],
+        {"seu_inject": "\n".join(texts)}, stats_before=before, stats_after=after)
+
+    # 7
+    mark = sim.mark()
+    result, text = r.inject("overrun", 10, 3000, 1500)
+    end_rec = sim.wait_event("FAULT_OVERRUN_END", 12.0, mark)
+    if end_rec:
+        sim.wait_event("BUDGET_OK", 4.0, mark)
+    time.sleep(1.5)
+    pids, pid_lines = r.flightctl_pids()
+    own = r.own_events("6")
+    host = list(sim.records())[mark:]
+    checks7, info7 = check_step7(host, len(pids) == 1 and r.wait_exit("6", 0.2) is None)
+    begin = first(fc(host, "FAULT_OVERRUN_BEGIN", fault_id=10))
+    traj = sim.traj()
+    during = [distance_m(x["qpos"]) for x in traj
+              if begin and end_rec and begin["t_mono_ns"] <= x["t_mono_ns"] <= end_rec["t_mono_ns"]]
+    info7["largest_distance_from_reference_during_overrun_m"] = round(max(during), 4) if during else None
+    info7["stats_after"] = sim.stats()
+    r.step("7", checks7, lines_of(host, "FAULT_RX", "FAULT_OVERRUN_BEGIN", "BUDGET_BLOWN", "FAULT_OVERRUN_END",
+                                  "BUDGET_OK", "DATA_STALE", "DATA_RESUMED"),
+           {"seu_inject": text, "pidin_arg": pid_lines, "own_output": r.instances["6"]["own_output"]},
+           measured=info7, injection=result)
+    r.slay_fc("6")
+    r.own_events("6")
+    r.end_sim()
+
+    run_step8(r)
+
+    # 9 and 10 share one simulator
+    sim = r.new_sim("s9")
+    mark = sim.mark()
+    r.fly("9")
+    r.armed(mark)
+    time.sleep(3.0)
+    mark = sim.mark()
+    result, text = r.inject("crash", 30)
+    status = r.wait_exit("9", 30.0)
+    time.sleep(0.7)
+    own = r.own_events("9")
+    host = list(sim.records())[mark:]
+    r.step("9", check_step9(result, host, status),
+           [json.dumps(result)] + lines_of(host, "FAULT_RX", "FAULT_CRASH") + [f"exit status {status}"],
+           {"seu_inject": text, "own_output": r.instances["9"]["own_output"]}, exit_status=status)
+
+    r.fly("10")
+    flying = sim.wait_new_commands(5.0)
+    time.sleep(3.0)
+    mark = sim.mark()
+    result, text = r.inject("hang", 40)
+    hang = sim.wait_event("FAULT_HANG", 5.0, mark)
+    t_hang = hang.get("t_mono_ns", time.monotonic_ns())
+    sleep_until(t_hang + 2_300_000_000)
+    pids, pid_lines = r.flightctl_pids()
+    a, b = stats_after(sim.records(), t_hang + 100_000_000), stats_after(sim.records(), t_hang + 2_000_000_000)
+    checks10 = check_step10(result, hang, a, b, len(pids) == 1 and r.wait_exit("10", 0.2) is None)
+    killed = r.slay_fc("10", "SIGKILL")
+    own = r.own_events("10")
+    host = list(sim.records())[mark:]
+    r.step("10", checks10, [json.dumps(result)] + lines_of(host, "FAULT_RX", "FAULT_HANG")
+           + [f"fresh_cmds {a.get('fresh_cmds')} (hang + 0.1 s) and {b.get('fresh_cmds')} (hang + 2 s)"]
+           + pid_lines.splitlines(),
+           {"seu_inject": text, "own_output": r.instances["10"]["own_output"]},
+           was_flying_before=flying, exit_status_after_the_runner_killed_it=killed, stats_a=a, stats_b=b,
+           safe_entries_after=sim.stats().get("safe_entries"))
+    r.end_sim()
+
+    run_step11(r)
+
+
+def run_step8(r: Fc) -> None:
+    sim = r.new_sim("s8")
+    mark = sim.mark()
+    r.fly("8a")
+    r.armed(mark)
+    time.sleep(5.0)
+
+    checks: dict[str, bool] = {}
+    keys: list[str] = []
+    outputs: dict[str, Any] = {}
+    extra: dict[str, Any] = {}
+    tags = ("8a", "8b", "8c")
+
+    def fail_now() -> bool:
+        return not all(checks.values())
+
+    for i, (fault_id, bit, check) in enumerate(((20, 62, 1), (21, 1982, 2))):
+        tag, again = tags[i], tags[i + 1]
+        mark = sim.mark()
+        result, text = r.inject("seu", fault_id, bit)
+        status = r.wait_exit(tag, 30.0)
+        time.sleep(0.7)
+        r.own_events(tag)
+        host = list(sim.records())[mark:]
+        checks.update(check_seu(host, fault_id, bit, check, status))
+        keys += [json.dumps(result)] + lines_of(host, "FAULT_RX", "SEU_FLIP", "SEU_DETECTED") \
+            + [f"bit {bit}: exit status {status}"]
+        outputs[f"bit_{bit}"] = {"seu_inject": text, "own_output": r.instances[tag]["own_output"]}
+        if fail_now():
+            break
+        fresh_before = sim.stats().get("fresh_cmds", 0)
+        start = r.fly(again)
+        t_again = start.get("t_mono_ns", time.monotonic_ns())
+        sleep_until(t_again + 11_500_000_000)  # the trajectory is flushed once a second
+        row = row_at(sim.traj(), t_again + 10_000_000_000)
+        fresh_after = sim.stats().get("fresh_cmds", 0)
+        checks.update(check_flies_again(row, fresh_before, fresh_after, f"after_bit_{bit}"))
+        away = round(distance_m(row["qpos"]), 4) if row else None
+        extra[f"after_bit_{bit}"] = {"distance_m_10_s_after_START": away, "fresh_cmds": [fresh_before, fresh_after],
+                                     "qpos": row.get("qpos")}
+        keys.append(f"restarted after bit {bit}: {away} m from the reference 10 s after START, "
+                    f"fresh_cmds {fresh_before} -> {fresh_after}")
+        if fail_now():
+            break
+
+    if not fail_now():  # reported only: the lowest bit of integ[0]
+        mark = sim.mark()
+        result, text = r.inject("seu", 22, 1600)
+        found = sim.wait_event("SEU_DETECTED", 3.0, mark, fault_id=22)
+        status = r.wait_exit("8c", 5.0 if found else 0.2)
+        if status is None:
+            r.slay_fc("8c")
+        own = r.own_events("8c")
+        host = list(sim.records())[mark:]
+        extra["reported_only_bit_1600"] = {"seu_inject": result, "detected": bool(found),
+                                           "check": found.get("check"), "ended_by_itself_status": status}
+        keys += lines_of(host, "FAULT_RX", "SEU_FLIP", "SEU_DETECTED") + [f"bit 1600 detected: {bool(found)}"]
+        outputs["bit_1600"] = {"seu_inject": text, "own_output": r.instances["8c"]["own_output"]}
+    r.end_sim()
+    r.step("8", checks, keys, outputs, **extra)
+
+
+def run_step11(r: Fc) -> None:
+    sim = r.new_sim("s11")
+    mark = sim.mark()
+    r.fly("11a")
+    r.armed(mark)
+    time.sleep(3.0)
+    mark = sim.mark()
+    status = r.slay_fc("11a")
+    time.sleep(0.5)
+    own = r.own_events("11a")
+    exit_event = first([e for e in own if e.get("event") == "EXIT"])
+    checks = check_step11a(status, exit_event)
+    keys = lines_of(own, "EXIT") + [f"(a) exit status {status}"]
+    outputs: dict[str, Any] = {"a_own_output": r.instances["11a"]["own_output"],
+                               "a_host_log": lines_of(list(sim.records())[mark:], "EXIT")}
+    extra: dict[str, Any] = {"a_exit_event": exit_event}
+
+    if all(checks.values()):
+        start = r.fly("11b")
+        flying = sim.wait_new_commands(5.0)
+        time.sleep(3.0)
+        mark = sim.mark()
+        console_mark = r.console.size()
+        t_kill = time.monotonic_ns()
+        r.sh("slay -f -s SIGKILL devp-ivshmem")
+        sleep_until(t_kill + 1_000_000_000)
+        gone = r.sh("ls /dev/tether0")[0]
+        t_restart = time.monotonic_ns()
+        r.sh(f"./devp-ivshmem -v -g {GROUP_ID} &")
+        sim.wait_event("DATA_RESUMED", 8.0, mark)
+        time.sleep(1.5)
+        commands_again = sim.wait_new_commands(5.0)
+        pids, pid_lines = r.flightctl_pids()
+        own = r.own_events("11b")
+        host = list(sim.records())[mark:]
+        checks_b, info_b = check_step11b(own, host, t_restart, start.get("pid"), pids)
+        checks.update(checks_b)
+        info_b.update({"was_flying_before": flying, "new_commands_after_the_restart": commands_again,
+                       "devp_down_before_restart_s_host": round((t_restart - t_kill) / 1e9, 3),
+                       "stats_after": sim.stats()})
+        keys += lines_of(own, "DEVP_ERROR", "DATA_STALE", "DATA_RESUMED") + pid_lines.splitlines() \
+            + [f"restart -> DATA_RESUMED {info_b['restart_to_DATA_RESUMED_s_host']} s (host)"]
+        r.slay_fc("11b")
+        r.own_events("11b")
+        outputs.update({"b_own_output": r.instances["11b"]["own_output"], "b_pidin_arg": pid_lines,
+                        "b_dev_tether0_while_down": gone, "b_console": r.console.text(console_mark),
+                        "b_host_log": lines_of(host, "DATA_STALE", "DATA_RESUMED", "DEVP_ERROR", "HOST_RESTART")})
+        extra["b"] = info_b
+    r.end_sim()
+    r.step("11", checks, keys, outputs, **extra)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--qmp", default="/tmp/tether-qmp-fc.sock")
+    ap.add_argument("--shm", default="/dev/shm/tether-fc")
+    ap.add_argument("--json", default=str(REPO / "results" / "fc-qemu.json"))
+    ap.add_argument("--raw-dir", default=str(REPO / "results" / "raw"), help="transcripts and logs (git-ignored)")
+    ap.add_argument("--label", default="QEMU/KVM nested in WSL2 (Ubuntu 24.04 on Windows 11 Hyper-V)")
+    ap.add_argument("--sdp-version", default="8.0.6", help="stored in the JSON (see VERSIONS.md)")
+    ap.add_argument("--boot-timeout", type=float, default=120.0)
+    args = ap.parse_args(argv)
+
+    out_path = Path(args.json)
+    if out_path.exists():
+        print(f"{out_path.name} exists already; move it away or pass --json (a recorded run is not overwritten)")
+        return 2
+    import mujoco  # the simulator needs it; fail before booting if this Python does not have it
+
+    for stale in (args.qmp, args.shm):
+        if os.path.exists(stale):
+            os.unlink(stale)
+    with open(args.shm, "wb") as f:
+        f.truncate(4 * 1024 * 1024)
+    raw_dir = Path(args.raw_dir)
+    raw_dir.mkdir(parents=True, exist_ok=True)
+
+    def git(*cmd: str) -> str:
+        return subprocess.run(["git", "-C", str(REPO), *cmd], capture_output=True, text=True).stdout.strip()
+
+    code = {"commit": git("rev-parse", "--short", "HEAD"),
+            "uncommitted_changes_in_sources": git("status", "--porcelain", "--", "apps", "drivers", "include",
+                                                  "tools", "scripts", "host"),
+            **{"sha256_" + p.name: sha256(p) for p in (
+                REPO / "apps" / "flightctl" / "flightctl", REPO / "apps" / "seu-inject" / "seu-inject",
+                REPO / "drivers" / "devp-ivshmem" / "devp-ivshmem",
+                REPO / "drivers" / "wdt-i6300esb" / "wdt-i6300esb")}}
+    qemu_version = subprocess.run(["qemu-system-x86_64", "--version"], check=True, capture_output=True,
+                                  text=True).stdout.splitlines()[0]
+    env = dict(os.environ, TETHER_QMP=args.qmp, TETHER_SHM=args.shm, TETHER_SHM_SIZE="4M")
+    started_utc = dt.datetime.now(dt.timezone.utc)
+    t0_wall, t0_mono = time.time(), time.monotonic()
+    proc = subprocess.Popen([str(REPO / "scripts" / "run-qemu.sh")], cwd=REPO, env=env, stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0)
+    console = TimedConsole(proc)
+    qmp = Qmp(args.qmp)
+    r = Fc(console, qmp, args.boot_timeout, args.shm, raw_dir)
+
+    aborted = None
+    wdt_at_end = ""
+    try:
+        run_steps(r)
+    except StepFailed as err:
+        aborted = f"stopped: {err}"
+        print(aborted)
+    except Exception as err:  # noqa: BLE001  keep the evidence gathered so far, whatever went wrong
+        aborted = "harness error: " + repr(err)
+        print("aborted:", aborted)
+        import traceback
+        traceback.print_exc()
+    finally:
+        try:
+            r.end_sim()
+            wdt_at_end = r.sh("./wdtctl status", 15.0)[0]
+        except Exception as err:  # noqa: BLE001
+            print("clean-up:", repr(err))
+        try:
+            console.send("\x01x")  # QEMU monitor: Ctrl-A x quits
+            proc.wait(timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            proc.kill()
+            proc.wait()
+        (raw_dir / "fc-qemu-serial.txt").write_text(console.text(), encoding="utf-8")
+        with (raw_dir / "fc-qemu-qmp.jsonl").open("w", encoding="utf-8") as log:
+            for e in qmp.events:
+                log.write(json.dumps({"src": "qmp", "event": e["event"], "data": e["data"], "qemu_ts": e["qemu_ts"]}) + "\n")
+        for leftover in (args.shm, args.qmp):  # this run's own files only
+            if os.path.exists(leftover):
+                os.unlink(leftover)
+
+    order = [str(n) for n in range(1, 12)]
+    for n in order:
+        if n not in r.steps:
+            r.steps[n] = {"title": STEP_TITLES[n], "result": "not run", "why": aborted or "not reached"}
+    for entry in r.instances.values():
+        entry.pop("mark", None)
+    episodes = [{"instance": tag, **ep} for tag, entry in r.instances.items()
+                for ep in stale_episodes(parse_events("\n".join(entry.get("own_output", []))))]
+    seen_by_sim = {(x.get("t_guest_ns")) for s in r.sims.values() for x in s["flightctl_records"]
+                   if x.get("event") == "DATA_STALE"}
+    for ep in episodes:
+        ep["DATA_STALE_read_by_a_simulator"] = ep["stale_t_guest_ns"] in seen_by_sim
+    passed = sum(r.steps[n]["result"] == "pass" for n in order)
+    unexpected = [e for e in qmp.events if e["event"] in ("RESET", "WATCHDOG", "GUEST_PANICKED")]
+    result: dict[str, Any] = {
+        "label": args.label,
+        "qemu_version": qemu_version,
+        "sdp_version": args.sdp_version,
+        "mujoco_version": mujoco.__version__,
+        "guest_uname": r.guest.get("uname", ""),
+        "code": code,
+        "transport": "ivshmem-plain, polling; host/sim/sim_bridge.py at 500 Hz (--publish-every 2)",
+        "pass_rules": "docs/decisions.md FC-02; how they are measured: module docstring of "
+                      "apps/flightctl/test/run_fc_qemu.py",
+        "timing_note": "QEMU/KVM nested in WSL2; one boot, one run, comparisons only; host times are the "
+                       "simulator's monotonic clock, 'guest' times are QNX CLOCK_MONOTONIC; they are not mixed",
+        "run": {"started_utc": started_utc.isoformat(timespec="seconds"),
+                "ended_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+                "wall_clock_s": round(time.time() - t0_wall, 1), "monotonic_s": round(time.monotonic() - t0_mono, 1)},
+        "passed": f"{passed} of 11",
+        "summary": {n: r.steps[n]["result"] for n in order},
+        "aborted": aborted,
+        "data_stale_episodes": episodes,
+        "setup": {k: r.guest.get(k, "") for k in ("files", "setup", "devices", "wdt_status_at_start")},
+        "watchdog_status_at_end": wdt_at_end,
+        "steps": {n: r.steps[n] for n in order},
+        "instances": r.instances,
+        "simulators": r.sims,
+        "event_ring_read_by_the_runner": r.leftovers,
+        "qmp_events": [{"event": e["event"], "data": e["data"]} for e in qmp.events],
+        "qmp_watcher": dict(qmp.state),
+        "host": {"kernel": platform.release(), "python": platform.python_version(), "cpus": os.cpu_count()},
+    }
+    result["pass"] = (aborted is None and bool(qmp.state["connected"]) and not unexpected and passed == 11)
+    text = json.dumps(result, indent=2)
+    for private, public in ((str(REPO), "<repo>"), (str(Path.home()), "~")):  # no local paths or user name
+        text = text.replace(private, public)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(text + "\n", encoding="utf-8")
+    print("summary:", result["summary"])
+    print("passed:", result["passed"], "| pass:", result["pass"], "| qmp events:", [e["event"] for e in qmp.events])
+    print("DATA_STALE episodes:", json.dumps(episodes))
+    print("wrote", out_path.relative_to(REPO) if out_path.is_relative_to(REPO) else out_path.name)
+    return 0 if result["pass"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
