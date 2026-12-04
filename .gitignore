@@ -66,3 +66,6 @@ Thumbs.db
 
 # MuJoCo writes this when the simulation goes unstable
 MUJOCO_LOG.TXT
+
+# ---- Test logs: full output of every run, kept locally (TEST-01) ----
+logs/

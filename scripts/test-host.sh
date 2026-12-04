@@ -5,13 +5,25 @@ set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CC="${CC:-$(command -v cc || command -v gcc || true)}"
-PY="${PYTHON:-$(command -v python3 || command -v python || true)}"
+VENV_PY=""
+for v in "$REPO/.venv/bin/python" "$REPO/.venv/Scripts/python.exe"; do
+    [ -x "$v" ] && { VENV_PY="$v"; break; }
+done
+PY="${PYTHON:-${VENV_PY:-$(command -v python3 || command -v python || true)}}"
 OUT="$REPO/build/host-tests"
 
 [ -n "$CC" ] || { echo "test-host: no C compiler (set CC)" >&2; exit 1; }
 [ -n "$PY" ] || { echo "test-host: no Python (set PYTHON)" >&2; exit 1; }
 mkdir -p "$OUT"
 export CC
+
+# Every run keeps its full, unfiltered output (TEST-01).
+LOGDIR="$REPO/logs/test-host"
+mkdir -p "$LOGDIR"
+LOG="$LOGDIR/$(date -u +%Y%m%dT%H%M%SZ).log"
+exec > >(tee "$LOG") 2>&1
+echo "test-host: full log in $LOG"
+echo "test-host: python $("$PY" --version 2>&1) at $PY; git $(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 
 echo "== C: wdt-i6300esb register sequences (fake device)"
 W="$REPO/drivers/wdt-i6300esb"
@@ -33,6 +45,6 @@ B="$REPO/drivers/devp-ivshmem"
 # host/sim, tools/ftti, and tools/video (renderer/e2e) use mujoco when installed; tests skip cleanly without it.
 for d in host/qmp host/bridge host/dashboard tools/killtest host/sim tools/ftti tools/video; do
     echo "== Python: $d"
-    (cd "$REPO/$d" && "$PY" -m unittest discover -s . -p "test_*.py")
+    (cd "$REPO/$d" && "$PY" -m unittest discover -v -s . -p "test_*.py")
 done
 echo "== all host tests passed"
