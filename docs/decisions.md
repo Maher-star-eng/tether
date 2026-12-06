@@ -233,7 +233,7 @@ The codelab draft is written in parallel by the manager session (CODELAB-02).
 - Host tests: 277 checks (a new pure helper builds the restart line); `qcc -Wall -Wextra -Werror` builds against SDP 8.0.6.
 
 **KH-01 (2026-12-06, Claude): the first QEMU run of kicker + HAM + flightctl together. Pass rules fixed before the run.** Runner `apps/kicker/test/run_kh_qemu.py`, result `results/kh-qemu.json`, one run, QEMU/KVM nested in WSL2. Times across guest and host follow CLOCK-01; every number names its clock. VM stalls over 100 ms are flagged (EVID-02).
-- **Set-up:** image with `ham`, `slay`, `kicker`, `flightctl`, `seu-inject`, `wdtctl`. `wdt-i6300esb -u K -g K` (K = a kicker user); `devp-ivshmem` with a group both K and the flightctl user F belong to; `kicker -u K -g K -c F`; `flightctl -H -u F -g F` (default options otherwise); host `sim_bridge --publish-every 2` with the defaults (ESC staleness 300 ms on) and the QMP socket. Faults 5 s apart unless a step says otherwise, so the kicker's limit (more than 3 recoveries in 10 s) is only reached in step 7.
+- **Set-up:** image with `ham`, `slay`, `kicker`, `flightctl`, `seu-inject`, `wdtctl`. `wdt-i6300esb -u K -g K` (K = a kicker user); `devp-ivshmem` with a group both K and the flightctl user F belong to; `kicker -u K -g K -c F`; `flightctl -H -u F -g F` (default options otherwise); host `sim_bridge --publish-every 2` with the defaults (ESC staleness 300 ms on) and the QMP socket. Faults 5 s apart unless a step says otherwise, so the kicker's limit (more than 3 recoveries in 10 s) is only reached in step 6.
 
 | # | Step | Pass rule |
 |---|---|---|
@@ -242,12 +242,60 @@ The codelab draft is written in parallel by the manager session (CODELAB-02).
 | 3 | CRASH ×3 (`seu-inject -f crash`) | each: kicker `CTL_DIED` (tier 1), a new flightctl `START` with a new pid within 2 s (guest), its `HAM_SETUP` ok (conditions `added` or `exists`), `CTL_REGISTERED` with the new pid, `RECOVERED`; no QMP `WATCHDOG` |
 | 4 | HANG ×3 (`-f hang`) | each: kicker `HANG` (tier 2) with beat_age ≥ 300 ms, `SAFE_REQ_SET` ok, `CTL_KILL_REQ` ok, ESC SAFE (`guest_safe_state_req`), a new `START` within 2 s of the kill (guest), `RECOVERED`, `SAFE_REQ_CLEARED`, then ESC back in GUEST (`handback_in_air`, or `rearmed_fresh_cmds` if it landed) within 5 s (host); no QMP `WATCHDOG` |
 | 5 | OVERRUN (`-f overrun -a 3000 -b 1500`) | kicker `OVERRUN` (tier 2), kill, restart, `RECOVERED`; no QMP `WATCHDOG` |
-| 6 | HAM backstop | kicker restarted with `-b 10000` (so it doesn't catch the hang); `-f hang` → flightctl killed by HAM's `hb_missed` action and restarted within 5 s of the hang (guest); kicker sees `CTL_DIED` then `RECOVERED`; no QMP `WATCHDOG`. Then the kicker is restarted with the defaults |
-| 7 | Too many recoveries → tier 3 | 4 crashes 1 s apart: kicker `KICKS_WITHHELD` reason `too_many_recoveries`; ESC SAFE within 300 ms of it (host clock); QMP `WATCHDOG` 0.8–1.5 s after the kicker's last kick (host clock via sync); the VM resets; after the reboot the kicker's `BOOT_CAUSE` is WATCHDOG |
-| 8 | Least privilege | as F, `open("/dev/wdt0")` fails with EACCES |
+| 6 | Too many recoveries → tier 3 | 4 crashes 1 s apart: kicker `KICKS_WITHHELD` reason `too_many_recoveries`; ESC SAFE within 300 ms of it (host clock); QMP `WATCHDOG` 0.8–1.5 s after the kicker's last kick (host clock via sync); the VM resets |
+| 7 | Second boot | the kicker started from boot with `-b 10000` (so it never catches a hang; everything else as in step 1): its `BOOT_CAUSE` is WATCHDOG; flightctl's `HAM_SETUP` ok; `WDT_ARMED` ok; ESC back to GUEST; as F, `open("/dev/wdt0")` fails with EACCES |
+| 8 | HAM backstop | `-f hang` → flightctl killed by HAM's `hb_missed` action and restarted within 5 s of the hang (guest); kicker sees `CTL_DIED` then `RECOVERED`; no QMP `WATCHDOG` |
+| 9 | Kicker death (KD-01) | as root, `slay -s KILL kicker`: flightctl keeps flying (`KICKER_LOST`, commands still fresh at the host, ESC stays GUEST until the bite); QMP `WATCHDOG` 0.8–1.5 s after the kill command (host clock; the last kick is at most one kick period, 50 ms, before the kill); ESC SAFE with reason `qmp_watchdog` within 300 ms of the QMP event (host clock) and no hand-back in the air; the VM resets; after the reboot the kicker's `BOOT_CAUSE` is WATCHDOG |
 
+- **Order (changed before the run, 2026-12-06, Claude):** the first plan restarted a running kicker for the HAM-backstop step. Restarting the kicker on an armed watchdog is a kicker death (KD-01): the driver never disarms on exit, so it would bite or race the bite. So a kicker is never restarted during the run. Steps 1–6 run on the first boot and end in a bite. Steps 7–9 run on the second boot with the kicker started with `-b 10000`, and step 9 ends in the second bite. One boot cycle for the HAM backstop, one for each bite.
 - **Reported, no limit:** per fault: injection → detection and injection → `RECOVERED` (kicker) and → first fresh command at the host (host clock); the restart time `CTL_DIED`/`CTL_KILL_REQ` → new `START`, with n, p50, p99 and max over steps 3–5. **The grace window (THRESH-02) is then set from that p99 + 129 ms.** Also the number of tier-2 faults that escalated to a bite (HANG-01 (e); target 0).
 - Expected to be found and fixed on the way (not a failed step if fixed before the counted run): the exact `/proc/self/exefile` behaviour, where `slay` lives in the image, and whether HAM's restarted flightctl re-attaches cleanly.
+
+**Decisions (Maher, 2026-12-06, after progress report 6).**
+
+**FC-02a (decided by Maher): FC-02 step 4's frame rule, changed AFTER the results were seen.**
+- **Old rule (FC-02 step 4):** `missed_frames` ≤ 1 % of the steps after arming, where `missed_frames` is the ESC's count of host steps whose last fresh command is ≥ 2 ms old.
+- **Why it changed:** the ≥ 2 ms count is a leftover from the 1 kHz design. At 500 Hz (a command every 2 ms) it counts one host step of jitter, not a lost frame (SCHED-06 analysis above).
+- **New rule:** step 4 passes when (1) frames never answered ≤ 1 % and (2) host steps with a command ≥ 3 ms old ≤ 1 %. Every other step-4 condition is unchanged.
+- **Still reported, no limit:** the ESC's ≥ 2 ms `missed_frames`, in `results/` and in the README.
+- **The original numbers stay on record:**
+  - first FC-02 run: 1.63 %;
+  - SCHED-06 P1–P4: all failed (P4 1.75 %);
+  - traced reruns: P2 1.01 % (≥ 2 ms), 0.174 % never answered, 0.161 % ≥ 3 ms; P4 2.23 %, 0.147 %, 0.136 %.
+- **Only from now on:** the traced P2/P4 reruns are NOT passes. Only the fresh 11-step rerun counts. Its runner computes both new measures for every step-4 run.
+
+**STALL-01 (decided by Maher; source checked by Claude): how a whole-system stall is injected.**
+- **Source:** the i6300esb timer runs on the virtual clock. `hw/watchdog/wdt_i6300esb.c` line 445 `d->timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, i6300esb_timer_expired, d);` and line 137 `timer_mod(d->timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + timeout);`. Checked by Claude on 2026-12-06 in the reference copy of the file kept in WSL2; the installed binary is QEMU 8.2.2 (`1:8.2.2+ds-0ubuntu1.18`).
+- **Consequences:**
+  - QMP `stop` stops the virtual clock with the VM, so the watchdog never bites while stopped. That stall tests nothing.
+  - SIGSTOP on the QEMU process doesn't stop the VM's run state, so under KVM the virtual clock follows host time. The timer callback can't run while the process is stopped, so the bite fires on resume, at the wrong time.
+  - **Neither is ever used to inject a stall.**
+- **The method:** inject it INSIDE QNX. One busy-loop thread per vCPU (2 with `-smp 2`), each pinned to its CPU (runmask), `SCHED_FIFO` at the highest priority allowed, above every TETHER thread (kicker 45, flightctl 40), run for longer than the watchdog window (3 s). The kicker starves while the virtual clock keeps running. The tool (a `seu-inject` mode or a small separate program) is specified with the fault script.
+- **Verification (rule fixed now, run when the fault script exists):** QMP `WATCHDOG` arrives 0.8–1.5 s after the host sends the stall command (host clock); the last kick comes before the stall, so the expected value is about 1 s. The ESC then goes SAFE with reason `qmp_watchdog` within 300 ms of the event (host clock), and after the reboot the kicker's `BOOT_CAUSE` is WATCHDOG.
+- **Documented finding:** goes in the README's "what we learned" and in the codelab.
+
+**KD-01 (decided by Maher): what happens when the kicker itself dies.**
+- **Nothing restarts the kicker, by design.** No kicks → bite → tier 3. The watchdog is the backstop for the kicker.
+- **What it looks like:**
+  - Until the bite, flightctl keeps flying and sending fresh commands (it logs `KICKER_LOST` and retries the connection).
+  - Only the kicker raises the safe-state flag, so the ESC stays in GUEST until the QMP `WATCHDOG` event, then goes SAFE (`qmp_watchdog`, tier 3) with no hand-back in the air.
+  - Death to bite: between the watchdog window minus one kick period and the window (about 0.95–1.0 s with the defaults).
+- **Also:** a kicker is never restarted on an armed watchdog. Restarting it is a kicker death.
+- **No new code.** One KH-01 step checks it (step 9).
+
+**PAUSE-01 (decided by Maher): the 10–22 ms guest pauses are not chased before the gate.**
+- **What they explain:** almost all unanswered frames (about 0.15–0.17 %). The counts fit: 7 pauses of 10–17 ms in the P2 rerun ≈ 35–60 frames at 500 Hz, against 39 never answered.
+- **Labelled in results:** every runner that writes per-step data lists each gap of 5 host steps or more as a `guest_pause` with its length and guest time.
+- **Investigated after the gate**, if there's time.
+
+**Order (Maher, unchanged):**
+1. KH-01 on QNX;
+2. the grace window from the measured restart p99 + 129 ms (THRESH-02);
+3. the 11-step controller rerun under FC-02a;
+4. the fault script (stalls per STALL-01);
+5. the scripted demo 3× for the gate.
+
+The history clean-up force-push (REPO-01) is unchanged: ask Maher on Dec 10, with the backup bundle first.
 
 **ESC-04 (2026-12-06; specified by Claude, written by Gemini, reviewed by Claude): the host ESC's own staleness timeout and the hand-back in the air (HANG-01 (b), (c); THRESH-02).**
 - `EscModel(stale_safe_ns=...)` (off by default in the library); `sim_bridge --esc-stale-ms`, default **300 ms**, 0 = off, refused at 500 ms or more. In GUEST, a command silence of that length in sim time enters SAFE with reason `esc_cmd_stale`, independently of QNX.
@@ -577,7 +625,7 @@ No layout change; ABI version stays 1.
 | 1 | Bad options | `flightctl -P 0` and `flightctl -H -h 999` exit 2 |
 | 2 | Start-up and least privilege | `LEAST_PRIV` has `ok:true`, `io_errno` 1 (EPERM), `wdt_errno` 13 (EACCES); `START` shows uid U and `sched:"sporadic"`; every `flightctl` record in the host log has a non-null `t_guest_host_ns` |
 | 3 | Negative control: the self-check can fail | `flightctl -n 5` as root: `LEAST_PRIV` has `ok:false` and `wdt_errno` 0; `wdtctl status` still shows the watchdog not armed |
-| 4 | Hover from QNX | Sim 45 s, `flightctl -n 60` (outlives the sim). ESC reaches GUEST (`armed_fresh_cmds`) within 3 s of `START` (host clock). At the sim's end: `final_pos` within 0.10 m of (0, 0, 1), `final_tilt_deg` < 5, `esc_mode` GUEST, `unsafe_cmds` 0, `safe_entries` 0, `missed_frames` ≤ 1 % of the steps after arming, `evring_bad_json` 0, `evring_resyncs` 0. `EXIT`: `budget_blown_windows` 0, `events_dropped` 0. Reported, no limit: `max_stale_ms`, `DATA_STALE` episodes and their `stale_ms` |
+| 4 | Hover from QNX | Sim 45 s, `flightctl -n 60` (outlives the sim). ESC reaches GUEST (`armed_fresh_cmds`) within 3 s of `START` (host clock). At the sim's end: `final_pos` within 0.10 m of (0, 0, 1), `final_tilt_deg` < 5, `esc_mode` GUEST, `unsafe_cmds` 0, `safe_entries` 0, `missed_frames` ≤ 1 % of the steps after arming (**replaced by FC-02a:** frames never answered ≤ 1 % and host steps with a command ≥ 3 ms old ≤ 1 %; `missed_frames` reported only), `evring_bad_json` 0, `evring_resyncs` 0. `EXIT`: `budget_blown_windows` 0, `events_dropped` 0. Reported, no limit: `max_stale_ms`, `DATA_STALE` episodes and their `stale_ms` |
 | 5 | Scheduling | During step 4, `pidin` shows the control thread at priority 40 with the sporadic policy and the fault thread at 20 FIFO (raw lines recorded) |
 | 6 | Validation | While flying: `seu-inject once -f overrun -i 1 -a 0 -b 1500`, `-f crash -i 2 -a 5`, `-f seu -i 3 -a 2048` each return `ok:false`, errno 22 (EINVAL); no `FAULT_RX` for them; the flight continues (ESC GUEST, no safe entry) |
 | 7 | OVERRUN | `-f overrun -i 10 -a 3000 -b 1500`: `FAULT_RX` and `FAULT_OVERRUN_BEGIN` with fault_id 10; `BUDGET_BLOWN` (fault_id 10, tier 2) within 1.5 s of BEGIN (guest); `FAULT_OVERRUN_END` 2.9–3.3 s after BEGIN (guest); `BUDGET_OK` within 1.5 s of END (guest); the process is still running afterwards. Reported, no limit: largest position error during the overrun |
