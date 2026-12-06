@@ -56,6 +56,32 @@ Build first: `make -C apps/flightctl && make -C apps/seu-inject` (and the driver
 `./tether build`. Run with the Python that has MuJoCo: `.venv/bin/python apps/flightctl/test/run_fc_qemu.py`.
 Exit code 0 only if all 11 steps pass.
 
+Proof runs for the priority drop (docs/decisions.md SCHED-06), added after the first run. Without these
+options the behaviour is the 11-step run above.
+  --steps 4,5       only steps 4 and 5 (the set-up still runs); the others are recorded "not run: not selected"
+  --fc-opts "..."   appended to the options of every flightctl instance the steps start (not to the bad-option
+                    calls of step 1), e.g. "-F -M 32"
+  --sched-proof     boots the guest four times, each from a clean copy of the disk, and runs steps 4 and 5 in
+                    each with the options of P1 to P4 of SCHED-06, then writes results/fc-sched-proof.json
+                    with the verdict (--p2-max-repl, default
+                    32, is P2's -M; the limit is SS_REPL_MAX, 65535 in the SDK header)
+How the FEATURES events are summarised (fixed before the proof runs): from the complete -v output of the step-4
+flightctl, one event per 10 ms window. The sums are over every FEATURES window of the instance, including the
+tail after the simulator has ended (flightctl runs on to its -n 60); the share is passes_at_low_prio / passes;
+cpu_permille p50 / p99 / max are nearest-rank percentiles over those windows. The same numbers over only the
+windows with at least one frame are reported next to them, and so is the verdict they would give. The verdict
+follows the SCHED-06 rules to the letter on the all-windows numbers; a number that is missing makes it
+INCONCLUSIVE. With -F, flightctl sends one more event (one more block) every 10 ms, and the tail fills the
+64 KiB event ring while no simulator reads it, so EXIT events_dropped is above 0 in those runs; the step-4 check
+EXIT_events_dropped_0 is therefore expected to fail in them.
+VM stalls over 100 ms (EVID-02) are flagged in the JSON and the run counts anyway. Host clock: a gap between two
+simulator STATS records longer than the usual gap plus 100 ms; a HOST_LAG record over 100 ms; in step 4 only (its
+simulator ends while flightctl still answers) the ESC's longest gap between answers (max_stale_ms, simulator time
+paced by the host clock) over 100 ms. Guest clock, with -F
+only: a FEATURES window whose longest frame gap (max_interarrival_us, the driver's capture stamps) is over
+100 ms, or two FEATURES events more than 110 ms apart. Each flag names its clock, when it began and how long.
+A guest flag is not proof of a VM stall: a control thread starved for 100 ms looks the same from inside.
+
 Copyright 2026 The TETHER authors. SPDX-License-Identifier: Apache-2.0
 """
 from __future__ import annotations
@@ -68,6 +94,7 @@ import mmap
 import os
 import platform
 import re
+import shutil
 import signal
 import struct
 import subprocess
@@ -98,6 +125,20 @@ RESUME_WITHIN_S = 2.0
 SIGABRT_STATUS, SIGSEGV_STATUS = 134, 139
 EXIT_COUNTERS = ("frames", "timeouts", "stale_episodes", "budget_blown_windows", "events_dropped")
 INVALID_MESSAGES = ((1, "overrun", 0, 1500), (2, "crash", 5, None), (3, "seu", 2048, None))
+STALL_MS = 100.0
+FEATURES_GAP_MS = 110.0  # FEATURES events are 10 ms apart; 100 ms more than that
+LOW_SHARE_CONFIRM, LOW_SHARE_FIXED, CPU_P99_LIMIT = 0.01, 0.001, 150  # SCHED-06 rules 1, 2 and 3
+PROOF_RUNS = (("P1", "-s sporadic -B 500 -R 2000 -M 4 -F"), ("P2", "-s sporadic -B 500 -R 2000 -M {p2} -F"),
+              ("P3", "-s sporadic -B 1500 -R 2000 -M 4 -F"), ("P4", "-s fifo -P 40 -F"))
+SPORADIC_LIMIT = {
+    "sdk_header": "usr/include/limits.h of SDP 8.0.6: '#define _POSIX_SS_REPL_MAX 4' (line 170) and "
+                  "'#define SS_REPL_MAX USHRT_MAX' (line 171)",
+    "doc": "QNX SDP 8.0 C Library Reference, sched_param, read 2026-12-06 "
+           "(https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/s/sched_param.html): "
+           "sched_ss_max_repl is the most replenishments that will be scheduled, typically one per blocking "
+           "operation; after that many blocks the thread drops to its low priority until its budget is "
+           "replenished; it must be smaller than SS_REPL_MAX.",
+}
 
 STEP_TITLES = {
     "1": "bad options", "2": "start-up and least privilege", "3": "negative control: the self-check can fail",
@@ -232,7 +273,9 @@ def check_step4(summary: Record, start: Record, arm: Record, exit_event: Record)
     }
     info = {"arm_after_start_ms_host": None if arm_ms is None else round(arm_ms, 1),
             "final_distance_m": None if dist is None else round(dist, 4), "steps_after_arming": after,
-            "missed_share": round(missed / after, 6) if missed is not None and after > 0 else None}
+            "missed_frames": missed,
+            "missed_share": round(missed / after, 6) if missed is not None and after > 0 else None,
+            "missed_percent": round(100.0 * missed / after, 3) if missed is not None and after > 0 else None}
     return checks, info
 
 
@@ -331,6 +374,115 @@ def check_step11b(own: list[Record], host: list[Record], t_restart_ns: int, pid_
     info = {"restart_to_DATA_RESUMED_s_host": None if seconds is None else round(seconds, 3),
             "stale_ms_reported": resumed.get("stale_ms")}
     return checks, info
+
+
+def percentile(values: list[float], q: float) -> float | None:
+    """Nearest-rank percentile, q in (0, 100]; None for no values."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[max(1, math.ceil(q / 100.0 * len(ordered))) - 1]
+
+
+def low_prio_totals(windows: list[Record]) -> Record:
+    """Sums over FEATURES windows: passes, passes at the sporadic low priority, and their share."""
+    passes = sum(int(w.get("passes", 0)) for w in windows)
+    low = sum(int(w.get("passes_at_low_prio", 0)) for w in windows)
+    cpu = [float(w["cpu_permille"]) for w in windows if isinstance(w.get("cpu_permille"), (int, float))]
+    return {"windows": len(windows), "passes": passes, "passes_at_low_prio": low,
+            "low_prio_share": (low / passes) if passes > 0 else None,
+            "low_prio_percent": round(100.0 * low / passes, 4) if passes > 0 else None,
+            "windows_with_a_low_prio_pass": sum(1 for w in windows if int(w.get("passes_at_low_prio", 0)) > 0),
+            "cpu_permille": {"p50": percentile(cpu, 50), "p99": percentile(cpu, 99), "max": max(cpu) if cpu else None}}
+
+
+def features_summary(events: list[Record]) -> Record:
+    """The FEATURES events of one flightctl instance (its own -v output), summed as the docstring says."""
+    wins = [e for e in events if e.get("event") == "FEATURES"]
+    if not wins:
+        return {"windows": 0}
+    ia = [float(w["max_interarrival_us"]) for w in wins if isinstance(w.get("max_interarrival_us"), (int, float))]
+    return {**low_prio_totals(wins),
+            "windows_with_frames_only": low_prio_totals([w for w in wins if int(w.get("frames", 0)) > 0]),
+            "frames": sum(int(w.get("frames", 0)) for w in wins),
+            "timeouts": sum(int(w.get("timeouts", 0)) for w in wins),
+            "max_interarrival_us_max": max(ia) if ia else None,
+            "first_window_t_guest_ns": wins[0].get("t_mono_ns"), "last_window_t_guest_ns": wins[-1].get("t_mono_ns")}
+
+
+def find_stalls(sim_records: list[Record], own: list[Record], esc_gaps: bool = False) -> list[Record]:
+    """VM stalls over 100 ms (EVID-02), flagged with their clock, when and how long; nothing is excluded.
+
+    esc_gaps: also report the ESC's longest gap between answers. Only for a simulator that ends while flightctl
+    still answers (step 4): when flightctl exits first, the silence that follows is not a stall."""
+    stalls: list[Record] = []
+    stats = [r for r in sim_records if r.get("event") == "STATS" and isinstance(r.get("t_mono_ns"), int)]
+    gaps = [(a, (b["t_mono_ns"] - a["t_mono_ns"]) / 1e6) for a, b in zip(stats, stats[1:])]
+    usual = percentile([g for _, g in gaps], 50)
+    for a, gap in gaps:
+        if usual is not None and gap - usual > STALL_MS:
+            stalls.append({"source": "simulator_STATS_gap", "clock": "host", "t_host_ns": a["t_mono_ns"],
+                           "sim_time_s": round(a.get("sim_time_ns", 0) / 1e9, 3), "stall_ms": round(gap - usual, 1),
+                           "gap_ms": round(gap, 1), "usual_gap_ms": round(usual, 1)})
+    for r in sim_records:
+        if r.get("event") == "HOST_LAG" and isinstance(r.get("lag_ms"), (int, float)) and r["lag_ms"] > STALL_MS:
+            stalls.append({"source": "simulator_HOST_LAG", "clock": "host", "t_host_ns": r.get("t_mono_ns"),
+                           "sim_time_s": round(r.get("sim_time_ns", 0) / 1e9, 3), "stall_ms": r["lag_ms"]})
+    longest = 0.0
+    for r in stats if esc_gaps else []:  # max_stale_ms only grows: report each new maximum above 100 ms
+        m = r.get("max_stale_ms")
+        if isinstance(m, (int, float)) and m > STALL_MS and m > longest:
+            longest = float(m)
+            stalls.append({"source": "ESC_longest_gap_between_answers", "clock": "simulator time paced by host",
+                           "t_host_ns_of_the_STATS_record": r["t_mono_ns"], "gap_ms": m})
+    feats = [e for e in own if e.get("event") == "FEATURES"]
+    for e in feats:
+        ia = e.get("max_interarrival_us")
+        if isinstance(ia, (int, float)) and ia > STALL_MS * 1000.0:
+            stalls.append({"source": "flightctl_FEATURES_max_interarrival", "clock": "guest",
+                           "t_guest_ns_of_the_window_end": e.get("t_mono_ns"), "gap_ms": round(ia / 1000.0, 3)})
+    for a, b in zip(feats, feats[1:]):
+        if isinstance(a.get("t_mono_ns"), int) and isinstance(b.get("t_mono_ns"), int):
+            gap = (b["t_mono_ns"] - a["t_mono_ns"]) / 1e6
+            if gap > FEATURES_GAP_MS:
+                stalls.append({"source": "flightctl_FEATURES_gap", "clock": "guest", "t_guest_ns": a["t_mono_ns"],
+                               "gap_ms": round(gap, 1)})
+    return stalls
+
+
+def thin(records: list[Record]) -> list[Record]:
+    """Without the per-10 ms FEATURES records; they stay complete in the raw files (results/raw, git-ignored)."""
+    return [x for x in records if x.get("event") != "FEATURES"]
+
+
+def sched_verdict(feats: dict[str, Record], windows_with_frames_only: bool = False) -> Record:
+    """The SCHED-06 verdict, rule by rule; a missing number makes it INCONCLUSIVE."""
+    def pick(run: str) -> Record:
+        f = feats.get(run) or {}
+        return (f.get("windows_with_frames_only") or {}) if windows_with_frames_only else f
+
+    s1, s2, s3 = (pick(r).get("low_prio_share") for r in ("P1", "P2", "P3"))
+    c1 = (pick("P1").get("cpu_permille") or {}).get("p99")
+    rules = {
+        "1_P1_passes_at_low_prio_at_least_1_percent_of_passes": None if s1 is None else s1 >= LOW_SHARE_CONFIRM,
+        "2_P2_passes_at_low_prio_at_most_0_1_percent_of_passes": None if s2 is None else s2 <= LOW_SHARE_FIXED,
+        "3_P1_cpu_permille_p99_at_most_150": None if c1 is None else c1 <= CPU_P99_LIMIT,
+        "4_P3_low_prio_share_at_least_half_of_P1": None if s1 is None or s3 is None else s3 >= 0.5 * s1,
+    }
+    values = list(rules.values())
+    if any(v is None for v in values):
+        verdict = "INCONCLUSIVE"
+    elif all(values):
+        verdict = "CONFIRMED"
+    elif not values[1] or not values[2]:
+        verdict = "REJECTED"
+    else:
+        verdict = "INCONCLUSIVE"
+    pct = lambda s: None if s is None else round(100.0 * s, 4)  # noqa: E731
+    return {"verdict": verdict, "rules": rules,
+            "four_numbers": {"P1_low_prio_percent": pct(s1), "P2_low_prio_percent": pct(s2),
+                             "P1_cpu_permille_p99": c1, "P3_low_prio_percent": pct(s3)},
+            "missing_data": [k for k, v in rules.items() if v is None]}
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -438,18 +590,29 @@ def sleep_until(t_mono_ns: int) -> None:
     time.sleep(max(0.0, (t_mono_ns - time.monotonic_ns()) / 1e9))
 
 
+def rel(path: Path) -> str:
+    """A path inside the repository as a repository-relative string, otherwise the bare file name."""
+    try:
+        return str(Path(path).resolve().relative_to(REPO))
+    except ValueError:
+        return Path(path).name
+
+
 # ---------------------------------------------------------------------------------------------------------
 # The run
 # ---------------------------------------------------------------------------------------------------------
 class Fc(Run):
-    def __init__(self, console: TimedConsole, qmp: Qmp, boot_timeout: float, shm: str, raw_dir: Path) -> None:
+    def __init__(self, console: TimedConsole, qmp: Qmp, boot_timeout: float, shm: str, raw_dir: Path,
+                 only: set[str] | None = None, fc_opts: str = "") -> None:
         super().__init__(console, qmp, boot_timeout)
         self.shm, self.raw_dir = shm, raw_dir
+        self.only, self.fc_opts = only, fc_opts  # only: the steps selected (None: all 11); fc_opts: appended
         self.sim: Sim | None = None
         self.sims: dict[str, Record] = {}
         self.instances: dict[str, Record] = {}
         self.leftovers: list[Record] = []
         self.guest: dict[str, str] = {}
+        self.step4_stalls: list[Record] = []
 
     def step(self, n: str, checks: dict[str, bool], keys: list[str], outputs: dict[str, Any], **extra: Any) -> None:
         if not self.record(n, STEP_TITLES[n], checks, keys, outputs, **extra):
@@ -469,10 +632,15 @@ class Fc(Run):
         self.sim.stop()
         entry: Record = {"args": self.sim.args, "records": len(self.sim.records()),
                          "exit_status": self.sim.proc.returncode,
-                         "flightctl_records": [r for r in self.sim.records() if r.get("src") == "flightctl"],
+                         "flightctl_records": [r for r in thin(self.sim.records()) if r.get("src") == "flightctl"],
                          "other_records": [r for r in self.sim.records()
                                            if r.get("src") != "flightctl" and r.get("event") != "STATS"],
-                         "last_stats": self.sim.stats()}
+                         "last_stats": self.sim.stats(),
+                         "vm_stalls_over_100_ms": find_stalls(self.sim.records(), [])}
+        left_out = sum(1 for r in self.sim.records() if r.get("event") == "FEATURES")
+        if left_out:
+            entry["features_records_left_out_of_this_json"] = left_out
+            entry["complete_host_log"] = rel(self.sim.log_path)
         if self.sim.json_path.exists():
             entry["summary"] = json.loads(self.sim.json_path.read_text(encoding="utf-8"))
         entry["host_seq_repaired"] = repair_host_seq(self.shm)
@@ -488,7 +656,8 @@ class Fc(Run):
     # ---- flightctl in the guest ----
     def start_fc(self, tag: str, args: str = "-n 200", root: bool = False) -> None:
         user = "" if root else f"-u {USER_ID} -g {GROUP_ID} "
-        command = f"(./flightctl {user}{args} -v 2>/tmp/fc-{tag}.err; echo FC-{tag}-EXIT=$?) &"
+        extra = f" {self.fc_opts}" if self.fc_opts else ""
+        command = f"(./flightctl {user}{args}{extra} -v 2>/tmp/fc-{tag}.err; echo FC-{tag}-EXIT=$?) &"
         self.instances[tag] = {"command": command, "mark": self.console.size(), "exit_status": None}
         self.sh(command)
 
@@ -508,9 +677,9 @@ class Fc(Run):
             entry["exit_status"] = int(m.group(1))
         return entry["exit_status"]
 
-    def own_events(self, tag: str) -> list[Record]:
+    def own_events(self, tag: str, timeout: float = 60.0) -> list[Record]:
         """What this instance printed itself (its -v output, kept in full)."""
-        out, _ = self.sh(f"cat /tmp/fc-{tag}.err")
+        out, _ = self.sh(f"cat /tmp/fc-{tag}.err", timeout)
         self.instances[tag]["own_output"] = out.splitlines()
         return parse_events(out)
 
@@ -565,6 +734,12 @@ def run_steps(r: Fc) -> None:
     r.guest["devices"] = r.sh("ls -l /dev/wdt0 /dev/tether0")[0]
     r.guest["wdt_status_at_start"] = status_out
 
+    if r.only is None:
+        run_steps_1_to_3(r)
+    run_steps_4_onward(r)
+
+
+def run_steps_1_to_3(r: Fc) -> None:
     # 1
     out_p, rc_p = r.sh("./flightctl -P 0")
     out_h, rc_h = r.sh("./flightctl -H -h 999")
@@ -596,6 +771,8 @@ def run_steps(r: Fc) -> None:
            lines_of(host, "LEAST_PRIV", "START") + key_lines(wdt_out, '"event":"status"'),
            {"own_output": r.instances["3"]["own_output"], "wdtctl_status": wdt_out}, exit_status=status)
 
+
+def run_steps_4_onward(r: Fc) -> None:
     # 4 and 5 share one flight
     sim = r.new_sim("s4", seconds=45)
     mark = sim.mark()
@@ -613,7 +790,8 @@ def run_steps(r: Fc) -> None:
     host = list(sim.records())
     status = r.wait_exit("4", 60.0)
     time.sleep(0.5)
-    own = r.own_events("4")
+    with_features = "-F" in r.fc_opts.split()  # one FEATURES line per 10 ms: about 1.3 MB over the serial line
+    own = r.own_events("4", 900.0 if with_features else 60.0)
     traj = sim.traj()
     r.end_sim()
     exit_event = first([e for e in own if e.get("event") == "EXIT"])
@@ -621,19 +799,39 @@ def run_steps(r: Fc) -> None:
     settled = [distance_m(x["qpos"]) for x in traj if x["t_mono_ns"] >= t_start + 10_000_000_000]
     reported = {"max_stale_ms_host_esc": summary.get("max_stale_ms"), "stale_episodes": stale_episodes(own),
                 "largest_distance_from_10_s_after_START_m": round(max(settled), 4) if settled else None}
+    outputs4: dict[str, Any] = {"sim_summary": summary, "own_output": r.instances["4"]["own_output"],
+                                "host_log_flightctl_records": [x for x in thin(host) if x.get("src") == "flightctl"]}
+    r.step4_stalls.extend({"in": "step 4, the ESC (the simulator ends while flightctl still runs)", **s}
+                          for s in find_stalls(host, [], esc_gaps=True)
+                          if s["source"] == "ESC_longest_gap_between_answers")
+    feature_lines = [ln for ln in r.instances["4"]["own_output"] if '"event":"FEATURES"' in ln]
+    if feature_lines:
+        reported["features"] = features_summary(own)
+        r.step4_stalls.extend({"in": "step 4, flightctl's FEATURES events", **s} for s in find_stalls([], own))
+        full = r.raw_dir / "fc-i4-own-output.txt"
+        full.write_text("\n".join(r.instances["4"]["own_output"]) + "\n", encoding="utf-8")
+        feat_file = r.raw_dir / "fc-i4-features.jsonl"
+        feat_file.write_text("\n".join(feature_lines) + "\n", encoding="utf-8")
+        r.instances["4"]["own_output"][:] = [ln for ln in r.instances["4"]["own_output"]
+                                              if '"event":"FEATURES"' not in ln]  # same list as outputs4's
+        outputs4["features_lines_left_out_of_this_json"] = len(feature_lines)
+        outputs4["complete_files"] = {"own_output": rel(full), "features": rel(feat_file),
+                                      "host_log": rel(sim.log_path)}
     ok4 = r.record("4", STEP_TITLES["4"], checks4,
                    lines_of(host, "START", "MODE") + lines_of(own, "EXIT", "DATA_STALE", "DATA_RESUMED")
                    + [json.dumps({k: summary.get(k) for k in ("final_pos", "final_tilt_deg", "esc_mode",
                                   "unsafe_cmds", "safe_entries", "missed_frames", "steps", "max_stale_ms",
                                   "evring_bad_json", "evring_resyncs", "fresh_cmds", "host_overruns")})],
-                   {"sim_summary": summary, "own_output": r.instances["4"]["own_output"],
-                    "host_log_flightctl_records": [x for x in host if x.get("src") == "flightctl"]},
-                   measured=info4, reported=reported, exit_status=status)
+                   outputs4, measured=info4, reported=reported, exit_status=status)
     threads = pidin_threads(snapshot)
+    by_tid = {tid: list(v) for (_, tid), v in threads.items()}
     ok5 = r.record("5", STEP_TITLES["5"], check_step5(threads), key_lines(snapshot, "flightctl"),
-                   {"pidin_P_flightctl": snapshot, "pidin_arg": "\n".join(key_lines(args_snapshot, "flightctl"))})
+                   {"pidin_P_flightctl": snapshot, "pidin_arg": "\n".join(key_lines(args_snapshot, "flightctl"))},
+                   measured={"control_thread_prio_policy": by_tid.get(1), "fault_thread_prio_policy": by_tid.get(2)})
     if not (ok4 and ok5):
         raise StepFailed("step 4 or 5 failed")
+    if r.only is not None:
+        return
 
     # 6 and 7 share one flight
     sim = r.new_sim("s6")
@@ -845,21 +1043,48 @@ def run_step11(r: Fc) -> None:
     r.step("11", checks, keys, outputs, **extra)
 
 
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--qmp", default="/tmp/tether-qmp-fc.sock")
-    ap.add_argument("--shm", default="/dev/shm/tether-fc")
-    ap.add_argument("--json", default=str(REPO / "results" / "fc-qemu.json"))
-    ap.add_argument("--raw-dir", default=str(REPO / "results" / "raw"), help="transcripts and logs (git-ignored)")
-    ap.add_argument("--label", default="QEMU/KVM nested in WSL2 (Ubuntu 24.04 on Windows 11 Hyper-V)")
-    ap.add_argument("--sdp-version", default="8.0.6", help="stored in the JSON (see VERSIONS.md)")
-    ap.add_argument("--boot-timeout", type=float, default=120.0)
-    args = ap.parse_args(argv)
+def write_json(result: Record, out_path: Path) -> None:
+    text = json.dumps(result, indent=2)
+    for private, public in ((str(REPO), "<repo>"), (str(Path.home()), "~")):  # no local paths or user name
+        text = text.replace(private, public)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(text + "\n", encoding="utf-8")
 
-    out_path = Path(args.json)
-    if out_path.exists():
-        print(f"{out_path.name} exists already; move it away or pass --json (a recorded run is not overwritten)")
-        return 2
+
+def leave_features_out(r: Fc, raw_dir: Path) -> None:
+    """Keep the per-10 ms FEATURES lines complete in raw files, and out of the JSON (a count stays)."""
+    for tag, entry in r.instances.items():
+        lines = entry.get("own_output", [])
+        n = sum('"event":"FEATURES"' in ln for ln in lines)
+        if n:
+            full = raw_dir / f"fc-i{tag}-own-output.txt"
+            full.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            lines[:] = [ln for ln in lines if '"event":"FEATURES"' not in ln]
+            entry["features_lines_left_out_of_this_json"] = n
+            entry["complete_own_output"] = rel(full)
+    for leftover in r.leftovers:
+        n = sum('"event":"FEATURES"' in ln for ln in leftover["lines"])
+        if n:
+            leftover["lines"] = [ln for ln in leftover["lines"] if '"event":"FEATURES"' not in ln]
+            leftover["features_lines_left_out_of_this_json"] = n  # the same events are in the -v output
+
+
+IMAGE_FILES = ("ifs.bin", "disk-qemu", "disk-qemu.vmdk")  # what scripts/qemu-base.args boots from output/
+
+
+def fresh_image(image: Path, fresh: Path) -> None:
+    """A clean copy of the image, so that what one boot writes to the disk is not there at the next."""
+    shutil.rmtree(fresh, ignore_errors=True)
+    (fresh / "output").mkdir(parents=True)
+    for name in IMAGE_FILES:
+        shutil.copyfile(image / "output" / name, fresh / "output" / name)
+    if (image / "qemu-base.args").is_file():
+        shutil.copyfile(image / "qemu-base.args", fresh / "qemu-base.args")
+
+
+def execute(args: argparse.Namespace, raw_dir: Path, only: set[str] | None, fc_opts: str,
+            image_dir: Path | None = None) -> Record:
+    """One boot of the guest: the selected steps, QEMU shut down, and the result record (not yet written)."""
     import mujoco  # the simulator needs it; fail before booting if this Python does not have it
 
     for stale in (args.qmp, args.shm):
@@ -867,7 +1092,6 @@ def main(argv: list[str] | None = None) -> int:
             os.unlink(stale)
     with open(args.shm, "wb") as f:
         f.truncate(4 * 1024 * 1024)
-    raw_dir = Path(args.raw_dir)
     raw_dir.mkdir(parents=True, exist_ok=True)
 
     def git(*cmd: str) -> str:
@@ -883,13 +1107,15 @@ def main(argv: list[str] | None = None) -> int:
     qemu_version = subprocess.run(["qemu-system-x86_64", "--version"], check=True, capture_output=True,
                                   text=True).stdout.splitlines()[0]
     env = dict(os.environ, TETHER_QMP=args.qmp, TETHER_SHM=args.shm, TETHER_SHM_SIZE="4M")
+    if image_dir is not None:
+        env["TETHER_IMAGE_DIR"] = str(image_dir)
     started_utc = dt.datetime.now(dt.timezone.utc)
     t0_wall, t0_mono = time.time(), time.monotonic()
     proc = subprocess.Popen([str(REPO / "scripts" / "run-qemu.sh")], cwd=REPO, env=env, stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0)
     console = TimedConsole(proc)
     qmp = Qmp(args.qmp)
-    r = Fc(console, qmp, args.boot_timeout, args.shm, raw_dir)
+    r = Fc(console, qmp, args.boot_timeout, args.shm, raw_dir, only, fc_opts)
 
     aborted = None
     wdt_at_end = ""
@@ -926,9 +1152,12 @@ def main(argv: list[str] | None = None) -> int:
     order = [str(n) for n in range(1, 12)]
     for n in order:
         if n not in r.steps:
-            r.steps[n] = {"title": STEP_TITLES[n], "result": "not run", "why": aborted or "not reached"}
+            why = "not selected (--steps " + ",".join(sorted(only)) + ")" if only is not None \
+                else (aborted or "not reached")
+            r.steps[n] = {"title": STEP_TITLES[n], "result": "not run", "why": why}
     for entry in r.instances.values():
         entry.pop("mark", None)
+    leave_features_out(r, raw_dir)
     episodes = [{"instance": tag, **ep} for tag, entry in r.instances.items()
                 for ep in stale_episodes(parse_events("\n".join(entry.get("own_output", []))))]
     seen_by_sim = {(x.get("t_guest_ns")) for s in r.sims.values() for x in s["flightctl_records"]
@@ -936,7 +1165,11 @@ def main(argv: list[str] | None = None) -> int:
     for ep in episodes:
         ep["DATA_STALE_read_by_a_simulator"] = ep["stale_t_guest_ns"] in seen_by_sim
     passed = sum(r.steps[n]["result"] == "pass" for n in order)
+    wanted = 11 if only is None else len(only)
     unexpected = [e for e in qmp.events if e["event"] in ("RESET", "WATCHDOG", "GUEST_PANICKED")]
+    stalls = [{"in": f"simulator {name}", **s} for name, entry in r.sims.items()
+              for s in entry.get("vm_stalls_over_100_ms", [])]
+    stalls += r.step4_stalls
     result: dict[str, Any] = {
         "label": args.label,
         "qemu_version": qemu_version,
@@ -952,10 +1185,12 @@ def main(argv: list[str] | None = None) -> int:
         "run": {"started_utc": started_utc.isoformat(timespec="seconds"),
                 "ended_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
                 "wall_clock_s": round(time.time() - t0_wall, 1), "monotonic_s": round(time.monotonic() - t0_mono, 1)},
-        "passed": f"{passed} of 11",
+        "passed": f"{passed} of 11" if only is None
+                  else f"{passed} of {wanted} selected steps ({','.join(sorted(only))})",
         "summary": {n: r.steps[n]["result"] for n in order},
         "aborted": aborted,
         "data_stale_episodes": episodes,
+        "vm_stalls_over_100_ms": stalls,
         "setup": {k: r.guest.get(k, "") for k in ("files", "setup", "devices", "wdt_status_at_start")},
         "watchdog_status_at_end": wdt_at_end,
         "steps": {n: r.steps[n] for n in order},
@@ -966,16 +1201,143 @@ def main(argv: list[str] | None = None) -> int:
         "qmp_watcher": dict(qmp.state),
         "host": {"kernel": platform.release(), "python": platform.python_version(), "cpus": os.cpu_count()},
     }
-    result["pass"] = (aborted is None and bool(qmp.state["connected"]) and not unexpected and passed == 11)
-    text = json.dumps(result, indent=2)
-    for private, public in ((str(REPO), "<repo>"), (str(Path.home()), "~")):  # no local paths or user name
-        text = text.replace(private, public)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(text + "\n", encoding="utf-8")
+    if only is not None or fc_opts:
+        result["steps_selected"] = sorted(only) if only is not None else "all"
+        result["flightctl_extra_options"] = fc_opts
+    result["pass"] = (aborted is None and bool(qmp.state["connected"]) and not unexpected and passed == wanted)
+    return result
+
+
+def proof_entry(fc_opts: str, result: Record) -> Record:
+    """One proof run: the numbers SCHED-06 asks for, and the whole run record next to them."""
+    s4, s5 = result["steps"]["4"], result["steps"]["5"]
+    measured = s4.get("measured") or {}
+    exit_event = first(fc(parse_events("\n".join(((s4.get("outputs") or {}).get("own_output")) or [])), "EXIT"))
+    return {
+        "options": fc_opts,
+        "flightctl_command": (result["instances"].get("4") or {}).get("command"),
+        "step_4": s4.get("result"),
+        "step_4_checks": s4.get("checks"),
+        "step_4_failed_checks": [k for k, v in (s4.get("checks") or {}).items() if not v],
+        "step_5": s5.get("result"),
+        "step_5_checks": s5.get("checks"),
+        "step_5_failed_checks": [k for k, v in (s5.get("checks") or {}).items() if not v],
+        "missed_frames": {"missed": measured.get("missed_frames"),
+                          "steps_after_arming": measured.get("steps_after_arming"),
+                          "percent": measured.get("missed_percent")},
+        "features": (s4.get("reported") or {}).get("features") or {"windows": 0},
+        "pidin_lines": s5.get("key_lines"),
+        "pidin_control_thread_prio_policy": (s5.get("measured") or {}).get("control_thread_prio_policy"),
+        "exit_events_dropped": exit_event.get("events_dropped"),
+        "vm_stalls_over_100_ms": result.get("vm_stalls_over_100_ms"),
+        "started_utc": result["run"]["started_utc"], "ended_utc": result["run"]["ended_utc"],
+        "aborted": result["aborted"],
+        "qmp_events": result["qmp_events"],
+        "run_result": result,
+    }
+
+
+def sched_proof(args: argparse.Namespace, out_path: Path) -> int:
+    started_utc = dt.datetime.now(dt.timezone.utc)
+    t0 = time.time()
+    runs: dict[str, Record] = {}
+    first_result: Record = {}
+    image = Path(os.environ.get("TETHER_IMAGE_DIR", REPO / "build" / "image"))
+    fresh = REPO / "build" / "image-sched-proof"
+    image_sha256 = {n: sha256(image / "output" / n) for n in IMAGE_FILES}
+    for run_id, template in PROOF_RUNS:
+        fc_opts = template.format(p2=args.p2_max_repl)
+        print(f"== {run_id}: flightctl {fc_opts}", flush=True)
+        fresh_image(image, fresh)  # every run boots a clean copy of the disk
+        result = execute(args, Path(args.raw_dir) / f"sched-proof-{run_id}", {"4", "5"}, fc_opts, fresh)
+        first_result = first_result or result
+        runs[run_id] = proof_entry(fc_opts, result)
+        e = runs[run_id]
+        f = e["features"]
+        print(f"{run_id}: step 4 {e['step_4']}, step 5 {e['step_5']}, pidin control thread "
+              f"{e['pidin_control_thread_prio_policy']}, low-prio {f.get('low_prio_percent')} % of "
+              f"{f.get('passes')} passes, cpu_permille p99 {(f.get('cpu_permille') or {}).get('p99')}, "
+              f"missed_frames {e['missed_frames']['percent']} %, stalls {len(e['vm_stalls_over_100_ms'] or [])}",
+              flush=True)
+        time.sleep(2.0)
+    shutil.rmtree(fresh, ignore_errors=True)
+    feats = {run_id: e["features"] for run_id, e in runs.items()}
+    verdict = sched_verdict(feats)
+    verdict["if_only_windows_with_frames_were_counted"] = sched_verdict(feats, True)
+    doc: Record = {
+        "label": args.label,
+        "decision": "docs/decisions.md SCHED-06 (the proof runs and the rules, fixed before the run); stalls over "
+                    "100 ms are flagged and never excluded (EVID-02)",
+        "qemu_version": first_result.get("qemu_version"), "sdp_version": args.sdp_version,
+        "mujoco_version": first_result.get("mujoco_version"), "guest_uname": first_result.get("guest_uname"),
+        "code": first_result.get("code"),
+        "image_sha256": image_sha256,
+        "timing_note": "QEMU/KVM nested in WSL2; each run is one fresh boot from a clean copy of the disk; "
+                       "comparisons only; host and guest times are not mixed",
+        "sporadic_limit": SPORADIC_LIMIT,
+        "how_summarised": "module docstring of apps/flightctl/test/run_fc_qemu.py",
+        "run": {"started_utc": started_utc.isoformat(timespec="seconds"),
+                "ended_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+                "wall_clock_s": round(time.time() - t0, 1)},
+        "verdict": verdict,
+        "runs": runs,
+    }
+    write_json(doc, out_path)
+    print("verdict:", verdict["verdict"], json.dumps(verdict["four_numbers"]))
+    print("rules:", json.dumps(verdict["rules"]))
+    print("wrote", rel(out_path))
+    complete = all(e["features"].get("windows", 0) > 0 and not str(e["aborted"] or "").startswith("harness")
+                   for e in runs.values())
+    return 0 if complete else 1
+
+
+def parse_steps(text: str) -> set[str] | None:
+    if text in ("", "all"):
+        return None
+    chosen = {s for s in text.replace(" ", ",").split(",") if s}
+    if chosen != {"4", "5"}:
+        raise SystemExit("--steps supports only 'all' (the default) or '4,5'")
+    return chosen
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--qmp", default="/tmp/tether-qmp-fc.sock")
+    ap.add_argument("--shm", default="/dev/shm/tether-fc")
+    ap.add_argument("--json", default=None,
+                    help="result file (default results/fc-qemu.json, or results/fc-sched-proof.json)")
+    ap.add_argument("--raw-dir", default=str(REPO / "results" / "raw"), help="transcripts and logs (git-ignored)")
+    ap.add_argument("--label", default="QEMU/KVM nested in WSL2 (Ubuntu 24.04 on Windows 11 Hyper-V)")
+    ap.add_argument("--sdp-version", default="8.0.6", help="stored in the JSON (see VERSIONS.md)")
+    ap.add_argument("--boot-timeout", type=float, default=120.0)
+    ap.add_argument("--steps", default="all", help="'all' (default) or '4,5'")
+    ap.add_argument("--fc-opts", default="", help='appended to every flightctl instance the steps start, e.g. "-F -M 32"')
+    ap.add_argument("--sched-proof", action="store_true", help="the four SCHED-06 proof runs P1 to P4")
+    ap.add_argument("--p2-max-repl", type=int, default=32, help="P2's -M (default 32)")
+    args = ap.parse_args(argv)
+    only = parse_steps(args.steps)
+    if not re.fullmatch(r"[-A-Za-z0-9 ._,:=]*", args.fc_opts):
+        ap.error("--fc-opts may only contain letters, digits, spaces and - . _ , : =")
+    if args.sched_proof and (only is not None or args.fc_opts):
+        ap.error("--sched-proof sets the steps and the options itself")
+
+    out_path = Path(args.json) if args.json else REPO / "results" / (
+        "fc-sched-proof.json" if args.sched_proof else "fc-qemu.json")
+    if out_path.exists():
+        print(f"{out_path.name} exists already; move it away or pass --json (a recorded run is not overwritten)")
+        return 2
+    import mujoco  # noqa: F401  fail before booting if this Python does not have it
+    if args.sched_proof:
+        return sched_proof(args, out_path)
+
+    result = execute(args, Path(args.raw_dir), only, args.fc_opts)
+    write_json(result, out_path)
     print("summary:", result["summary"])
-    print("passed:", result["passed"], "| pass:", result["pass"], "| qmp events:", [e["event"] for e in qmp.events])
-    print("DATA_STALE episodes:", json.dumps(episodes))
-    print("wrote", out_path.relative_to(REPO) if out_path.is_relative_to(REPO) else out_path.name)
+    print("passed:", result["passed"], "| pass:", result["pass"],
+          "| qmp events:", [e["event"] for e in result["qmp_events"]])
+    print("DATA_STALE episodes:", json.dumps(result["data_stale_episodes"]))
+    print("VM stalls over 100 ms:", json.dumps(result["vm_stalls_over_100_ms"]))
+    print("wrote", rel(out_path))
     return 0 if result["pass"] else 1
 
 
