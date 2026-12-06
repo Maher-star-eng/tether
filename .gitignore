@@ -39,6 +39,9 @@ apps/flightctl/flightctl
 apps/flightctl/test/test_flightctl_core
 apps/flightctl/test/test_flightctl_core.exe
 apps/seu-inject/seu-inject
+apps/kicker/kicker
+apps/kicker/test/test_kicker_core
+apps/kicker/test/test_kicker_core.exe
 
 # ---- Results: commit the summaries, not the raw logs ----
 results/raw/

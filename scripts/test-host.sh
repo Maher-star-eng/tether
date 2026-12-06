@@ -48,6 +48,12 @@ F="$REPO/apps/flightctl"
     -o "$OUT/test_flightctl_core" "$F/test/test_flightctl_core.c" "$F/flightctl_core.c" "$F/hover_ctl.c" -lm
 "$OUT/test_flightctl_core"
 
+echo "== C: kicker core"
+K="$REPO/apps/kicker"
+"$CC" -std=c11 -O2 -Wall -Wextra -Werror -Wconversion -I"$K" -I"$REPO/include" \
+    -o "$OUT/test_kicker_core" "$K/test/test_kicker_core.c" "$K/kicker_core.c"
+"$OUT/test_kicker_core"
+
 # host/sim, tools/ftti, and tools/video (renderer/e2e) use mujoco when installed; tests skip cleanly without it.
 for d in host/qmp host/bridge host/dashboard tools/killtest host/sim tools/ftti tools/video; do
     echo "== Python: $d"
