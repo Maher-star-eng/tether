@@ -9,6 +9,7 @@ into a single 1 kHz loop.
 from __future__ import annotations
 
 import argparse
+from array import array
 import bisect
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
@@ -56,6 +57,19 @@ INTERARRIVAL_FINITE_EDGES_US: tuple[int, ...] = (
 )
 INTERARRIVAL_UPPER_EDGES_US: tuple[int, ...] = INTERARRIVAL_FINITE_EDGES_US[1:]
 INTERARRIVAL_EDGES_JSON: list[int | str] = [*INTERARRIVAL_FINITE_EDGES_US, "inf"]
+
+# Optional per-step trace (--step-trace): one row of int64 per 1 ms host step, kept in memory and written
+# when the run ends, so the loop does no file I/O. Times: t_host_* are this process's perf_counter_ns (host
+# clock), sim_ns is simulated time, guest_mono_ns is the QNX CLOCK_MONOTONIC stamp the guest put into its
+# command (guest clock). -1 means "no command read on this step".
+STEP_TRACE_COLUMNS: tuple[str, ...] = (
+    "step", "sim_ns", "t_host_start_ns", "t_host_end_ns", "host_seq", "guest_seq", "heartbeat",
+    "guest_mono_ns", "fresh", "missed", "stale_ns", "mode",
+)
+STEP_TRACE_MODES: dict[esc_mod.EscMode, int] = {
+    esc_mod.EscMode.DISARMED: 0, esc_mod.EscMode.GUEST: 1, esc_mod.EscMode.SAFE: 2, esc_mod.EscMode.LANDED: 3,
+}
+STEP_TRACE_FORMAT: str = "tether-step-trace-1"
 
 
 def default_shm_path() -> Path:
@@ -107,6 +121,7 @@ class SimBridge:
         publish_every: int = 1,
         esc_cmd_period_ns: int | None = None,
         esc_arm_gap_ns: int | None = None,
+        step_trace_path: str | Path | None = None,
     ) -> None:
         if fake_wdt_ms < 0.0:
             raise ValueError(f"fake_wdt_ms must be >= 0, got {fake_wdt_ms}")
@@ -161,6 +176,8 @@ class SimBridge:
         self._last_fresh_sim_ns: int | None = None
         self.last_motors: tuple[float, float, float, float] = esc_mod.ZERO_MOTORS
         self.touchdowns: list[dict[str, Any]] = []
+        self._step_trace_path: Path | None = None if step_trace_path is None else Path(step_trace_path)
+        self._trace: array[int] | None = array("q") if step_trace_path is not None else None
 
         if esc is None:
             esc_kwargs: dict[str, Any] = {
@@ -196,7 +213,29 @@ class SimBridge:
             self.safe = safe
             self.lib_path = None if lib_path is None else Path(lib_path)
 
+    def write_step_trace(self) -> None:
+        """Write the per-step trace (a JSON header line, then raw int64 rows); no-op without --step-trace."""
+        if self._trace is None or self._step_trace_path is None:
+            return
+        head = {
+            "format": STEP_TRACE_FORMAT,
+            "columns": list(STEP_TRACE_COLUMNS),
+            "dtype": "int64",
+            "byteorder": sys.byteorder,
+            "rows": len(self._trace) // len(STEP_TRACE_COLUMNS),
+            "publish_every": self.publish_every,
+            "step_ns": int(round(self.plant.dt * 1e9)),
+            "modes": {str(m): code for m, code in STEP_TRACE_MODES.items()},
+            "clocks": "t_host_*_ns: this process's time.perf_counter_ns (host); sim_ns: simulated time; "
+                      "guest_mono_ns: QNX CLOCK_MONOTONIC stamp of the guest's command (guest clock)",
+        }
+        self._step_trace_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(self._step_trace_path, "wb") as f:
+            f.write(json.dumps(head).encode("utf-8") + b"\n")
+            self._trace.tofile(f)
+
     def close(self) -> None:
+        self.write_step_trace()
         if self._traj_file is not None:
             try:
                 self._traj_file.flush()
@@ -431,6 +470,8 @@ class SimBridge:
 
     def step(self) -> tuple[float, float, float, float]:
         """Execute one 1 ms host safety + physics + bridge cycle."""
+        trace = self._trace
+        t_host_start_ns = clock_ns() if trace is not None else 0
         sim_ns = self.plant.time_ns()
 
         # 1. Read hdr.flags and read_cmd().
@@ -448,6 +489,7 @@ class SimBridge:
 
         # 2. Feed the ESC and record command age on fresh valid commands.
         prev_fresh = self.esc.fresh_cmds
+        prev_missed = self.esc.missed_frames
         self.esc.step(
             sim_time_ns=sim_ns,
             motors=cmd_motors,
@@ -510,6 +552,16 @@ class SimBridge:
         self.plant.step(1)
         step_mono_ns = clock_ns()
         self.steps += 1
+
+        if trace is not None:
+            trace.extend((
+                self.steps - 1, sim_ns, t_host_start_ns, step_mono_ns, int(hdr["host_seq"]),
+                -1 if guest_seq is None else int(guest_seq),
+                -1 if cmd is None else int(cmd.heartbeat),
+                -1 if cmd is None else int(cmd.guest_mono_ns),
+                int(self.esc.fresh_cmds > prev_fresh), self.esc.missed_frames - prev_missed,
+                self.esc.stale_ns, STEP_TRACE_MODES[self.esc.mode],
+            ))
 
         if self.esc.mode == esc_mod.EscMode.SAFE:
             first_touch, landed = self.safe.observe_post_step(self.plant, dt)
@@ -620,6 +672,7 @@ class SimBridge:
             if pace == "realtime":
                 deadline_ns = self._pace_step(deadline_ns + period_ns)
 
+        self.write_step_trace()
         return self.metrics()
 
     def metrics(self) -> dict[str, Any]:
@@ -812,6 +865,12 @@ def main(argv: list[str] | None = None) -> int:
         metavar="MS",
         help="trajectory sampling period in ms of sim time (default: 4.0)",
     )
+    parser.add_argument(
+        "--step-trace",
+        metavar="PATH",
+        help="write one row per 1 ms host step (host/sim time, command seq/heartbeat, fresh/missed, "
+        "stale) to PATH when the run ends; off by default (see STEP_TRACE_COLUMNS)",
+    )
     args = parser.parse_args(argv)
 
     shm_file: Any = None
@@ -878,6 +937,7 @@ def main(argv: list[str] | None = None) -> int:
             publish_every=publish_every,
             esc_cmd_period_ns=cmd_period_ns,
             esc_arm_gap_ns=arm_gap_ns,
+            step_trace_path=args.step_trace,
         )
 
         # Publish initial state before any guest or dashboard starts so frame 1 is ready.

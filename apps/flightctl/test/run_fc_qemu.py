@@ -130,6 +130,7 @@ FEATURES_GAP_MS = 110.0  # FEATURES events are 10 ms apart; 100 ms more than tha
 LOW_SHARE_CONFIRM, LOW_SHARE_FIXED, CPU_P99_LIMIT = 0.01, 0.001, 150  # SCHED-06 rules 1, 2 and 3
 PROOF_RUNS = (("P1", "-s sporadic -B 500 -R 2000 -M 4 -F"), ("P2", "-s sporadic -B 500 -R 2000 -M {p2} -F"),
               ("P3", "-s sporadic -B 1500 -R 2000 -M 4 -F"), ("P4", "-s fifo -P 40 -F"))
+SIM_STEP_TRACE = False  # --sim-step-trace: every simulator also writes its per-step trace
 SPORADIC_LIMIT = {
     "sdk_header": "usr/include/limits.h of SDP 8.0.6: '#define _POSIX_SS_REPL_MAX 4' (line 170) and "
                   "'#define SS_REPL_MAX USHRT_MAX' (line 171)",
@@ -525,6 +526,10 @@ class Sim:
         self.args = ["--shm", shm, "--seconds", str(seconds), "--publish-every", "2", "--pace", "realtime",
                      "--log", str(self.log_path), "--json", str(self.json_path),
                      "--record-traj", str(self.traj_path)]
+        self.step_trace_path = Path(f"{base}-steps.bin")  # only with --sim-step-trace
+        self.step_trace_path.unlink(missing_ok=True)
+        if SIM_STEP_TRACE:
+            self.args += ["--step-trace", str(self.step_trace_path)]
         self._records: list[Record] = []
         self._pos, self._partial = 0, b""
         with self.out_path.open("w") as out:
@@ -643,6 +648,8 @@ class Fc(Run):
             entry["complete_host_log"] = rel(self.sim.log_path)
         if self.sim.json_path.exists():
             entry["summary"] = json.loads(self.sim.json_path.read_text(encoding="utf-8"))
+        if self.sim.step_trace_path.exists():
+            entry["step_trace_file"] = rel(self.sim.step_trace_path)  # raw, git-ignored
         entry["host_seq_repaired"] = repair_host_seq(self.shm)
         self.sims[self.sim.name] = entry
         self.drain(f"after simulator {self.sim.name}")
@@ -1226,6 +1233,7 @@ def proof_entry(fc_opts: str, result: Record) -> Record:
                           "steps_after_arming": measured.get("steps_after_arming"),
                           "percent": measured.get("missed_percent")},
         "features": (s4.get("reported") or {}).get("features") or {"windows": 0},
+        "step_trace_file": (result["simulators"].get("s4") or {}).get("step_trace_file"),
         "pidin_lines": s5.get("key_lines"),
         "pidin_control_thread_prio_policy": (s5.get("measured") or {}).get("control_thread_prio_policy"),
         "exit_events_dropped": exit_event.get("events_dropped"),
@@ -1245,7 +1253,8 @@ def sched_proof(args: argparse.Namespace, out_path: Path) -> int:
     image = Path(os.environ.get("TETHER_IMAGE_DIR", REPO / "build" / "image"))
     fresh = REPO / "build" / "image-sched-proof"
     image_sha256 = {n: sha256(image / "output" / n) for n in IMAGE_FILES}
-    for run_id, template in PROOF_RUNS:
+    chosen = [(run_id, t) for run_id, t in PROOF_RUNS if run_id in args.proof_runs]
+    for run_id, template in chosen:
         fc_opts = template.format(p2=args.p2_max_repl)
         print(f"== {run_id}: flightctl {fc_opts}", flush=True)
         fresh_image(image, fresh)  # every run boots a clean copy of the disk
@@ -1262,8 +1271,11 @@ def sched_proof(args: argparse.Namespace, out_path: Path) -> int:
         time.sleep(2.0)
     shutil.rmtree(fresh, ignore_errors=True)
     feats = {run_id: e["features"] for run_id, e in runs.items()}
-    verdict = sched_verdict(feats)
-    verdict["if_only_windows_with_frames_were_counted"] = sched_verdict(feats, True)
+    if len(runs) == len(PROOF_RUNS):
+        verdict = sched_verdict(feats)
+        verdict["if_only_windows_with_frames_were_counted"] = sched_verdict(feats, True)
+    else:  # a subset (--proof-runs): the four rules need all four runs, so there is no verdict
+        verdict = {"verdict": "not computed", "why": "only " + ",".join(runs) + " were run (--proof-runs)"}
     doc: Record = {
         "label": args.label,
         "decision": "docs/decisions.md SCHED-06 (the proof runs and the rules, fixed before the run); stalls over "
@@ -1283,8 +1295,8 @@ def sched_proof(args: argparse.Namespace, out_path: Path) -> int:
         "runs": runs,
     }
     write_json(doc, out_path)
-    print("verdict:", verdict["verdict"], json.dumps(verdict["four_numbers"]))
-    print("rules:", json.dumps(verdict["rules"]))
+    print("verdict:", verdict["verdict"], json.dumps(verdict.get("four_numbers", {})))
+    print("rules:", json.dumps(verdict.get("rules", {})))
     print("wrote", rel(out_path))
     complete = all(e["features"].get("windows", 0) > 0 and not str(e["aborted"] or "").startswith("harness")
                    for e in runs.values())
@@ -1314,8 +1326,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--fc-opts", default="", help='appended to every flightctl instance the steps start, e.g. "-F -M 32"')
     ap.add_argument("--sched-proof", action="store_true", help="the four SCHED-06 proof runs P1 to P4")
     ap.add_argument("--p2-max-repl", type=int, default=32, help="P2's -M (default 32)")
+    ap.add_argument("--proof-runs", default="P1,P2,P3,P4",
+                    help="with --sched-proof: which of the runs to boot, e.g. P2,P4 (then there is no verdict)")
+    ap.add_argument("--sim-step-trace", action="store_true",
+                    help="every simulator also writes its per-step trace (raw dir, git-ignored); see "
+                         "apps/flightctl/test/analyze_missed_frames.py")
     args = ap.parse_args(argv)
+    global SIM_STEP_TRACE
+    SIM_STEP_TRACE = args.sim_step_trace
     only = parse_steps(args.steps)
+    args.proof_runs = [p for p in args.proof_runs.replace(" ", ",").split(",") if p]
+    unknown = [p for p in args.proof_runs if p not in dict(PROOF_RUNS)]
+    if unknown or not args.proof_runs:
+        ap.error(f"--proof-runs takes some of P1,P2,P3,P4 (got {unknown or 'none'})")
     if not re.fullmatch(r"[-A-Za-z0-9 ._,:=]*", args.fc_opts):
         ap.error("--fc-opts may only contain letters, digits, spaces and - . _ , : =")
     if args.sched_proof and (only is not None or args.fc_opts):

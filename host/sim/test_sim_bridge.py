@@ -948,6 +948,59 @@ class SimBridgeTests(unittest.TestCase):
         self.assertEqual(len(cli_rows), 50)
         print(f"  [sb 13 record_traj] inproc_rows={len(rows)} cli_rows={len(cli_rows)}")
 
+    def test_13b_step_trace_rows_match_the_esc_counters(self) -> None:
+        """--step-trace: one row per host step, fresh/missed columns add up to the ESC's own counters."""
+        from array import array
+
+        assert _LIB_PATH is not None and _TMP_DIR is not None
+        trace_path = Path(_TMP_DIR.name) / "step-trace.bin"
+        plant = plant_mod.QuadPlant()
+        br = abi.Bridge(bytearray(abi.SHM_MIN))
+        sb = sim_bridge_mod.SimBridge(
+            plant=plant, bridge=br, publish_every=2, esc_cmd_period_ns=2_000_000,
+            esc_arm_gap_ns=6_000_000, lib_path=_LIB_PATH, step_trace_path=trace_path,
+        )
+        guest_ctl = hover_c.HoverController(_LIB_PATH, plant.params())
+        if br.header()["host_seq"] == 0:
+            br.write_state(plant.state())
+        try:
+            for i in range(400):
+                got = br.read_state()
+                assert got is not None
+                st, sseq = got
+                if i % 2 == 0 and not 200 <= i < 205:  # a command on every second step, one long gap
+                    u = guest_ctl.step(st, (0.0, 0.0, 1.0), 0.0, plant.dt * 2)
+                    br.write_cmd(abi.Cmd(guest_mono_ns=(i + 1) * 1_000_000, motor=u, heartbeat=int(sseq // 2)))
+                sb.step()
+        finally:
+            sb.close()
+            br.release()
+
+        head, _, body = trace_path.read_bytes().partition(b"\n")
+        meta = json.loads(head)
+        values: array[int] = array("q")
+        values.frombytes(body)
+        cols = meta["columns"]
+        self.assertEqual(cols, list(sim_bridge_mod.STEP_TRACE_COLUMNS))
+        self.assertEqual(meta["rows"], 400)
+        self.assertEqual(len(values), 400 * len(cols))
+        col = {name: values[k::len(cols)] for k, name in enumerate(cols)}
+        self.assertEqual(list(col["step"]), list(range(400)))
+        self.assertEqual(sum(col["fresh"]), sb.esc.fresh_cmds)
+        self.assertEqual(sum(col["missed"]), sb.esc.missed_frames)
+        self.assertEqual(sb.esc.missed_frames, 6)  # steps 200..205: command 2 ms to 7 ms old
+        self.assertEqual(max(v for v, m in zip(col["stale_ns"], col["missed"]) if m), 7_000_000)
+        self.assertEqual(col["mode"][-1], 1)  # GUEST
+        self.assertEqual(col["mode"][0], 0)  # DISARMED
+        self.assertTrue(all(b >= a for a, b in zip(col["t_host_start_ns"], col["t_host_start_ns"][1:])))
+        self.assertTrue(all(e >= s for s, e in zip(col["t_host_start_ns"], col["t_host_end_ns"])))
+        no_trace = sim_bridge_mod.SimBridge(plant=plant_mod.QuadPlant(), bridge=abi.Bridge(bytearray(abi.SHM_MIN)),
+                                            lib_path=_LIB_PATH)
+        self.assertIsNone(no_trace._trace)  # off by default: no trace, no extra work in step()
+        no_trace.close()
+        no_trace.bridge.release()
+        print(f"  [sb 13b step_trace] rows={meta['rows']} fresh={sum(col['fresh'])} missed={sum(col['missed'])}")
+
     def test_14_publish_every_rate_and_validation(self) -> None:
         assert _LIB_PATH is not None
         buf = bytearray(abi.SHM_MIN)
