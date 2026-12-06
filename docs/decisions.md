@@ -177,6 +177,27 @@ The codelab draft is written in parallel by the manager session (CODELAB-02).
 3. If it still fails: one devctl per cycle that hands back the commands and waits for the next state (every `MsgSend` is a block). That is a driver change, so the driver suite reruns too.
 4. If the time-box runs out: `SCHED_FIFO` 40, keeping overrun detection on the per-thread CPU clock. The README says so honestly.
 
+- **The hypothesis (Claude):** each control pass blocks at least twice (`TETHER_WAIT_FRAME`, then `TETHER_PUT_CMD`; every devctl is a `MsgSend`), plus once more on every event it sends. Every block of a sporadic thread schedules one replenishment, due one period (2 ms) later. At 500 Hz that is 2 or more pending replenishments per 2 ms in normal running, and more after any jitter, so the limit of 4 (`-M 4`) is reached now and then, and QNX then runs the thread at its low priority (10) until a replenishment arrives. The CPU budget itself (500 µs per 2 ms) is not the limit.
+- **Proof runs, rules fixed before they run (2026-12-06).** Each run is FC-02 steps 4 and 5 only (45 s hover from QNX, same set-up), with `-F` so `flightctl` writes a `FEATURES` event every 10 ms (`passes`, `passes_at_low_prio`, `cpu_permille`). Only the scheduling options change:
+
+| Run | Options | Purpose |
+|---|---|---|
+| P1 | `-s sporadic -B 500 -R 2000 -M 4` (the FC-02 defaults) | Reproduce |
+| P2 | as P1 but `-M 32` (or `SS_REPL_MAX` if lower, at least 16) | Only the replenishment limit changes |
+| P3 | as P1 but `-B 1500` | Only the budget changes |
+| P4 | `-s fifo -P 40` | Reference without sporadic scheduling |
+
+  - **CONFIRMED** if all four hold:
+    1. P1: `passes_at_low_prio` ≥ 1 % of `passes`;
+    2. P2: `passes_at_low_prio` ≤ 0.1 % of `passes`;
+    3. P1: the 99th percentile of the `FEATURES` `cpu_permille` is ≤ 150 (the thread uses at most 60 % of its 250-permille budget share, so the budget isn't what runs out);
+    4. P3: `passes_at_low_prio` ≥ half of P1's rate (more budget doesn't help).
+  - **REJECTED** if 2 or 3 fails. Anything else is **INCONCLUSIVE** and is reported as such.
+  - Reported, no limit: `missed_frames` (% of steps after arming) for all four runs; the pidin snapshot (step 5) for all four. If P4 (FIFO) also misses more than 1 % of steps, the late commands have a second cause, not the priority drop.
+  - VM stalls over 100 ms are flagged in each run (EVID-02).
+  - Result in `results/fc-sched-proof.json`, one run each, QEMU/KVM nested in WSL2.
+- **Then the fix:** if CONFIRMED, the default `-M` becomes the P2 value (README updated), and all 11 FC-02 steps rerun. If not, the next option in the list above.
+
 **SCHED-07 (2026-12-06, decided by Maher): the gate date and the fallback.**
 - The end-to-end gate's target stays **Tue Dec 8**; it may slip to **Dec 10 at the latest**.
 - SOFIE keeps its own rule: no gate pass on Dec 8 means no SOFIE (PRED-01).
