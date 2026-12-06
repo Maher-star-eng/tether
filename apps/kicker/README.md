@@ -46,7 +46,7 @@ All numeric arguments are decimal; out-of-range or invalid combinations print us
 ## Start-up order & privileges
 
 1. Open `/dev/wdt0` (`O_RDWR`) and read `WDT_GET_BOOT_CAUSE`.
-2. Open `/dev/tether0` (`O_RDWR`) without touching `safe_state_req` (never clears a flag it did not raise in this run), and emit `BOOT_CAUSE`.
+2. Open `/dev/tether0` (`O_RDWR`), emit `BOOT_CAUSE`, then clear `safe_state_req` once and emit `SAFE_REQ_INIT` (`was` is `null`: no devctl reads the flags word; `ok`, `errno`; a failed write is logged and not fatal). The kicker is the flag's only writer and the shared memory survives a VM reset, so a flag left by an earlier boot (tier 3 sets it, nothing clears it) would keep the ESC from re-arming (KH-01). After this it only clears a flag it raised in this run. The ESC stays safe regardless: after a tier-3 reason it lands first and re-arms only on the ground.
 3. Attach IPC endpoint with `name_attach(NULL, name, 0)`.
 4. Create a periodic `CLOCK_MONOTONIC` timer delivering a tick pulse at priority `-P`.
 5. Set main thread scheduling to `SCHED_FIFO` at priority `-P`.
@@ -69,7 +69,7 @@ Every event is emitted as a single-line JSON object (`<= 511` bytes, `t_mono_ns`
 - `KICKER_START` (all active parameters)
 - `CTL_REGISTERED` (`pid`, `scoid`) / `CTL_REJECTED` (`pid`, `scoid`, `euid`, `expected_uid`)
 - `WDT_ARMED` (`ok`, `armed`, `stage1_ns`, `stage2_ns`, errnos) / `WDT_ARM_REQ` (`pid`)
-- `SAFE_REQ_SET` (`ok`, `errno`) / `SAFE_REQ_CLEARED` (`ok`, `errno`)
+- `SAFE_REQ_INIT` (`was`: `null`, `ok`, `errno`; once, at start-up) / `SAFE_REQ_SET` (`ok`, `errno`) / `SAFE_REQ_CLEARED` (`ok`, `errno`)
 - `CTL_KILL_REQ` (`pid`, `ok`, `errno`)
 - `HANG` (`tier: 2`, `pid`, `beat_age_ms`)
 - `OVERRUN` (`tier: 2`, `pid`, `cpu_permille`)

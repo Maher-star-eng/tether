@@ -37,7 +37,7 @@ Bad values print usage and exit with status `2`.
 | `-h MS` | `1000` | HAM heartbeat period in ms; values below `HAMHBEATMIN / 1e6` (1000 ms) are refused (`QNX-DOC-06`). |
 | `-l N` | `1` | HAM `hpdl` (low missed-heartbeat threshold; refused if `hpdl > hpdh`; provisional). |
 | `-m N` | `2` | HAM `hpdh` (high missed-heartbeat threshold; provisional). |
-| `-K CMD` | `/proc/boot/slay -s KILL flightctl` | Command executed by HAM on `CONDHBEATMISSEDHIGH` (backstop kill before restart; only used with `-H`). |
+| `-K CMD` | `/system/bin/slay -s KILL flightctl` | Command executed by HAM on `CONDHBEATMISSEDHIGH` (backstop kill before restart; only used with `-H`). |
 | `-k NAME` | `tether_kicker` | Kicker `name_open` endpoint. |
 | `-u UID` | keep | Numeric UID to drop to via `setuid()` after start-up. |
 | `-g GID` | keep | Numeric GID to drop to via `setgid()` after start-up. |
@@ -54,7 +54,7 @@ Start-up failures log `strerror` to `stderr` and exit `1` (except step 4 HAM set
 3. `name_attach(NULL, "tether_flightctl", 0)` and start the fault thread (`SCHED_FIFO`, priority `20`, explicit scheduling attribute).
 4. If `-H` (still root, before privilege drop): set up HAM self-attach, death-restart action, and missed-heartbeat backstop, and emit `HAM_SETUP` (non-fatal; see below).
 5. Apply `pthread_setschedparam` (`SCHED_SPORADIC` or `SCHED_FIFO`) to the control thread.
-6. Drop privileges: `setgid()` if `-g`, `setuid()` if `-u`, then `procmgr_ability(0, ...)` denying and locking (root and non-root) `PROCMGR_AID_IO`, `PROCMGR_AID_MEM_PHYS`, `PROCMGR_AID_INTERRUPT`, `PROCMGR_AID_SPAWN`, `PROCMGR_AID_SETUID`, `PROCMGR_AID_SETGID`, `PROCMGR_AID_PRIORITY`, and `PROCMGR_AID_PATHSPACE`.
+6. Drop privileges. With `-u`, first (still root) grant the non-root domain `PROCMGR_AID_CONNECTION` and lock it: the kicker runs as another user, and without that right a non-root process cannot send its beat pulse to the kicker's channel (the pulse failed with `EPERM`, `KICKER_LOST` `errno` 1, every 125 ms; KH-01). It is the only right added, and it is locked. Then `setgid()` if `-g`, `setuid()` if `-u`, then `procmgr_ability(0, ...)` denying and locking (root and non-root) `PROCMGR_AID_IO`, `PROCMGR_AID_MEM_PHYS`, `PROCMGR_AID_INTERRUPT`, `PROCMGR_AID_SPAWN`, `PROCMGR_AID_SETUID`, `PROCMGR_AID_SETGID`, `PROCMGR_AID_PRIORITY`, and `PROCMGR_AID_PATHSPACE`.
 7. Self-check least privilege (`ThreadCtl(_NTO_TCTL_IO, 0)` expecting `EPERM`, and `open("/dev/wdt0", O_RDWR)` expecting failure) and emit `LEAST_PRIV`. A failed check logs loudly to `stderr` but is not fatal.
 8. Connect to the kicker (`name_open(kicker_name, 0)`) and send one `struct tether_kicker_hello` (`include/tether_kicker.h`) via `MsgSend` before any beat pulse. Connecting after step 6 ensures `kicker -c UID` sees `flightctl`'s dropped effective UID. If the endpoint is absent, emits `KICKER_WAIT` once; if `MsgSend` fails, emits `KICKER_HELLO_FAILED` and closes the connection; on success, emits `KICKER_CONNECTED` with `"hello":true`. Failure is non-fatal and retried at most every 100 ms from the control loop (each reconnect performs the same one-shot blocking `MsgSend` hello).
 9. Emit `START` with PID, UID, scheduling parameters, CPU window, HAM settings, and hover reference.
@@ -68,10 +68,10 @@ When `-H` is passed, `flightctl` configures QNX's High Availability Manager (`do
 - **Restart command line:** Built in a static 1024-byte buffer from `/proc/self/exefile` (falling back to `argv[0]` only if it starts with `/`) plus all original `argv[1..]` arguments, double-quoting any argument containing spaces/tabs. If no full path is available or the line exceeds 1024 bytes, `HAM_SETUP` logs `"ok":false` with `"why":"no_full_path"` or `"line_too_long"` and `flightctl` continues without the restart action.
 - **Conditions and actions (all with `HREARMAFTERRESTART`):**
   1. `CONDDEATH` (`"death"`) → `ham_action_restart(..., "restart", line, HREARMAFTERRESTART)` — restarts `flightctl` on crash, `SEU_DETECTED` `abort()`, or `kicker`'s `SIGKILL`.
-  2. `CONDHBEATMISSEDHIGH` (`"hb_missed"`) → `ham_action_execute(..., "kill", cmd, HREARMAFTERRESTART)` (default `-K "/proc/boot/slay -s KILL flightctl"`) — **the backstop chain:** missed 1 s heartbeat → HAM executes kill → `flightctl` dies (`CONDDEATH`) → HAM restarts `flightctl`.
+  2. `CONDHBEATMISSEDHIGH` (`"hb_missed"`) → `ham_action_execute(..., "kill", cmd, HREARMAFTERRESTART)` (default `-K "/system/bin/slay -s KILL flightctl"`) — **the backstop chain:** missed 1 s heartbeat → HAM executes kill → `flightctl` dies (`CONDDEATH`) → HAM restarts `flightctl`.
   - If a condition or action returns `EEXIST` across a restart, it is counted as present (`"exists"`).
 - **Non-fatal and clean exit:** Any HAM setup failure logs a single `HAM_SETUP` event and `flightctl` keeps flying (with `kicker` as the primary hang path). On a clean exit (`SIGTERM`/`SIGINT` or `-n SECONDS`), `flightctl` calls `ham_detach_self()` so an intentional stop is not restarted.
-- **Verification note:** HAM restart behaviour across real crashes, `SIGKILL`, and missed heartbeats (including `EEXIST` reattach and `slay` availability in the guest image) is to be verified on QNX in QEMU.
+- **Verification note:** HAM restart behaviour across real crashes, `SIGKILL`, and missed heartbeats (including `EEXIST` reattach) is verified on QNX in QEMU by `apps/kicker/test/run_kh_qemu.py` (`docs/decisions.md` `KH-01`). `slay` is at `/system/bin/slay` in the mkqnximage image, not in `/proc/boot`.
 
 ## Events
 

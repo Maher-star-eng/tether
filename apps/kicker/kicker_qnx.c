@@ -10,7 +10,8 @@
  *
  * Hard design rules (docs/decisions.md HANG-01, THRESH-02, WDT-01, CLOCK-01):
  *   - Never disables the watchdog and never sets the LOCK bit (not even on SIGTERM).
- *   - Never clears safe_state_req at start-up; only clears a flag it raised in this run.
+ *   - Clears safe_state_req exactly once at start-up (KH-01: it is the flag's only writer, and the shared
+ *     memory outlives a VM reset); after that it only clears a flag it raised in this run.
  *   - Drops privileges to -u/-g (required unless -X) and locks abilities to SIGNAL only.
  */
 #include <devctl.h>
@@ -435,8 +436,8 @@ int main(int argc, char **argv)
 
     /*
      * Step 2: open /dev/tether0 (for TETHER_EVENT and TETHER_SET_FLAGS).
-     * Never clear safe_state_req at start-up: leave any pre-existing flag untouched.
-     * Emit BOOT_CAUSE immediately once /dev/tether0 is open so it reaches the host ring.
+     * Emit BOOT_CAUSE immediately once /dev/tether0 is open so it reaches the host ring, then clear
+     * safe_state_req once (SAFE_REQ_INIT, below).
      */
     int tether_fd = open(opt_tether_path, O_RDWR);
     if (tether_fd < 0) {
@@ -452,6 +453,26 @@ int main(int argc, char **argv)
         snprintf(ex, sizeof ex, "\"cause\":\"%s\",\"raw\":%u",
                  cause_str, (unsigned)bc.raw);
         emit_event("BOOT_CAUSE", -1, ex);
+    }
+
+    /*
+     * KH-01: the kicker is the flag's only writer, so it re-initialises its own field when it starts. The shared
+     * memory is host-owned and survives a VM reset; a flag left by an earlier boot (tier 3 sets it and nothing
+     * clears it) says nothing about this boot, and it would keep the ESC from re-arming. The ESC stays safe
+     * regardless: after a tier-3 reason it lands first and re-arms only on the ground (ESC-04), so this never hands
+     * control back in the air. One TETHER_SET_FLAGS write; a failure is logged and is not fatal. No devctl reads
+     * the flags word, so the old value is reported as null (the host's read-only peek shows it).
+     */
+    {
+        uint32_t flags = 0u;
+        int err = devctl(g_tether_fd, TETHER_SET_FLAGS, &flags, sizeof flags, NULL);
+        if (err != EOK) {
+            fprintf(stderr, "kicker: TETHER_SET_FLAGS (start-up clear): %s\n", strerror(err));
+        }
+        char ex[64];
+        snprintf(ex, sizeof ex, "\"was\":null,\"ok\":%s,\"errno\":%d",
+                 (err == EOK) ? "true" : "false", err);
+        emit_event("SAFE_REQ_INIT", -1, ex);
     }
 
     /*

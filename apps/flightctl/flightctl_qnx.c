@@ -48,7 +48,7 @@
 #define FC_FEATURES_WINDOW_NS    (10ull * FC_NS_PER_MS)
 #define FC_DEVP_DOWN_SLEEP_NS    (10ull * FC_NS_PER_MS)
 #define FC_FAULT_THREAD_PRIO     20
-#define FC_DEFAULT_HAM_KILL_CMD  "/proc/boot/slay -s KILL flightctl"
+#define FC_DEFAULT_HAM_KILL_CMD  "/system/bin/slay -s KILL flightctl"
 
 #define FC_DENY_LOCK \
     (PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK)
@@ -902,6 +902,21 @@ int main(int argc, char **argv)
     }
 
     /* Step 6: drop privileges (setgid, setuid, then procmgr_ability deny+lock). */
+    if (opt_have_uid) {
+        /*
+         * The kicker runs as another user (KH-01). MsgSendPulse() to a channel of a different uid needs
+         * PROCMGR_AID_CONNECTION, which a non-root process does not have, so every beat failed with EPERM.
+         * Grant it to the non-root domain while still root, and lock it. Nothing else is granted.
+         */
+        int cn_rc = procmgr_ability(0,
+                                    PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AOP_LOCK |
+                                        PROCMGR_AID_CONNECTION,
+                                    PROCMGR_AID_EOL);
+        if (cn_rc != 0) {
+            fprintf(stderr, "flightctl: procmgr_ability(CONNECTION): %s\n",
+                    strerror((cn_rc == -1) ? errno : cn_rc));
+        }
+    }
     if (opt_have_gid) {
         if (setgid(opt_gid) != 0) {
             fprintf(stderr, "flightctl: setgid(%u): %s\n", (unsigned)opt_gid, strerror(errno));

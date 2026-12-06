@@ -40,12 +40,16 @@ mkdir -p "$IMAGE_DIR/local/snippets"
 snippet="$IMAGE_DIR/local/snippets/system_files.custom"
 {
     echo "# local/snippets/system_files.custom (written by scripts/build-image.sh)"
-    for tool in tools/probe/pci-probe tools/killtest/wdt-bite tools/killtest/shm-pingpong tools/killtest/clock-tick drivers/wdt-i6300esb/wdt-i6300esb tools/wdtctl/wdtctl drivers/devp-ivshmem/devp-ivshmem tools/tetherctl/tetherctl apps/flightctl/flightctl apps/seu-inject/seu-inject; do
+    for tool in tools/probe/pci-probe tools/killtest/wdt-bite tools/killtest/shm-pingpong tools/killtest/clock-tick drivers/wdt-i6300esb/wdt-i6300esb tools/wdtctl/wdtctl drivers/devp-ivshmem/devp-ivshmem tools/tetherctl/tetherctl apps/flightctl/flightctl apps/kicker/kicker apps/seu-inject/seu-inject; do
         [ -f "$REPO/$tool" ] && echo "[perms=0755] bin/$(basename "$tool")=$REPO/$tool"
     done
     # flightctl links libham.so.2, which the default image does not carry (goes to /system/lib).
+    # The HAM daemon itself and hamctrl are not in the default image either (KH-01); both come from the
+    # SDK's target tree (usr/sbin). `slay` is already in the default image, at /system/bin/slay (not /proc/boot).
     if [ -f "$REPO/apps/flightctl/flightctl" ]; then
         echo "[uid=0 gid=0 perms=0755] lib/libham.so.2=usr/lib/libham.so.2"
+        echo "[uid=0 gid=0 perms=0755] bin/ham=usr/sbin/ham"
+        echo "[uid=0 gid=0 perms=0755] bin/hamctrl=usr/sbin/hamctrl"
     fi
 } >"$snippet"
 cd "$IMAGE_DIR"
