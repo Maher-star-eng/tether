@@ -8,7 +8,7 @@ LDLIBS := -lham -ltracelog -lm
 SRCS := flightctl_qnx.c flightctl_core.c hover_ctl.c
 HDRS := flightctl_core.h hover_ctl.h \
         ../../include/tether_bridge.h ../../include/tether_devctl.h \
-        ../../include/tether_health.h ../../include/tether_fault.h
+        ../../include/tether_health.h ../../include/tether_fault.h \n        ../../include/tether_kicker.h
 
 all: flightctl
 

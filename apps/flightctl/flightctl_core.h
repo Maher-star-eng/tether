@@ -30,6 +30,9 @@
 /* Event line limit (fits TETHER_EVENT_MAX_BYTES = 512 including NUL). */
 #define FC_EVENT_MAX_LEN 511u
 
+/* Maximum length of a HAM restart command line (excluding NUL). */
+#define FC_RESTART_CMD_MAX 1024u
+
 /* Data-stale episode transitions. */
 #define FC_STALE_NONE  0
 #define FC_STALE_BEGIN 1
@@ -102,5 +105,14 @@ int fc_seu_check(const struct fc_seu_block *b, const struct hover_params *golden
 
 /* Validate a received tether_fault_msg; returns 0 if valid, else -EINVAL. */
 int fc_fault_validate(const struct tether_fault_msg *m, uint32_t seu_bits);
+
+/*
+ * Build a HAM restart command line from an absolute executable path and argv[1..argc-1].
+ * Wraps exe_path or any argv[i] containing spaces/tabs (or empty) in double quotes.
+ * Returns written length (<= FC_RESTART_CMD_MAX and < buf_size), -EINVAL if exe_path does
+ * not start with '/' or inputs are invalid, or -ERANGE if it exceeds the limit/buffer.
+ */
+int fc_build_restart_cmd(char *buf, size_t buf_size, const char *exe_path,
+                         int argc, char *const *argv);
 
 #endif /* TETHER_FLIGHTCTL_CORE_H */

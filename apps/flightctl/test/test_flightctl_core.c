@@ -623,6 +623,99 @@ static void test_beat_pack_unpack(void)
     CHECK(blown == 1);
 }
 
+static void test_build_restart_cmd(void)
+{
+    puts("build_restart_cmd");
+    char buf[FC_RESTART_CMD_MAX + 64u];
+
+    /* Normal absolute path and simple flags (argv[0] is ignored in favour of exe_path). */
+    char a0[] = "./flightctl";
+    char a1[] = "-H";
+    char a2[] = "-u";
+    char a3[] = "1000";
+    char a4[] = "-g";
+    char a5[] = "1000";
+    char *argv1[] = { a0, a1, a2, a3, a4, a5 };
+    int n = fc_build_restart_cmd(buf, sizeof buf, "/system/bin/flightctl", 6, argv1);
+    const char *exp1 = "/system/bin/flightctl -H -u 1000 -g 1000";
+    CHECK(n == (int)strlen(exp1));
+    CHECK(strcmp(buf, exp1) == 0);
+
+    /* Executable path alone (argc == 1). */
+    n = fc_build_restart_cmd(buf, sizeof buf, "/system/bin/flightctl", 1, argv1);
+    CHECK(n == (int)strlen("/system/bin/flightctl"));
+    CHECK(strcmp(buf, "/system/bin/flightctl") == 0);
+
+    /* Argument with spaces (e.g. -K command) is wrapped in double quotes. */
+    char kflag[] = "-K";
+    char kcmd[] = "/proc/boot/slay -s KILL flightctl";
+    char vflag[] = "-v";
+    char *argv2[] = { a0, a1, kflag, kcmd, vflag };
+    n = fc_build_restart_cmd(buf, sizeof buf, "/system/bin/flightctl", 5, argv2);
+    const char *exp2 =
+        "/system/bin/flightctl -H -K \"/proc/boot/slay -s KILL flightctl\" -v";
+    CHECK(n == (int)strlen(exp2));
+    CHECK(strcmp(buf, exp2) == 0);
+
+    /* Executable path with space, tab arg, and empty arg are quoted. */
+    char tabarg[] = "a\tb";
+    char emptyarg[] = "";
+    char *argv3[] = { a0, tabarg, emptyarg };
+    n = fc_build_restart_cmd(buf, sizeof buf, "/opt/my dir/flightctl", 3, argv3);
+    const char *exp3 = "\"/opt/my dir/flightctl\" \"a\tb\" \"\"";
+    CHECK(n == (int)strlen(exp3));
+    CHECK(strcmp(buf, exp3) == 0);
+
+    /* Reject missing/relative exe_path and bad arguments. */
+    CHECK(fc_build_restart_cmd(NULL, sizeof buf, "/bin/fc", 1, argv1) == -EINVAL);
+    CHECK(fc_build_restart_cmd(buf, 0u, "/bin/fc", 1, argv1) == -EINVAL);
+    CHECK(fc_build_restart_cmd(buf, sizeof buf, NULL, 1, argv1) == -EINVAL);
+    CHECK(buf[0] == '\0');
+    CHECK(fc_build_restart_cmd(buf, sizeof buf, "", 1, argv1) == -EINVAL);
+    CHECK(fc_build_restart_cmd(buf, sizeof buf, "./flightctl", 1, argv1) == -EINVAL);
+    CHECK(fc_build_restart_cmd(buf, sizeof buf, "flightctl", 1, argv1) == -EINVAL);
+    CHECK(fc_build_restart_cmd(buf, sizeof buf, "/bin/fc", 0, argv1) == -EINVAL);
+    CHECK(fc_build_restart_cmd(buf, sizeof buf, "/bin/fc", 2, NULL) == -EINVAL);
+
+    char *argv_null[] = { a0, NULL };
+    CHECK(fc_build_restart_cmd(buf, sizeof buf, "/bin/fc", 2, argv_null) == -EINVAL);
+
+    char bad_quote[] = "bad\"arg";
+    char bad_nl[] = "bad\narg";
+    char bad_cr[] = "bad\rarg";
+    char *argv_bq[] = { a0, bad_quote };
+    char *argv_bn[] = { a0, bad_nl };
+    char *argv_bc[] = { a0, bad_cr };
+    CHECK(fc_build_restart_cmd(buf, sizeof buf, "/bin/fc", 2, argv_bq) == -EINVAL);
+    CHECK(fc_build_restart_cmd(buf, sizeof buf, "/bin/fc", 2, argv_bn) == -EINVAL);
+    CHECK(fc_build_restart_cmd(buf, sizeof buf, "/bin/fc", 2, argv_bc) == -EINVAL);
+    CHECK(fc_build_restart_cmd(buf, sizeof buf, "/bin/\"fc", 1, argv1) == -EINVAL);
+
+    /* Exact 1024-byte limit accepted in 1025-byte buffer, refused in 1024-byte buffer. */
+    char long_arg[FC_RESTART_CMD_MAX + 4u];
+    const char *base = "/bin/fc";
+    /* "/bin/fc" (7) + " " (1) + 1016 'x' = 1024 bytes. */
+    size_t fill_1024 = FC_RESTART_CMD_MAX - strlen(base) - 1u;
+    memset(long_arg, 'x', fill_1024);
+    long_arg[fill_1024] = '\0';
+    char *argv_long[] = { a0, long_arg };
+
+    n = fc_build_restart_cmd(buf, FC_RESTART_CMD_MAX + 1u, base, 2, argv_long);
+    CHECK(n == (int)FC_RESTART_CMD_MAX);
+    CHECK(strlen(buf) == FC_RESTART_CMD_MAX);
+
+    n = fc_build_restart_cmd(buf, FC_RESTART_CMD_MAX, base, 2, argv_long);
+    CHECK(n == -ERANGE);
+    CHECK(buf[0] == '\0');
+
+    /* 1025-byte line refused even with a larger caller buffer. */
+    long_arg[fill_1024] = 'x';
+    long_arg[fill_1024 + 1u] = '\0';
+    n = fc_build_restart_cmd(buf, sizeof buf, base, 2, argv_long);
+    CHECK(n == -ERANGE);
+    CHECK(buf[0] == '\0');
+}
+
 int main(void)
 {
     test_state_from_tether();
@@ -633,6 +726,7 @@ int main(void)
     test_seu();
     test_fault_validate();
     test_beat_pack_unpack();
+    test_build_restart_cmd();
 
     if (failures == 0) {
         printf("%d checks passed\n", checks);

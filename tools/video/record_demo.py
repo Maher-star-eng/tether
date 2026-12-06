@@ -462,6 +462,10 @@ def record_demo(
             "--fake-guest",
             "--fake-wdt-ms",
             str(fake_wdt_ms),
+            # The recording shows the tier-3 watchdog path, so the ESC's own staleness
+            # timeout (ESC-04, on by default) is turned off here.
+            "--esc-stale-ms",
+            "0",
             "--guest-delay",
             str(guest_delay),
             "--seconds",

@@ -7,13 +7,13 @@ On every pass the control thread:
 - checks its designated SEU state block (`struct fc_seu_block`) against start-up golden copies and fail-stops via `abort()` on corruption;
 - waits for the next plant frame via `devctl(TETHER_WAIT_FRAME)`, computes motor commands via `hover_step()`, and publishes them via `devctl(TETHER_PUT_CMD)`;
 - tracks data-stale episodes on timeouts or driver outages and tumbles a thread-CPU utilization window (`CLOCK_THREAD_CPUTIME_ID`);
-- sends a packed 32-bit health beat pulse (`TETHER_PULSE_CODE_BEAT`, `include/tether_health.h`) to `tether_kicker` (`name_open`) on every pass;
-- sends a HAM heartbeat (`ham_heartbeat()`) at most every 100 ms when `-H` is enabled, withholding it while the CPU budget is blown;
+- sends a packed 32-bit health beat pulse (`TETHER_PULSE_CODE_BEAT`, `include/tether_health.h`) to `tether_kicker` (`name_open`) on every pass, after completing a one-shot `struct tether_kicker_hello` (`include/tether_kicker.h`) handshake via `MsgSend` on each new connection or reconnect;
+- sends a HAM heartbeat (`ham_heartbeat()`) at most every 100 ms when `-H` is enabled and HAM attached, withholding it while the CPU budget is blown;
 - emits structured JSON Lines transition events (`{t_mono_ns, src, event, fault_id, tier, ...}`) to `/dev/tether0` (`TETHER_EVENT`) and `trace_logf(0x54, ...)`.
 
 A separate `SCHED_FIFO` priority-20 receiver thread listens on `name_attach("tether_flightctl")` for fault-injection messages (`include/tether_fault.h`).
 
-> **Note:** The default CPU-window (`-W 500 -C 500`) and HAM (`-h 1000 -l 1 -m 2`) parameters are provisional until `docs/decisions.md` `THRESH-02` is written.
+> **Note:** The default CPU-window (`-W 1000 -C 500`) and HAM (`-h 1000 -l 1 -m 2`) parameters follow `docs/decisions.md` `THRESH-02` (provisional until measured in kicker + HAM runs); `-M 32` is fixed by `docs/decisions.md` `SCHED-06`.
 
 ## Command-line options
 
@@ -29,14 +29,15 @@ Bad values print usage and exit with status `2`.
 | `-L LOWPRIO` | `10` | Sporadic low priority (`1..255`, must be `< PRIO`; ignored for `fifo`). |
 | `-B BUDGET_US` | `500` | Sporadic initial budget in µs (must be `<= REPL_US`; ignored for `fifo`). |
 | `-R REPL_US` | `2000` | Sporadic replenishment period in µs (ignored for `fifo`). |
-| `-M MAXREPL` | `4` | Sporadic maximum pending replenishments (ignored for `fifo`). |
+| `-M MAXREPL` | `32` | Sporadic maximum pending replenishments (`1..1000`; ignored for `fifo`). QNX schedules one replenishment per blocking call; `4` ran out at 500 Hz and dropped the control thread to its low priority in 10.9 % of passes, whereas `32` gave 0 % (`docs/decisions.md` `SCHED-06`, `results/fc-sched-proof.json`). |
 | `-t MS` | `20` | `TETHER_WAIT_FRAME` timeout in ms. |
-| `-W MS` | `500` | Tumbling CPU-budget window length in ms (`>= 1`; provisional). |
-| `-C PERMILLE` | `500` | CPU-budget threshold in permille (`1..1000`; provisional). |
-| `-H` | off | Attach to HAM via `ham_attach_self("flightctl", ...)`. |
-| `-h MS` | `1000` | HAM heartbeat period in ms; values below `HAMHBEATMIN / 1e6` (1000 ms) are refused (provisional). |
+| `-W MS` | `1000` | Tumbling CPU-budget window length in ms (`>= 1`; provisional `THRESH-02`: a 129 ms VM pause adds at most 13 % to a 1 s window). |
+| `-C PERMILLE` | `500` | CPU-budget threshold in permille (`1..1000`; provisional `THRESH-02`). |
+| `-H` | off | Attach to HAM via `ham_attach_self("flightctl", ...)` and register death-restart and heartbeat-backstop actions. |
+| `-h MS` | `1000` | HAM heartbeat period in ms; values below `HAMHBEATMIN / 1e6` (1000 ms) are refused (`QNX-DOC-06`). |
 | `-l N` | `1` | HAM `hpdl` (low missed-heartbeat threshold; refused if `hpdl > hpdh`; provisional). |
 | `-m N` | `2` | HAM `hpdh` (high missed-heartbeat threshold; provisional). |
+| `-K CMD` | `/proc/boot/slay -s KILL flightctl` | Command executed by HAM on `CONDHBEATMISSEDHIGH` (backstop kill before restart; only used with `-H`). |
 | `-k NAME` | `tether_kicker` | Kicker `name_open` endpoint. |
 | `-u UID` | keep | Numeric UID to drop to via `setuid()` after start-up. |
 | `-g GID` | keep | Numeric GID to drop to via `setgid()` after start-up. |
@@ -46,23 +47,38 @@ Bad values print usage and exit with status `2`.
 
 ## Start-up order
 
-Start-up failures log `strerror` to `stderr` and exit `1` (except step 6 and the step 8 self-check outcome):
+Start-up failures log `strerror` to `stderr` and exit `1` (except step 4 HAM setup, step 7 self-check outcome, and step 8 kicker connect):
 
 1. Parse options; initialise `hover_default_params` with `FC_PLANT_*` defaults, `hover_init`, the designated `fc_seu_block`, and start-up golden copies of `ctl.p` and `ref`.
 2. `open(PATH, O_RDWR)` on `/dev/tether0`.
 3. `name_attach(NULL, "tether_flightctl", 0)` and start the fault thread (`SCHED_FIFO`, priority `20`, explicit scheduling attribute).
-4. If `-H`: `ham_attach_self("flightctl", period_ms * 1e6, hpdl, hpdh, 0)`.
+4. If `-H` (still root, before privilege drop): set up HAM self-attach, death-restart action, and missed-heartbeat backstop, and emit `HAM_SETUP` (non-fatal; see below).
 5. Apply `pthread_setschedparam` (`SCHED_SPORADIC` or `SCHED_FIFO`) to the control thread.
-6. `name_open(kicker_name, 0)`. Failure is non-fatal: emits `KICKER_WAIT` once and retries at most every 100 ms from the control loop.
-7. Drop privileges: `setgid()` if `-g`, `setuid()` if `-u`, then `procmgr_ability(0, ...)` denying and locking (root and non-root) `PROCMGR_AID_IO`, `PROCMGR_AID_MEM_PHYS`, `PROCMGR_AID_INTERRUPT`, `PROCMGR_AID_SPAWN`, `PROCMGR_AID_SETUID`, `PROCMGR_AID_SETGID`, `PROCMGR_AID_PRIORITY`, and `PROCMGR_AID_PATHSPACE`.
-8. Self-check least privilege (`ThreadCtl(_NTO_TCTL_IO, 0)` expecting `EPERM`, and `open("/dev/wdt0", O_RDWR)` expecting failure) and emit `LEAST_PRIV`. A failed check logs loudly to `stderr` but is not fatal.
+6. Drop privileges: `setgid()` if `-g`, `setuid()` if `-u`, then `procmgr_ability(0, ...)` denying and locking (root and non-root) `PROCMGR_AID_IO`, `PROCMGR_AID_MEM_PHYS`, `PROCMGR_AID_INTERRUPT`, `PROCMGR_AID_SPAWN`, `PROCMGR_AID_SETUID`, `PROCMGR_AID_SETGID`, `PROCMGR_AID_PRIORITY`, and `PROCMGR_AID_PATHSPACE`.
+7. Self-check least privilege (`ThreadCtl(_NTO_TCTL_IO, 0)` expecting `EPERM`, and `open("/dev/wdt0", O_RDWR)` expecting failure) and emit `LEAST_PRIV`. A failed check logs loudly to `stderr` but is not fatal.
+8. Connect to the kicker (`name_open(kicker_name, 0)`) and send one `struct tether_kicker_hello` (`include/tether_kicker.h`) via `MsgSend` before any beat pulse. Connecting after step 6 ensures `kicker -c UID` sees `flightctl`'s dropped effective UID. If the endpoint is absent, emits `KICKER_WAIT` once; if `MsgSend` fails, emits `KICKER_HELLO_FAILED` and closes the connection; on success, emits `KICKER_CONNECTED` with `"hello":true`. Failure is non-fatal and retried at most every 100 ms from the control loop (each reconnect performs the same one-shot blocking `MsgSend` hello).
 9. Emit `START` with PID, UID, scheduling parameters, CPU window, HAM settings, and hover reference.
+
+## HAM setup and backstop (`-H`)
+
+When `-H` is passed, `flightctl` configures QNX's High Availability Manager (`docs/decisions.md` `HANG-01`, `QNX-DOC-06`) while still root (so HAM restarts the process with the original UID and it can re-run start-up before dropping privileges again):
+
+- **Minimum heartbeat interval (`HAMHBEATMIN`):** In SDP 8.0.6 `<ha/ham.h>`, `HAMHBEATMIN` is `1,000,000,000` ns (1 s), so HAM cannot detect a missed heartbeat faster than 1 s. Because of this QNX constraint, `kicker` is the primary hang detector (catching stalls in ~300 ms, raising `safe_state_req`, and sending `SIGKILL`), while HAM owns fast restart on death and a 1 s heartbeat backstop.
+- **Attach and restart recovery:** Calls `ham_attach_self("flightctl", period_ns, hpdl, hpdh, 0)`. If that fails with `EEXIST` (the entity survived a restart), `flightctl` calls `ham_detach_name(0, "flightctl", 0)` once and retries `ham_attach_self()` so `ham_heartbeat()` stays active on the new PID.
+- **Restart command line:** Built in a static 1024-byte buffer from `/proc/self/exefile` (falling back to `argv[0]` only if it starts with `/`) plus all original `argv[1..]` arguments, double-quoting any argument containing spaces/tabs. If no full path is available or the line exceeds 1024 bytes, `HAM_SETUP` logs `"ok":false` with `"why":"no_full_path"` or `"line_too_long"` and `flightctl` continues without the restart action.
+- **Conditions and actions (all with `HREARMAFTERRESTART`):**
+  1. `CONDDEATH` (`"death"`) → `ham_action_restart(..., "restart", line, HREARMAFTERRESTART)` — restarts `flightctl` on crash, `SEU_DETECTED` `abort()`, or `kicker`'s `SIGKILL`.
+  2. `CONDHBEATMISSEDHIGH` (`"hb_missed"`) → `ham_action_execute(..., "kill", cmd, HREARMAFTERRESTART)` (default `-K "/proc/boot/slay -s KILL flightctl"`) — **the backstop chain:** missed 1 s heartbeat → HAM executes kill → `flightctl` dies (`CONDDEATH`) → HAM restarts `flightctl`.
+  - If a condition or action returns `EEXIST` across a restart, it is counted as present (`"exists"`).
+- **Non-fatal and clean exit:** Any HAM setup failure logs a single `HAM_SETUP` event and `flightctl` keeps flying (with `kicker` as the primary hang path). On a clean exit (`SIGTERM`/`SIGINT` or `-n SECONDS`), `flightctl` calls `ham_detach_self()` so an intentional stop is not restarted.
+- **Verification note:** HAM restart behaviour across real crashes, `SIGKILL`, and missed heartbeats (including `EEXIST` reattach and `slay` availability in the guest image) is to be verified on QNX in QEMU.
 
 ## Events
 
 All events are single-line JSON objects (`<= 511` bytes, `src: "flightctl"`, `t_mono_ns` on guest `CLOCK_MONOTONIC`) sent via `devctl(TETHER_EVENT)` and mirrored to `trace_logf(0x54, "%s", line)`. Events are emitted only on state transitions (except `FEATURES` when `-F` is passed):
 
-- `KICKER_WAIT` / `KICKER_CONNECTED` / `KICKER_LOST` (`errno`)
+- `HAM_SETUP` (`ok`, optional `why`, `attach_errno`, `reattached`, `death_cond`, `restart_action`, `hb_cond`, `kill_action`, `errno`, `line_len`)
+- `KICKER_WAIT` / `KICKER_HELLO_FAILED` (`errno`) / `KICKER_CONNECTED` (`hello`) / `KICKER_LOST` (`errno`)
 - `LEAST_PRIV` (`io_errno`, `wdt_errno`, `ok`)
 - `START` (`pid`, `uid`, `sched`, `prio`, `low_prio`, `budget_us`, `repl_us`, `max_repl`, `cpu_win_ms`, `cpu_thr`, `ham`, `ham_ms`, `hpdl`, `hpdh`, `ref`, `yaw_deg`)
 - `HOST_RESTART` (`prev_frame`, `frame_no`)

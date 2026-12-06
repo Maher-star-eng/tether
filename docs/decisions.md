@@ -210,6 +210,33 @@ The codelab draft is written in parallel by the manager session (CODELAB-02).
   - The thread uses about 1 % of its CPU (p99 9 permille), so the budget never ran out: the replenishment count did.
   - **Fix: the default `-M` becomes 32.**
   - **Step 4 still fails in all four runs, FIFO included**, so the late commands have a second cause that is not the scheduler. Being analysed (`missed_frames_analysis` in the same file) before any change. `events_dropped` was also non-zero in all four runs: `-F` writes a `FEATURES` event every 10 ms, which these runs needed and step 4 doesn't use.
+- **What step 4's `missed_frames` are (2026-12-06, `missed_frames_analysis`, a per-step host trace of one rerun each of the P2 and P4 settings; host clock and sim time, never mixed with guest time):**
+
+| | P2 `-M 32` | P4 FIFO 40 |
+|---|---|---|
+| ESC `missed_frames` (a host step where the last fresh command is ≥ 2 ms old) | 1.01 % (451) | 2.23 % (996) |
+| …of which the command was exactly 2 ms old, i.e. one host step late | 379 (84 %) | 935 (94 %) |
+| Host steps with a command ≥ 3 ms old | 0.161 % | 0.136 % |
+| Frames never answered (the GATE-01 / DEVP-01 measure) | 0.174 % (39) | 0.147 % (33) |
+| Command age at acceptance | 0 frames in all but 1 | — |
+| Gaps of 5 steps or more (real guest pauses) | 7 (10–17 ms) | 5 (5–22 ms) |
+| VM stalls over 100 ms | none | none |
+
+  - **Two causes.** Most "misses" are one-step jitter: the driver polls on QNX's own 1 ms tick, the host steps on its own 1 ms clock, and the two drift (GATE-01), so a command sometimes lands just after the host step that would have read it. The rest are a few real guest pauses of 10–22 ms per 45 s run (cause not found yet; some are 10.0 s apart on the guest clock, others aren't). Neither is the scheduler.
+  - **The FC-02 step-4 rule counts the jitter.** "`missed_frames` ≤ 1 %" uses the ESC's ≥ 2 ms count, which treats a command 1 ms late as missed. Claude wrote that rule; it doesn't measure what it was meant to (lost frames).
+  - **Proposed (Claude), waiting for Maher's decision (FC-02a), because it changes a rule after the results were seen:** step 4 passes when (1) frames never answered ≤ 1 % and (2) host steps with a command ≥ 3 ms old ≤ 1 %. The ESC's ≥ 2 ms count is still reported, without a limit. Both reruns would pass (0.17 % / 0.16 % and 0.15 % / 0.14 %). The 10–22 ms guest pauses stay an open item; they are far below the kicker's 300 ms and the ESC's 300 ms.
+
+**FC-03 (2026-12-06; specified by Claude, written by Gemini, reviewed by Claude): flightctl for the kicker and HAM.**
+- Defaults: `-M 32` (SCHED-06), `-W 1000` ms CPU window (THRESH-02).
+- Sends the kicker hello (`include/tether_kicker.h`) on every new kicker connection before the first beat; the first connection is now made after the privilege drop, so the kicker sees the controller's own uid.
+- With `-H`: `ham_connect`; `ham_attach_self`, retried once after `ham_detach_name` on EEXIST; `CONDDEATH` → `ham_action_restart` with the full path (from `/proc/self/exefile`) and the original arguments; `CONDHBEATMISSEDHIGH` → `ham_action_execute` of `-K` (default `/proc/boot/slay -s KILL flightctl`); all with `HREARMAFTERRESTART` (SDP 8.0.6 `ha/ham.h` line 23). One `HAM_SETUP` event; a HAM failure no longer stops flightctl, because the kicker is the primary hang path. Behaviour across restarts is still to be verified on QNX.
+- Host tests: 277 checks (a new pure helper builds the restart line); `qcc -Wall -Wextra -Werror` builds against SDP 8.0.6.
+
+**ESC-04 (2026-12-06; specified by Claude, written by Gemini, reviewed by Claude): the host ESC's own staleness timeout and the hand-back in the air (HANG-01 (b), (c); THRESH-02).**
+- `EscModel(stale_safe_ns=...)` (off by default in the library); `sim_bridge --esc-stale-ms`, default **300 ms**, 0 = off, refused at 500 ms or more. In GUEST, a command silence of that length in sim time enters SAFE with reason `esc_cmd_stale`, independently of QNX.
+- Hand-back in the air after `guest_safe_state_req` or `esc_cmd_stale` only: 100 consecutive fresh valid commands (200 ms at 500 Hz, same gap rule as arming), `safe_state_req` clear, tilt under 20°. After `qmp_watchdog` or `fake-wdt` there is no hand-back in the air; a tier-3 trigger while already SAFE upgrades the reason (`SAFE_UPGRADED`).
+- Two existing `sim_bridge` tests that test the fake watchdog or hold-last now pass `esc_stale_ms=0` explicitly, and so does `tools/video/record_demo.py`, which records the tier-3 path.
+- Host tests: all pass (88 Python tests); negative controls 12 of 12 caught in the new ESC logic.
 
 **SCHED-07 (2026-12-06, decided by Maher): the gate date and the fallback.**
 - The end-to-end gate's target stays **Tue Dec 8**; it may slip to **Dec 10 at the latest**.

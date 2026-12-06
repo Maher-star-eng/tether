@@ -2,15 +2,22 @@
 """Host-side ESC safe-state state machine (pure Python; no MuJoCo dependency).
 
 Sits between guest actuator commands from shared memory and the plant motors,
-implementing TETHER's independent host safety gating (plan sections B7-B9):
-  DISARMED -> GUEST -> SAFE -> LANDED -> GUEST (re-arm).
+implementing TETHER's independent host safety gating (plan sections B7-B9;
+docs/decisions.md ESC-01, ESC-03, HANG-01, THRESH-02):
 
-ARM_FRESH_N (50) and REARM_FRESH_N (200) are command counts (50 ms / 200 ms at
-1 kHz; 100 ms / 400 ms at 500 Hz). Arming and re-arming tolerate inter-command
-gaps up to arm_gap_ns so guest control rates below the 1 kHz physics loop
-(such as the 500 Hz QNX loop, docs/decisions.md GATE-01) arm cleanly. In GUEST
-mode, missed_frames counts host steps on which the guest command was overdue
-(stale for at least cmd_period_ns).
+  DISARMED -> GUEST -> SAFE -> LANDED -> GUEST (re-arm on ground)
+                ^        |
+                +--------+ (in-air hand-back after guest_safe_state_req
+                            or esc_cmd_stale; never after tier-3 watchdog)
+
+ARM_FRESH_N (50), HANDBACK_FRESH_N (100), and REARM_FRESH_N (200) are command
+counts (50 ms / 100 ms / 200 ms at 1 kHz; 100 ms / 200 ms / 400 ms at 500 Hz).
+Arming, in-air hand-back, and re-arming tolerate inter-command gaps up to
+arm_gap_ns so guest control rates below the 1 kHz physics loop (such as the
+500 Hz QNX loop, docs/decisions.md GATE-01) work cleanly. In GUEST mode,
+missed_frames counts host steps on which the guest command was overdue (stale
+for at least cmd_period_ns), and optional stale_safe_ns enters SAFE
+independently of the guest once command silence reaches that threshold.
 """
 from __future__ import annotations
 
@@ -22,6 +29,11 @@ from typing import Any
 
 ARM_FRESH_N: int = 50
 REARM_FRESH_N: int = 200
+# Provisional in-air hand-back thresholds (docs/decisions.md HANG-01, THRESH-02).
+HANDBACK_FRESH_N: int = 100
+HANDBACK_MAX_TILT_DEG: float = 20.0
+HANDBACK_SAFE_REASONS: frozenset[str] = frozenset({"guest_safe_state_req", "esc_cmd_stale"})
+TIER3_UPGRADE_SOURCES: frozenset[str] = frozenset({"qmp_watchdog", "fake-wdt"})
 ZERO_MOTORS: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
 
 clock_ns = time.perf_counter_ns
@@ -54,6 +66,7 @@ class EscModel:
         event_sink: Callable[[dict[str, Any]], None] | None = None,
         cmd_period_ns: int = 1_000_000,
         arm_gap_ns: int | None = None,
+        stale_safe_ns: int | None = None,
     ) -> None:
         if isinstance(cmd_period_ns, bool) or not isinstance(cmd_period_ns, int) or cmd_period_ns < 1:
             raise ValueError(f"cmd_period_ns must be an int >= 1, got {cmd_period_ns!r}")
@@ -66,11 +79,24 @@ class EscModel:
             raise ValueError(
                 f"arm_gap_ns must be an int >= cmd_period_ns ({cmd_period_ns}), got {arm_gap_ns!r}"
             )
+        if stale_safe_ns is not None:
+            if (
+                isinstance(stale_safe_ns, bool)
+                or not isinstance(stale_safe_ns, int)
+                or stale_safe_ns < 0
+            ):
+                raise ValueError(
+                    f"stale_safe_ns must be None or an int >= 0, got {stale_safe_ns!r}"
+                )
 
         self.cmd_period_ns: int = cmd_period_ns
         self.arm_gap_ns: int = resolved_arm_gap_ns
+        self.stale_safe_ns: int | None = (
+            None if (stale_safe_ns is None or stale_safe_ns == 0) else stale_safe_ns
+        )
 
         self.mode: EscMode = EscMode.DISARMED
+        self._safe_reason: str | None = None
         self._last_seen_seq: int = initial_guest_seq
         self._last_valid_motors: tuple[float, float, float, float] = ZERO_MOTORS
         self._consec_fresh_valid: int = 0
@@ -86,6 +112,8 @@ class EscModel:
         self.missed_frames: int = 0  # Host steps in GUEST with command stale >= cmd_period_ns.
         self.unsafe_cmds: int = 0
         self.safe_entries: int = 0
+        self.stale_safe_entries: int = 0
+        self.handbacks: int = 0
         self.rearms: int = 0
 
         self.events: list[dict[str, Any]] = []
@@ -132,8 +160,13 @@ class EscModel:
             self._stale_ns = 0
         if to_mode == EscMode.SAFE:
             self.safe_entries += 1
-        elif prev == EscMode.LANDED and to_mode == EscMode.GUEST:
-            self.rearms += 1
+            self._safe_reason = reason
+        else:
+            self._safe_reason = None
+            if prev == EscMode.LANDED and to_mode == EscMode.GUEST:
+                self.rearms += 1
+            elif prev == EscMode.SAFE and to_mode == EscMode.GUEST:
+                self.handbacks += 1
 
         ev: dict[str, Any] = {
             "t_mono_ns": clock_ns() if t_mono_ns is None else t_mono_ns,
@@ -177,6 +210,26 @@ class EscModel:
             )
             return False
         if self.mode == EscMode.SAFE:
+            if (
+                source in TIER3_UPGRADE_SOURCES
+                and self._safe_reason not in TIER3_UPGRADE_SOURCES
+            ):
+                from_reason = self._safe_reason
+                self._safe_reason = source
+                self._consec_fresh_valid = 0
+                self._last_fresh_valid_sim_ns = None
+                self._emit(
+                    {
+                        "t_mono_ns": mono,
+                        "sim_time_ns": sim_time_ns,
+                        "src": "esc",
+                        "event": "SAFE_UPGRADED",
+                        "from_reason": from_reason,
+                        "reason": source,
+                        "fault_id": fault_id,
+                        "tier": 3,
+                    }
+                )
             return False
         self._transition(
             EscMode.SAFE,
@@ -213,14 +266,18 @@ class EscModel:
         guest_seq: int | None,
         safe_state_req: bool = False,
         t_mono_ns: int | None = None,
+        tilt_deg: float | None = None,
     ) -> EscMode:
         """Process one 1 ms cycle of guest command/flag inputs and return current mode.
 
         A command is fresh iff guest_seq is not None and differs from the last
-        sequence seen by the ESC. In DISARMED/LANDED, the arming/re-arming
+        sequence seen by the ESC. In DISARMED/LANDED (and in SAFE when entered
+        via guest_safe_state_req or esc_cmd_stale), the consecutive fresh-valid
         counter resets on an invalid fresh command, safe_state_req, or a silence
         gap exceeding arm_gap_ns. In GUEST, missed_frames counts host steps on
-        which the guest command was overdue (stale for at least cmd_period_ns).
+        which the guest command was overdue (stale for at least cmd_period_ns),
+        and stale_safe_ns (when enabled) enters SAFE independently once
+        sim-time command silence reaches the threshold.
         """
         mono = clock_ns() if t_mono_ns is None else t_mono_ns
 
@@ -262,9 +319,73 @@ class EscModel:
             )
 
         if self.mode == EscMode.SAFE:
-            # Fresh guest commands are ignored while SAFE.
-            if is_fresh and guest_seq is not None:
+            if self._safe_reason not in HANDBACK_SAFE_REASONS:
+                # Fresh guest commands are ignored after a tier-3 (or non-handback) SAFE entry.
+                if is_fresh and guest_seq is not None:
+                    self._last_seen_seq = guest_seq
+                return self.mode
+
+            # In-air hand-back after guest_safe_state_req or esc_cmd_stale (HANG-01 / THRESH-02).
+            fresh_valid_safe = False
+            if is_fresh:
+                assert motors is not None and guest_seq is not None
                 self._last_seen_seq = guest_seq
+                if is_valid_motors(motors):
+                    fresh_valid_safe = True
+                else:
+                    self.unsafe_cmds += 1
+                    self._emit(
+                        {
+                            "t_mono_ns": mono,
+                            "sim_time_ns": sim_time_ns,
+                            "src": "esc",
+                            "event": "UNSAFE_CMD",
+                            "fault_id": None,
+                            "tier": None,
+                            "guest_seq": guest_seq,
+                            "mode": str(self.mode),
+                        }
+                    )
+
+            if (
+                self._consec_fresh_valid > 0
+                and self._last_fresh_valid_sim_ns is not None
+                and sim_time_ns - self._last_fresh_valid_sim_ns > self.arm_gap_ns
+            ):
+                self._consec_fresh_valid = 0
+                self._last_fresh_valid_sim_ns = None
+
+            if fresh_valid_safe and not safe_state_req:
+                assert motors is not None
+                self._consec_fresh_valid += 1
+                self._last_fresh_valid_sim_ns = sim_time_ns
+                tilt_ok = (
+                    tilt_deg is not None
+                    and math.isfinite(tilt_deg)
+                    and tilt_deg < HANDBACK_MAX_TILT_DEG
+                )
+                if self._consec_fresh_valid >= HANDBACK_FRESH_N and tilt_ok:
+                    self.fresh_cmds += 1
+                    self._last_valid_motors = (
+                        float(motors[0]),
+                        float(motors[1]),
+                        float(motors[2]),
+                        float(motors[3]),
+                    )
+                    self._last_fresh_sim_ns = sim_time_ns
+                    self._stale_ns = 0
+                    self._transition(
+                        EscMode.GUEST,
+                        reason="handback_in_air",
+                        sim_time_ns=sim_time_ns,
+                        fault_id=None,
+                        tier=None,
+                        t_mono_ns=mono,
+                    )
+            elif is_fresh or safe_state_req:
+                self._consec_fresh_valid = 0
+                self._last_fresh_valid_sim_ns = None
+
             return self.mode
 
         fresh_valid = False
@@ -348,6 +469,16 @@ class EscModel:
                 self._max_stale_ns = self._stale_ns
             if self._stale_ns >= self.cmd_period_ns:
                 self.missed_frames += 1
+            if self.stale_safe_ns is not None and self._stale_ns >= self.stale_safe_ns:
+                self.stale_safe_entries += 1
+                self._transition(
+                    EscMode.SAFE,
+                    reason="esc_cmd_stale",
+                    sim_time_ns=sim_time_ns,
+                    fault_id=None,
+                    tier=None,
+                    t_mono_ns=mono,
+                )
 
         return self.mode
 
@@ -361,7 +492,14 @@ class EscModel:
             "max_stale_ms": self.max_stale_ms,
             "unsafe_cmds": self.unsafe_cmds,
             "safe_entries": self.safe_entries,
+            "stale_safe_entries": self.stale_safe_entries,
+            "handbacks": self.handbacks,
             "rearms": self.rearms,
             "cmd_period_ms": round(self.cmd_period_ns / 1_000_000.0, 6),
             "arm_gap_ms": round(self.arm_gap_ns / 1_000_000.0, 6),
+            "stale_safe_ms": (
+                None
+                if self.stale_safe_ns is None
+                else round(self.stale_safe_ns / 1_000_000.0, 6)
+            ),
         }

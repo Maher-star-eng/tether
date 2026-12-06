@@ -295,3 +295,82 @@ int fc_fault_validate(const struct tether_fault_msg *m, uint32_t seu_bits)
         return -EINVAL;
     }
 }
+
+static int fc_append_arg(char *buf, size_t *pos, size_t limit, const char *arg, int need_sep)
+{
+    if (arg == NULL) {
+        return -EINVAL;
+    }
+
+    int quote = (arg[0] == '\0') ? 1 : 0;
+    size_t len = 0u;
+    for (const char *p = arg; *p != '\0'; p++) {
+        if (*p == '"' || *p == '\n' || *p == '\r') {
+            return -EINVAL;
+        }
+        if (*p == ' ' || *p == '\t') {
+            quote = 1;
+        }
+        len++;
+    }
+    if (len > limit) {
+        return -ERANGE;
+    }
+
+    size_t need = len + (need_sep ? 1u : 0u) + (quote ? 2u : 0u);
+    if (need > limit - *pos) {
+        return -ERANGE;
+    }
+
+    if (need_sep) {
+        buf[(*pos)++] = ' ';
+    }
+    if (quote) {
+        buf[(*pos)++] = '"';
+    }
+    if (len > 0u) {
+        memcpy(buf + *pos, arg, len);
+        *pos += len;
+    }
+    if (quote) {
+        buf[(*pos)++] = '"';
+    }
+    return 0;
+}
+
+int fc_build_restart_cmd(char *buf, size_t buf_size, const char *exe_path,
+                         int argc, char *const *argv)
+{
+    if (buf == NULL || buf_size == 0u) {
+        return -EINVAL;
+    }
+    buf[0] = '\0';
+
+    if (exe_path == NULL || exe_path[0] != '/' || argc < 1 ||
+        (argc > 1 && argv == NULL)) {
+        return -EINVAL;
+    }
+
+    size_t limit = buf_size - 1u;
+    if (limit > FC_RESTART_CMD_MAX) {
+        limit = FC_RESTART_CMD_MAX;
+    }
+
+    size_t pos = 0u;
+    int rc = fc_append_arg(buf, &pos, limit, exe_path, 0);
+    if (rc != 0) {
+        buf[0] = '\0';
+        return rc;
+    }
+
+    for (int i = 1; i < argc; i++) {
+        rc = fc_append_arg(buf, &pos, limit, argv[i], 1);
+        if (rc != 0) {
+            buf[0] = '\0';
+            return rc;
+        }
+    }
+
+    buf[pos] = '\0';
+    return (int)pos;
+}

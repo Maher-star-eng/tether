@@ -14,6 +14,7 @@ import bisect
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 import json
+import math
 import mmap
 import os
 from pathlib import Path
@@ -50,6 +51,9 @@ clock_ns = time.perf_counter_ns
 VIEW_SYNC_STRIDE: int = 16
 HOST_LAG_REANCHOR_NS: int = 50_000_000  # 50 ms
 SLEEP_GUARD_NS: int = 1_500_000         # spin final ~1.5 ms for 1 kHz accuracy
+# Provisional ESC command-staleness timeout (docs/decisions.md HANG-01, THRESH-02: < 0.5 s).
+DEFAULT_ESC_STALE_MS: float = 300.0
+MAX_ESC_STALE_MS: float = 500.0
 
 AGE_HIST_BUCKETS: int = 256  # exact frame-age bins 0..255 + overflow bin 256
 INTERARRIVAL_FINITE_EDGES_US: tuple[int, ...] = (
@@ -70,6 +74,19 @@ STEP_TRACE_MODES: dict[esc_mod.EscMode, int] = {
     esc_mod.EscMode.DISARMED: 0, esc_mod.EscMode.GUEST: 1, esc_mod.EscMode.SAFE: 2, esc_mod.EscMode.LANDED: 3,
 }
 STEP_TRACE_FORMAT: str = "tether-step-trace-1"
+
+
+def validate_esc_stale_ms(esc_stale_ms: float) -> float:
+    """Validate --esc-stale-ms / esc_stale_ms: 0 (off) or strictly in (0, 500) ms (HANG-01)."""
+    if isinstance(esc_stale_ms, bool) or not isinstance(esc_stale_ms, (int, float)):
+        raise ValueError(f"esc_stale_ms must be a number, got {esc_stale_ms!r}")
+    val = float(esc_stale_ms)
+    if not math.isfinite(val) or val < 0.0 or val >= MAX_ESC_STALE_MS:
+        raise ValueError(
+            f"esc_stale_ms must be 0 (off) or in (0, {MAX_ESC_STALE_MS:g}) ms "
+            f"(docs/decisions.md HANG-01: under 0.5 s), got {esc_stale_ms!r}"
+        )
+    return val
 
 
 def default_shm_path() -> Path:
@@ -121,6 +138,7 @@ class SimBridge:
         publish_every: int = 1,
         esc_cmd_period_ns: int | None = None,
         esc_arm_gap_ns: int | None = None,
+        esc_stale_ms: float = DEFAULT_ESC_STALE_MS,
         step_trace_path: str | Path | None = None,
     ) -> None:
         if fake_wdt_ms < 0.0:
@@ -131,10 +149,12 @@ class SimBridge:
             raise ValueError(f"record_traj_ms must be >= 0, got {record_traj_ms}")
         if isinstance(publish_every, bool) or not isinstance(publish_every, int) or publish_every < 1:
             raise ValueError(f"publish_every must be an int >= 1, got {publish_every!r}")
+        validated_esc_stale_ms = validate_esc_stale_ms(esc_stale_ms)
 
         self.plant = plant
         self.bridge = bridge
         self.publish_every: int = publish_every
+        self.esc_stale_ms: float = validated_esc_stale_ms
         self.qmp = qmp
         self.fake_wdt_ms = float(fake_wdt_ms)
         self.stats_ms = float(stats_ms)
@@ -176,13 +196,20 @@ class SimBridge:
         self._last_fresh_sim_ns: int | None = None
         self.last_motors: tuple[float, float, float, float] = esc_mod.ZERO_MOTORS
         self.touchdowns: list[dict[str, Any]] = []
+        self._safe_engaged_entry: int = 0
         self._step_trace_path: Path | None = None if step_trace_path is None else Path(step_trace_path)
         self._trace: array[int] | None = array("q") if step_trace_path is not None else None
 
         if esc is None:
+            esc_stale_ns: int | None = (
+                None
+                if self.esc_stale_ms == 0.0
+                else max(1, int(round(self.esc_stale_ms * 1_000_000.0)))
+            )
             esc_kwargs: dict[str, Any] = {
                 "initial_guest_seq": hdr["guest_seq"],
                 "event_sink": self._record_event,
+                "stale_safe_ns": esc_stale_ns,
             }
             if esc_cmd_period_ns is not None:
                 esc_kwargs["cmd_period_ns"] = esc_cmd_period_ns
@@ -224,6 +251,7 @@ class SimBridge:
             "byteorder": sys.byteorder,
             "rows": len(self._trace) // len(STEP_TRACE_COLUMNS),
             "publish_every": self.publish_every,
+            "esc_stale_ms": self.esc.stats()["stale_safe_ms"],
             "step_ns": int(round(self.plant.dt * 1e9)),
             "modes": {str(m): code for m, code in STEP_TRACE_MODES.items()},
             "clocks": "t_host_*_ns: this process's time.perf_counter_ns (host); sim_ns: simulated time; "
@@ -314,7 +342,10 @@ class SimBridge:
                 "max_stale_ms": esc_st["max_stale_ms"],
                 "unsafe_cmds": esc_st["unsafe_cmds"],
                 "safe_entries": esc_st["safe_entries"],
+                "stale_safe_entries": esc_st["stale_safe_entries"],
+                "handbacks": esc_st["handbacks"],
                 "rearms": esc_st["rearms"],
+                "esc_stale_ms": esc_st["stale_safe_ms"],
                 "host_overruns": self.host_overruns,
                 "publish_every": self.publish_every,
                 "evring_records": self.evring_records,
@@ -495,6 +526,7 @@ class SimBridge:
             motors=cmd_motors,
             guest_seq=guest_seq,
             safe_state_req=safe_req,
+            tilt_deg=self.plant.tilt_deg(),
         )
         if self.esc.fresh_cmds > prev_fresh and cmd is not None:
             self._record_age_and_interarrival(
@@ -533,8 +565,9 @@ class SimBridge:
         # 5. Choose motors by ESC mode; step plant; update SafeDescent touchdown/landed.
         dt = self.plant.dt
         if self.esc.mode == esc_mod.EscMode.SAFE:
-            if not self.safe.engaged:
+            if not self.safe.engaged or self._safe_engaged_entry != self.esc.safe_entries:
                 self.safe.engage(self.plant)
+                self._safe_engaged_entry = self.esc.safe_entries
             motors = self.safe.compute_motors(self.plant.state(), dt)
         else:
             if self.safe.engaged:
@@ -695,11 +728,14 @@ class SimBridge:
             "esc_mode": esc_st["mode"],
             "esc_cmd_period_ms": esc_st["cmd_period_ms"],
             "esc_arm_gap_ms": esc_st["arm_gap_ms"],
+            "esc_stale_ms": esc_st["stale_safe_ms"],
             "fresh_cmds": esc_st["fresh_cmds"],
             "missed_frames": esc_st["missed_frames"],
             "max_stale_ms": esc_st["max_stale_ms"],
             "unsafe_cmds": esc_st["unsafe_cmds"],
             "safe_entries": esc_st["safe_entries"],
+            "stale_safe_entries": esc_st["stale_safe_entries"],
+            "handbacks": esc_st["handbacks"],
             "rearms": esc_st["rearms"],
             "cmd_age_frames": self._age_summary_from_hist(),
             "host_overruns": self.host_overruns,
@@ -810,6 +846,14 @@ def main(argv: list[str] | None = None) -> int:
         "(default: ESC default at --publish-every 1, else 3x command period)",
     )
     parser.add_argument(
+        "--esc-stale-ms",
+        type=float,
+        default=DEFAULT_ESC_STALE_MS,
+        metavar="MS",
+        help="ESC command-staleness timeout in ms before entering SAFE independently "
+        "(default: 300; 0 = off; must be < 500 per docs/decisions.md HANG-01)",
+    )
+    parser.add_argument(
         "--fake-guest",
         action="store_true",
         help="spawn host/sim/fake_flightctl.py on the same shared-memory file",
@@ -872,6 +916,7 @@ def main(argv: list[str] | None = None) -> int:
         "stale) to PATH when the run ends; off by default (see STEP_TRACE_COLUMNS)",
     )
     args = parser.parse_args(argv)
+    esc_stale_ms = validate_esc_stale_ms(args.esc_stale_ms)
 
     shm_file: Any = None
     mm: mmap.mmap | None = None
@@ -937,6 +982,7 @@ def main(argv: list[str] | None = None) -> int:
             publish_every=publish_every,
             esc_cmd_period_ns=cmd_period_ns,
             esc_arm_gap_ns=arm_gap_ns,
+            esc_stale_ms=esc_stale_ms,
             step_trace_path=args.step_trace,
         )
 

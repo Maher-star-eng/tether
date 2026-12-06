@@ -36,17 +36,19 @@
 #include "tether_devctl.h"
 #include "tether_fault.h"
 #include "tether_health.h"
+#include "tether_kicker.h"
 
-#define TETHER_TRACE_CODE     0x54
-#define FC_PI                 3.14159265358979323846
-#define FC_NS_PER_US          1000ull
-#define FC_NS_PER_MS          1000000ull
-#define FC_NS_PER_S           1000000000ull
-#define FC_RETRY_INTERVAL_NS  (100ull * FC_NS_PER_MS)
-#define FC_HAM_INTERVAL_NS    (100ull * FC_NS_PER_MS)
-#define FC_FEATURES_WINDOW_NS (10ull * FC_NS_PER_MS)
-#define FC_DEVP_DOWN_SLEEP_NS (10ull * FC_NS_PER_MS)
-#define FC_FAULT_THREAD_PRIO  20
+#define TETHER_TRACE_CODE        0x54
+#define FC_PI                    3.14159265358979323846
+#define FC_NS_PER_US             1000ull
+#define FC_NS_PER_MS             1000000ull
+#define FC_NS_PER_S              1000000000ull
+#define FC_RETRY_INTERVAL_NS     (100ull * FC_NS_PER_MS)
+#define FC_HAM_INTERVAL_NS       (100ull * FC_NS_PER_MS)
+#define FC_FEATURES_WINDOW_NS    (10ull * FC_NS_PER_MS)
+#define FC_DEVP_DOWN_SLEEP_NS    (10ull * FC_NS_PER_MS)
+#define FC_FAULT_THREAD_PRIO     20
+#define FC_DEFAULT_HAM_KILL_CMD  "/proc/boot/slay -s KILL flightctl"
 
 #define FC_DENY_LOCK \
     (PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK)
@@ -158,6 +160,95 @@ static void handle_devp_error(int err, int *devp_err_logged, uint64_t *last_reop
     }
     pthread_mutex_unlock(&g_ev_mtx);
     *last_reopen_ns = mono_ns();
+}
+
+/*
+ * Open the kicker IPC endpoint and complete the one-shot registration hello before any
+ * beat pulse is sent on this connection.
+ *
+ * Note: the hello is a blocking MsgSend done at most once per (re)connect; the kicker
+ * replies immediately so the control loop does not block long on it.
+ */
+static int kicker_connect(const char *kicker_name, int initial)
+{
+    int coid = name_open(kicker_name, 0);
+    if (coid == -1) {
+        if (initial) {
+            emit_event("KICKER_WAIT", 0u, -1, NULL);
+        }
+        return -1;
+    }
+
+    struct tether_kicker_hello hello;
+    memset(&hello, 0, sizeof hello);
+    hello.type = TETHER_KICKER_HELLO_TYPE;
+    hello.version = TETHER_KICKER_HELLO_VERSION;
+    hello.reserved = 0u;
+
+    errno = 0;
+    long ms_rc = MsgSend(coid, &hello, sizeof hello, NULL, 0);
+    if (ms_rc != 0) {
+        int herr = (errno != 0) ? errno : EIO;
+        char ex[64];
+        snprintf(ex, sizeof ex, "\"errno\":%d", herr);
+        emit_event("KICKER_HELLO_FAILED", 0u, -1, ex);
+        (void)name_close(coid);
+        return -1;
+    }
+
+    emit_event("KICKER_CONNECTED", 0u, -1, "\"hello\":true");
+    return coid;
+}
+
+/*
+ * Resolve the full absolute path of this executable for HAM restart.
+ * On QNX, /proc/self/exefile is a virtual file containing the path (not a symlink);
+ * fall back to readlink() in case it is a symlink, then argv0 if it starts with '/'.
+ */
+static int read_self_exe(char *buf, size_t size, const char *argv0)
+{
+    if (buf == NULL || size < 2u) {
+        return -1;
+    }
+    buf[0] = '\0';
+
+    int fd = open("/proc/self/exefile", O_RDONLY);
+    if (fd >= 0) {
+        ssize_t n = read(fd, buf, size - 1u);
+        (void)close(fd);
+        if (n > 0) {
+            size_t len = (size_t)n;
+            buf[len] = '\0';
+            size_t slen = strlen(buf);
+            while (slen > 0u && (buf[slen - 1u] == '\n' || buf[slen - 1u] == '\r')) {
+                slen--;
+            }
+            buf[slen] = '\0';
+            if (slen > 0u && buf[0] == '/' && len < size - 1u) {
+                return 0;
+            }
+        }
+        buf[0] = '\0';
+    }
+
+    ssize_t rl = readlink("/proc/self/exefile", buf, size - 1u);
+    if (rl > 0 && (size_t)rl < size - 1u) {
+        buf[(size_t)rl] = '\0';
+        if (buf[0] == '/') {
+            return 0;
+        }
+        buf[0] = '\0';
+    }
+
+    if (argv0 != NULL && argv0[0] == '/') {
+        size_t alen = strlen(argv0);
+        if (alen < size) {
+            memcpy(buf, argv0, alen + 1u);
+            return 0;
+        }
+    }
+
+    return -1;
 }
 
 /* ---- Fault-injection receiver thread (SCHED_FIFO priority 20) ---- */
@@ -304,9 +395,11 @@ static void usage(const char *argv0)
             "usage: %s [-d PATH] [-r X,Y,Z] [-y DEG] [-s sporadic|fifo]\n"
             "          [-P PRIO] [-L LOWPRIO] [-B BUDGET_US] [-R REPL_US] [-M MAXREPL]\n"
             "          [-t MS] [-W MS] [-C PERMILLE]\n"
-            "          [-H] [-h MS] [-l N] [-m N] [-k NAME]\n"
-            "          [-u UID] [-g GID] [-F] [-n SECONDS] [-v]\n",
-            argv0);
+            "          [-H] [-h MS] [-l N] [-m N] [-K CMD] [-k NAME]\n"
+            "          [-u UID] [-g GID] [-F] [-n SECONDS] [-v]\n"
+            "defaults: -s sporadic -P 40 -L 10 -B 500 -R 2000 -M 32 -t 20 -W 1000 -C 500\n"
+            "          -h 1000 -l 1 -m 2 -K \"%s\" -k %s\n",
+            argv0, FC_DEFAULT_HAM_KILL_CMD, TETHER_KICKER_NAME);
 }
 
 int main(int argc, char **argv)
@@ -319,14 +412,15 @@ int main(int argc, char **argv)
     uint64_t opt_low_prio = 10u;
     uint64_t opt_budget_us = 500u;
     uint64_t opt_repl_us = 2000u;
-    uint64_t opt_max_repl = 4u;
+    uint64_t opt_max_repl = 32u;
     uint64_t opt_wait_ms = 20u;
-    uint64_t opt_cpu_win_ms = 500u;
+    uint64_t opt_cpu_win_ms = 1000u;
     uint64_t opt_cpu_thr = 500u;
     int opt_use_ham = 0;
     uint64_t opt_ham_ms = 1000u;
     uint64_t opt_hpdl = 1u;
     uint64_t opt_hpdh = 2u;
+    const char *opt_ham_kill_cmd = FC_DEFAULT_HAM_KILL_CMD;
     const char *opt_kicker = TETHER_KICKER_NAME;
     int opt_have_uid = 0;
     uid_t opt_uid = 0;
@@ -338,7 +432,7 @@ int main(int argc, char **argv)
     const uint64_t ham_min_ms = (uint64_t)HAMHBEATMIN / FC_NS_PER_MS;
 
     int opt;
-    while ((opt = getopt(argc, argv, "d:r:y:s:P:L:B:R:M:t:W:C:Hh:l:m:k:u:g:Fn:v")) != -1) {
+    while ((opt = getopt(argc, argv, "d:r:y:s:P:L:B:R:M:t:W:C:Hh:l:m:K:k:u:g:Fn:v")) != -1) {
         uint64_t v = 0u;
         switch (opt) {
         case 'd':
@@ -438,6 +532,13 @@ int main(int argc, char **argv)
                 usage(argv[0]);
                 return 2;
             }
+            break;
+        case 'K':
+            if (optarg[0] == '\0') {
+                usage(argv[0]);
+                return 2;
+            }
+            opt_ham_kill_cmd = optarg;
             break;
         case 'k':
             if (optarg[0] == '\0') {
@@ -599,18 +700,174 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    /* Step 4: attach to HAM if -H. */
+    /*
+     * Step 4: attach to HAM and register death-restart + heartbeat-backstop actions if -H
+     * (while still root, before privilege drop). Any failure logs HAM_SETUP and keeps flying
+     * so the kicker remains the primary hang path.
+     */
+    static char ham_restart_line[FC_RESTART_CMD_MAX + 1u];
     ham_entity_t *ham_ehdl = NULL;
+    int ham_connected = 0;
     if (opt_use_ham) {
         uint64_t hp_ns = opt_ham_ms * FC_NS_PER_MS;
+        int attach_errno = 0;
+        int reattached = 0;
+        int ham_errno = 0;
+        const char *why = NULL;
+        const char *death_cond_st = "skipped";
+        const char *restart_act_st = "skipped";
+        const char *hb_cond_st = "skipped";
+        const char *kill_act_st = "skipped";
+        int line_len = 0;
+        int ham_ok = 0;
+
+        if (ham_connect(0u) == 0) {
+            ham_connected = 1;
+        }
+
+        errno = 0;
         ham_ehdl = ham_attach_self("flightctl", hp_ns, (int)opt_hpdl, (int)opt_hpdh, 0u);
+        if (ham_ehdl == NULL && errno == EEXIST) {
+            /* Entity survived a HAM restart: detach stale name once and re-attach. */
+            (void)ham_detach_name(0, "flightctl", 0u);
+            errno = 0;
+            ham_ehdl = ham_attach_self("flightctl", hp_ns, (int)opt_hpdl, (int)opt_hpdh, 0u);
+            if (ham_ehdl != NULL) {
+                reattached = 1;
+            }
+        }
+
         if (ham_ehdl == NULL) {
-            fprintf(stderr, "flightctl: ham_attach_self: %s\n", strerror(errno));
-            g_stop = 1;
-            (void)name_detach(attach, 0u);
-            (void)pthread_join(fault_tid, NULL);
-            (void)close(g_tether_fd);
-            return 1;
+            attach_errno = (errno != 0) ? errno : EIO;
+            ham_errno = attach_errno;
+            if (ham_connected) {
+                (void)ham_disconnect(0u);
+                ham_connected = 0;
+            }
+            fprintf(stderr, "flightctl: ham_attach_self: %s (continuing without HAM)\n",
+                    strerror(attach_errno));
+        } else {
+            char exe_path[FC_RESTART_CMD_MAX + 16u];
+            if (read_self_exe(exe_path, sizeof exe_path, argv[0]) != 0) {
+                why = "no_full_path";
+            } else {
+                int blen = fc_build_restart_cmd(ham_restart_line, sizeof ham_restart_line,
+                                                exe_path, argc, argv);
+                if (blen < 0) {
+                    why = (blen == -ERANGE) ? "line_too_long" : "bad_args";
+                } else {
+                    line_len = blen;
+                }
+            }
+
+            if (why == NULL) {
+                int death_ok = 0;
+                int restart_ok = 0;
+                int hb_ok = 0;
+                int kill_ok = 0;
+
+                errno = 0;
+                ham_condition_t *death_chdl = ham_condition(ham_ehdl, CONDDEATH, "death",
+                                                            HREARMAFTERRESTART);
+                if (death_chdl != NULL) {
+                    death_cond_st = "added";
+                    death_ok = 1;
+
+                    errno = 0;
+                    ham_action_t *restart_ahdl = ham_action_restart(death_chdl, "restart",
+                                                                    ham_restart_line,
+                                                                    HREARMAFTERRESTART);
+                    if (restart_ahdl != NULL) {
+                        restart_act_st = "added";
+                        restart_ok = 1;
+                    } else if (errno == EEXIST) {
+                        restart_act_st = "exists";
+                        restart_ok = 1;
+                    } else {
+                        restart_act_st = "failed";
+                        if (ham_errno == 0) {
+                            ham_errno = (errno != 0) ? errno : EIO;
+                        }
+                    }
+                } else if (errno == EEXIST) {
+                    /* Condition survived via HREARMAFTERRESTART; assume its action survived too. */
+                    death_cond_st = "exists";
+                    restart_act_st = "exists";
+                    death_ok = 1;
+                    restart_ok = 1;
+                } else {
+                    death_cond_st = "failed";
+                    restart_act_st = "skipped";
+                    if (ham_errno == 0) {
+                        ham_errno = (errno != 0) ? errno : EIO;
+                    }
+                }
+
+                errno = 0;
+                ham_condition_t *hb_chdl = ham_condition(ham_ehdl, CONDHBEATMISSEDHIGH,
+                                                         "hb_missed", HREARMAFTERRESTART);
+                if (hb_chdl != NULL) {
+                    hb_cond_st = "added";
+                    hb_ok = 1;
+
+                    errno = 0;
+                    ham_action_t *kill_ahdl = ham_action_execute(hb_chdl, "kill",
+                                                                 opt_ham_kill_cmd,
+                                                                 HREARMAFTERRESTART);
+                    if (kill_ahdl != NULL) {
+                        kill_act_st = "added";
+                        kill_ok = 1;
+                    } else if (errno == EEXIST) {
+                        kill_act_st = "exists";
+                        kill_ok = 1;
+                    } else {
+                        kill_act_st = "failed";
+                        if (ham_errno == 0) {
+                            ham_errno = (errno != 0) ? errno : EIO;
+                        }
+                    }
+                } else if (errno == EEXIST) {
+                    /* Condition survived via HREARMAFTERRESTART; assume its action survived too. */
+                    hb_cond_st = "exists";
+                    kill_act_st = "exists";
+                    hb_ok = 1;
+                    kill_ok = 1;
+                } else {
+                    hb_cond_st = "failed";
+                    kill_act_st = "skipped";
+                    if (ham_errno == 0) {
+                        ham_errno = (errno != 0) ? errno : EIO;
+                    }
+                }
+
+                ham_ok = (death_ok && restart_ok && hb_ok && kill_ok) ? 1 : 0;
+            }
+        }
+
+        {
+            char ex[320];
+            if (why != NULL) {
+                snprintf(ex, sizeof ex,
+                         "\"ok\":%s,\"why\":\"%s\",\"attach_errno\":%d,\"reattached\":%s,"
+                         "\"death_cond\":\"%s\",\"restart_action\":\"%s\","
+                         "\"hb_cond\":\"%s\",\"kill_action\":\"%s\","
+                         "\"errno\":%d,\"line_len\":%d",
+                         ham_ok ? "true" : "false", why, attach_errno,
+                         reattached ? "true" : "false",
+                         death_cond_st, restart_act_st, hb_cond_st, kill_act_st,
+                         ham_errno, line_len);
+            } else {
+                snprintf(ex, sizeof ex,
+                         "\"ok\":%s,\"attach_errno\":%d,\"reattached\":%s,"
+                         "\"death_cond\":\"%s\",\"restart_action\":\"%s\","
+                         "\"hb_cond\":\"%s\",\"kill_action\":\"%s\","
+                         "\"errno\":%d,\"line_len\":%d",
+                         ham_ok ? "true" : "false", attach_errno,
+                         reattached ? "true" : "false",
+                         death_cond_st, restart_act_st, hb_cond_st, kill_act_st,
+                         ham_errno, line_len);
+            }
+            emit_event("HAM_SETUP", 0u, -1, ex);
         }
     }
 
@@ -634,6 +891,9 @@ int main(int argc, char **argv)
         if (ham_ehdl != NULL) {
             (void)ham_detach_self(ham_ehdl, 0u);
         }
+        if (ham_connected) {
+            (void)ham_disconnect(0u);
+        }
         g_stop = 1;
         (void)name_detach(attach, 0u);
         (void)pthread_join(fault_tid, NULL);
@@ -641,22 +901,15 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    /* Step 6: connect to kicker (non-fatal if absent; retry at most every 100 ms). */
-    int kicker_coid = name_open(opt_kicker, 0);
-    uint64_t last_kicker_try_ns = mono_ns();
-    if (kicker_coid == -1) {
-        emit_event("KICKER_WAIT", 0u, -1, NULL);
-    }
-
-    /* Step 7: drop privileges (setgid, setuid, then procmgr_ability deny+lock). */
+    /* Step 6: drop privileges (setgid, setuid, then procmgr_ability deny+lock). */
     if (opt_have_gid) {
         if (setgid(opt_gid) != 0) {
             fprintf(stderr, "flightctl: setgid(%u): %s\n", (unsigned)opt_gid, strerror(errno));
-            if (kicker_coid >= 0) {
-                (void)name_close(kicker_coid);
-            }
             if (ham_ehdl != NULL) {
                 (void)ham_detach_self(ham_ehdl, 0u);
+            }
+            if (ham_connected) {
+                (void)ham_disconnect(0u);
             }
             g_stop = 1;
             (void)name_detach(attach, 0u);
@@ -668,11 +921,11 @@ int main(int argc, char **argv)
     if (opt_have_uid) {
         if (setuid(opt_uid) != 0) {
             fprintf(stderr, "flightctl: setuid(%u): %s\n", (unsigned)opt_uid, strerror(errno));
-            if (kicker_coid >= 0) {
-                (void)name_close(kicker_coid);
-            }
             if (ham_ehdl != NULL) {
                 (void)ham_detach_self(ham_ehdl, 0u);
+            }
+            if (ham_connected) {
+                (void)ham_disconnect(0u);
             }
             g_stop = 1;
             (void)name_detach(attach, 0u);
@@ -694,11 +947,11 @@ int main(int argc, char **argv)
     if (pa_rc != 0) {
         int err = (pa_rc == -1) ? errno : pa_rc;
         fprintf(stderr, "flightctl: procmgr_ability: %s\n", strerror(err));
-        if (kicker_coid >= 0) {
-            (void)name_close(kicker_coid);
-        }
         if (ham_ehdl != NULL) {
             (void)ham_detach_self(ham_ehdl, 0u);
+        }
+        if (ham_connected) {
+            (void)ham_disconnect(0u);
         }
         g_stop = 1;
         (void)name_detach(attach, 0u);
@@ -707,7 +960,7 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    /* Step 8: least-privilege self-check and LEAST_PRIV event. */
+    /* Step 7: least-privilege self-check and LEAST_PRIV event. */
     int io_errno = 0;
     errno = 0;
     if (ThreadCtl(_NTO_TCTL_IO, 0) == -1) {
@@ -736,6 +989,13 @@ int main(int argc, char **argv)
                  io_errno, wdt_errno, lp_ok ? "true" : "false");
         emit_event("LEAST_PRIV", 0u, -1, ex);
     }
+
+    /*
+     * Step 8: connect to kicker and send hello AFTER privilege drop so kicker -c UID sees
+     * flightctl's dropped effective UID. Non-fatal if absent or hello fails; retry every 100 ms.
+     */
+    int kicker_coid = kicker_connect(opt_kicker, 1);
+    uint64_t last_kicker_try_ns = mono_ns();
 
     /* Step 9: START event. */
     {
@@ -1044,15 +1304,12 @@ int main(int argc, char **argv)
         } else if (now_ns >= last_kicker_try_ns &&
                    (now_ns - last_kicker_try_ns) >= FC_RETRY_INTERVAL_NS) {
             last_kicker_try_ns = now_ns;
-            int ncoid = name_open(opt_kicker, 0);
-            if (ncoid >= 0) {
-                kicker_coid = ncoid;
-                emit_event("KICKER_CONNECTED", 0u, -1, NULL);
-            }
+            /* Blocking hello MsgSend inside kicker_connect(), at most once per reconnect. */
+            kicker_coid = kicker_connect(opt_kicker, 0);
         }
 
         /* HAM heartbeat at most every 100 ms, withheld while CPU budget is blown. */
-        if (opt_use_ham && !cpu_win.blown) {
+        if (ham_ehdl != NULL && !cpu_win.blown) {
             if (!have_ham_hb ||
                 (now_ns >= last_ham_hb_ns && (now_ns - last_ham_hb_ns) >= FC_HAM_INTERVAL_NS)) {
                 (void)ham_heartbeat();
@@ -1116,6 +1373,9 @@ int main(int argc, char **argv)
 
     if (ham_ehdl != NULL) {
         (void)ham_detach_self(ham_ehdl, 0u);
+    }
+    if (ham_connected) {
+        (void)ham_disconnect(0u);
     }
     if (kicker_coid >= 0) {
         (void)name_close(kicker_coid);

@@ -460,6 +460,399 @@ class EscStateMachineTests(unittest.TestCase):
         e_def.step(t_ns, HOVER_U, seq)
         self.assertEqual(e_def.mode, esc.EscMode.GUEST)
 
+    def _arm_500hz(
+        self,
+        e: esc.EscModel,
+        motors: tuple[float, float, float, float] = HOVER_U,
+        start_seq: int = 2,
+        start_ns: int = 0,
+    ) -> tuple[int, int]:
+        seq = start_seq
+        t_ns = start_ns
+        for _ in range(esc.ARM_FRESH_N):
+            t_ns += MS_NS
+            e.step(t_ns, motors, seq, safe_state_req=False)
+            seq += 2
+            if e.mode != esc.EscMode.GUEST:
+                t_ns += MS_NS
+                e.step(t_ns, motors, seq - 2, safe_state_req=False)
+        self.assertEqual(e.mode, esc.EscMode.GUEST)
+        self.assertEqual(e.motors, motors)
+        return seq, t_ns
+
+    def test_staleness_off_by_default_and_zero_disables(self) -> None:
+        for kw in ({}, {"stale_safe_ns": None}, {"stale_safe_ns": 0}):
+            e = esc.EscModel(**kw)
+            self.assertIsNone(e.stale_safe_ns)
+            self.assertIsNone(e.stats()["stale_safe_ms"])
+            self.assertEqual(e.stats()["stale_safe_entries"], 0)
+            seq, t_ns = self._arm(e)
+            for _ in range(2_000):
+                t_ns += MS_NS
+                e.step(t_ns, HOVER_U, seq - 2)
+                self.assertEqual(e.mode, esc.EscMode.GUEST)
+            self.assertEqual(e.safe_entries, 0)
+            self.assertEqual(e.stale_safe_entries, 0)
+
+    def test_staleness_300ms_at_500hz_boundary_and_once(self) -> None:
+        e = esc.EscModel(
+            cmd_period_ns=2 * MS_NS,
+            arm_gap_ns=6 * MS_NS,
+            stale_safe_ns=300 * MS_NS,
+        )
+        self.assertEqual(e.stats()["stale_safe_ms"], 300.0)
+        seq, t_ns = self._arm_500hz(e)
+
+        # 299 ms of silence must stay GUEST.
+        for _ in range(299):
+            t_ns += MS_NS
+            mode = e.step(t_ns, HOVER_U, seq - 2)
+            self.assertEqual(mode, esc.EscMode.GUEST)
+        self.assertEqual(e.stale_ns, 299 * MS_NS)
+        self.assertEqual(e.safe_entries, 0)
+        self.assertEqual(e.stale_safe_entries, 0)
+
+        # Fresh valid command resets staleness; another 299 ms stays GUEST.
+        t_ns += MS_NS
+        self.assertEqual(e.step(t_ns, HOVER_U, seq), esc.EscMode.GUEST)
+        seq += 2
+        self.assertEqual(e.stale_ns, 0)
+        for _ in range(299):
+            t_ns += MS_NS
+            self.assertEqual(e.step(t_ns, HOVER_U, seq - 2), esc.EscMode.GUEST)
+        self.assertEqual(e.safe_entries, 0)
+
+        # 300th ms of silence enters SAFE with reason esc_cmd_stale, exactly once.
+        t_ns += MS_NS
+        self.assertEqual(e.step(t_ns, HOVER_U, seq - 2), esc.EscMode.SAFE)
+        self.assertEqual(e.safe_entries, 1)
+        self.assertEqual(e.stale_safe_entries, 1)
+        self.assertEqual(e.stats()["stale_safe_entries"], 1)
+        mc = e.mode_changes[-1]
+        self.assertEqual(mc["from"], "GUEST")
+        self.assertEqual(mc["to"], "SAFE")
+        self.assertEqual(mc["reason"], "esc_cmd_stale")
+        self.assertIsNone(mc["tier"])
+        self.assertIsNone(mc["fault_id"])
+        self.assertEqual(mc["sim_time_ns"], t_ns)
+
+        # Further silence does not emit a second SAFE entry.
+        for _ in range(500):
+            t_ns += MS_NS
+            self.assertEqual(e.step(t_ns, HOVER_U, seq - 2), esc.EscMode.SAFE)
+        self.assertEqual(e.safe_entries, 1)
+        self.assertEqual(e.stale_safe_entries, 1)
+        self.assertEqual(len([c for c in e.mode_changes if c["to"] == "SAFE"]), 1)
+
+    def test_staleness_invalid_values_rejected(self) -> None:
+        bad_values: tuple[object, ...] = (-1, -300 * MS_NS, True, False, 300.0, "300")
+        for bad in bad_values:
+            with self.assertRaises(ValueError, msg=f"expected ValueError for {bad!r}"):
+                esc.EscModel(stale_safe_ns=bad)  # type: ignore[arg-type]
+
+    def test_handback_after_safe_state_req_and_guards(self) -> None:
+        # 1. 99 fresh valid commands stay SAFE; 100th with tilt 5 hands back to GUEST.
+        e = esc.EscModel(cmd_period_ns=2 * MS_NS, arm_gap_ns=6 * MS_NS)
+        seq, t_ns = self._arm_500hz(e)
+        t_ns += MS_NS
+        self.assertEqual(e.step(t_ns, HOVER_U, seq, safe_state_req=True, tilt_deg=5.0), esc.EscMode.SAFE)
+        seq += 2
+
+        hb_cmd = (0.47, 0.48, 0.49, 0.50)
+        for _ in range(esc.HANDBACK_FRESH_N - 1):
+            t_ns += MS_NS
+            self.assertEqual(e.step(t_ns, hb_cmd, seq, safe_state_req=False, tilt_deg=5.0), esc.EscMode.SAFE)
+            self.assertEqual(e.motors, esc.ZERO_MOTORS)
+            seq += 2
+            t_ns += MS_NS
+            self.assertEqual(e.step(t_ns, hb_cmd, seq - 2, safe_state_req=False, tilt_deg=5.0), esc.EscMode.SAFE)
+        self.assertEqual(e.handbacks, 0)
+
+        t_ns += MS_NS
+        self.assertEqual(e.step(t_ns, hb_cmd, seq, safe_state_req=False, tilt_deg=5.0), esc.EscMode.GUEST)
+        self.assertEqual(e.motors, hb_cmd)
+        self.assertEqual(e.handbacks, 1)
+        self.assertEqual(e.rearms, 0)
+        self.assertEqual(e.stale_ns, 0)
+        self.assertEqual(e.stats()["handbacks"], 1)
+        mc = e.mode_changes[-1]
+        self.assertEqual(mc["from"], "SAFE")
+        self.assertEqual(mc["to"], "GUEST")
+        self.assertEqual(mc["reason"], "handback_in_air")
+        self.assertIsNone(mc["tier"])
+        self.assertIsNone(mc["fault_id"])
+
+        # 2. safe_state_req still set blocks hand-back; clearing it requires a full 100 commands.
+        e_flag = esc.EscModel(cmd_period_ns=2 * MS_NS, arm_gap_ns=6 * MS_NS)
+        seq, t_ns = self._arm_500hz(e_flag)
+        t_ns += MS_NS
+        e_flag.step(t_ns, HOVER_U, seq, safe_state_req=True, tilt_deg=5.0)
+        seq += 2
+        for _ in range(esc.HANDBACK_FRESH_N + 50):
+            t_ns += 2 * MS_NS
+            self.assertEqual(
+                e_flag.step(t_ns, HOVER_U, seq, safe_state_req=True, tilt_deg=5.0),
+                esc.EscMode.SAFE,
+            )
+            seq += 2
+        for _ in range(esc.HANDBACK_FRESH_N - 1):
+            t_ns += 2 * MS_NS
+            self.assertEqual(
+                e_flag.step(t_ns, HOVER_U, seq, safe_state_req=False, tilt_deg=5.0),
+                esc.EscMode.SAFE,
+            )
+            seq += 2
+        t_ns += 2 * MS_NS
+        self.assertEqual(
+            e_flag.step(t_ns, HOVER_U, seq, safe_state_req=False, tilt_deg=5.0),
+            esc.EscMode.GUEST,
+        )
+
+        # 3. Tilt >= HANDBACK_MAX_TILT_DEG (20.0), NaN, or None blocks hand-back.
+        for bad_tilt in (25.0, esc.HANDBACK_MAX_TILT_DEG, math.nan, None):
+            e_tilt = esc.EscModel(cmd_period_ns=2 * MS_NS, arm_gap_ns=6 * MS_NS)
+            seq, t_ns = self._arm_500hz(e_tilt)
+            t_ns += MS_NS
+            e_tilt.step(t_ns, HOVER_U, seq, safe_state_req=True, tilt_deg=5.0)
+            seq += 2
+            for _ in range(esc.HANDBACK_FRESH_N + 50):
+                t_ns += 2 * MS_NS
+                mode = e_tilt.step(t_ns, HOVER_U, seq, safe_state_req=False, tilt_deg=bad_tilt)
+                self.assertEqual(mode, esc.EscMode.SAFE, f"handed back for tilt={bad_tilt!r}")
+                self.assertEqual(e_tilt.motors, esc.ZERO_MOTORS)
+                seq += 2
+            self.assertEqual(e_tilt.handbacks, 0)
+
+        # 4. Gap <= arm_gap_ns (6 ms) keeps count; gap > arm_gap_ns (7 ms) restarts count at 1.
+        e_gap = esc.EscModel(cmd_period_ns=2 * MS_NS, arm_gap_ns=6 * MS_NS)
+        seq, t_ns = self._arm_500hz(e_gap)
+        t_ns += MS_NS
+        e_gap.step(t_ns, HOVER_U, seq, safe_state_req=True, tilt_deg=5.0)
+        seq += 2
+        for _ in range(80):
+            t_ns += 2 * MS_NS
+            e_gap.step(t_ns, HOVER_U, seq, safe_state_req=False, tilt_deg=5.0)
+            seq += 2
+        # 5 idle 1 ms steps then fresh at +6 ms (inclusive boundary -> count becomes 81).
+        for _ in range(5):
+            t_ns += MS_NS
+            e_gap.step(t_ns, HOVER_U, seq - 2, safe_state_req=False, tilt_deg=5.0)
+        t_ns += MS_NS
+        e_gap.step(t_ns, HOVER_U, seq, safe_state_req=False, tilt_deg=5.0)
+        seq += 2
+        # 18 more fresh -> 99 total, still SAFE.
+        for _ in range(18):
+            t_ns += 2 * MS_NS
+            self.assertEqual(
+                e_gap.step(t_ns, HOVER_U, seq, safe_state_req=False, tilt_deg=5.0),
+                esc.EscMode.SAFE,
+            )
+            seq += 2
+        # 6 idle 1 ms steps then fresh at +7 ms (> 6 ms -> resets to 0, counts as 1).
+        for _ in range(6):
+            t_ns += MS_NS
+            e_gap.step(t_ns, HOVER_U, seq - 2, safe_state_req=False, tilt_deg=5.0)
+        t_ns += MS_NS
+        self.assertEqual(
+            e_gap.step(t_ns, HOVER_U, seq, safe_state_req=False, tilt_deg=5.0),
+            esc.EscMode.SAFE,
+        )
+        seq += 2
+        for _ in range(esc.HANDBACK_FRESH_N - 2):  # 98 more -> 99 since reset
+            t_ns += 2 * MS_NS
+            self.assertEqual(
+                e_gap.step(t_ns, HOVER_U, seq, safe_state_req=False, tilt_deg=5.0),
+                esc.EscMode.SAFE,
+            )
+            seq += 2
+        t_ns += 2 * MS_NS
+        self.assertEqual(
+            e_gap.step(t_ns, HOVER_U, seq, safe_state_req=False, tilt_deg=5.0),
+            esc.EscMode.GUEST,
+        )
+
+        # 5. An invalid fresh command restarts the hand-back count.
+        e_bad = esc.EscModel(cmd_period_ns=2 * MS_NS, arm_gap_ns=6 * MS_NS)
+        seq, t_ns = self._arm_500hz(e_bad)
+        t_ns += MS_NS
+        e_bad.step(t_ns, HOVER_U, seq, safe_state_req=True, tilt_deg=5.0)
+        seq += 2
+        for _ in range(90):
+            t_ns += 2 * MS_NS
+            e_bad.step(t_ns, HOVER_U, seq, safe_state_req=False, tilt_deg=5.0)
+            seq += 2
+        t_ns += 2 * MS_NS
+        e_bad.step(t_ns, (math.nan, 0.4, 0.4, 0.4), seq, safe_state_req=False, tilt_deg=5.0)
+        seq += 2
+        self.assertEqual(e_bad.unsafe_cmds, 1)
+        for _ in range(esc.HANDBACK_FRESH_N - 1):
+            t_ns += 2 * MS_NS
+            self.assertEqual(
+                e_bad.step(t_ns, HOVER_U, seq, safe_state_req=False, tilt_deg=5.0),
+                esc.EscMode.SAFE,
+            )
+            seq += 2
+        t_ns += 2 * MS_NS
+        self.assertEqual(
+            e_bad.step(t_ns, HOVER_U, seq, safe_state_req=False, tilt_deg=5.0),
+            esc.EscMode.GUEST,
+        )
+
+    def test_handback_after_esc_cmd_stale_and_second_silence_trips_again(self) -> None:
+        e = esc.EscModel(
+            cmd_period_ns=2 * MS_NS,
+            arm_gap_ns=6 * MS_NS,
+            stale_safe_ns=300 * MS_NS,
+        )
+        seq, t_ns = self._arm_500hz(e)
+
+        # 300 ms silence -> SAFE via esc_cmd_stale.
+        for _ in range(300):
+            t_ns += MS_NS
+            e.step(t_ns, HOVER_U, seq - 2, tilt_deg=5.0)
+        self.assertEqual(e.mode, esc.EscMode.SAFE)
+        self.assertEqual(e.stale_safe_entries, 1)
+        self.assertEqual(e.mode_changes[-1]["reason"], "esc_cmd_stale")
+
+        # 99 fresh valid commands stay SAFE; 100th hands back in the air.
+        rec_cmd = (0.43, 0.44, 0.45, 0.46)
+        for _ in range(esc.HANDBACK_FRESH_N - 1):
+            t_ns += MS_NS
+            self.assertEqual(e.step(t_ns, rec_cmd, seq, tilt_deg=5.0), esc.EscMode.SAFE)
+            self.assertEqual(e.motors, esc.ZERO_MOTORS)
+            seq += 2
+            t_ns += MS_NS
+            self.assertEqual(e.step(t_ns, rec_cmd, seq - 2, tilt_deg=5.0), esc.EscMode.SAFE)
+        t_ns += MS_NS
+        self.assertEqual(e.step(t_ns, rec_cmd, seq, tilt_deg=5.0), esc.EscMode.GUEST)
+        seq += 2
+        self.assertEqual(e.motors, rec_cmd)
+        self.assertEqual(e.handbacks, 1)
+        self.assertEqual(e.stale_ns, 0)
+        self.assertEqual(e.mode_changes[-1]["reason"], "handback_in_air")
+
+        # Staleness was reset: next 299 ms of silence stay GUEST, 300th ms trips a second SAFE.
+        for _ in range(299):
+            t_ns += MS_NS
+            self.assertEqual(e.step(t_ns, rec_cmd, seq - 2, tilt_deg=5.0), esc.EscMode.GUEST)
+        self.assertEqual(e.stale_ns, 299 * MS_NS)
+        self.assertEqual(e.safe_entries, 1)
+
+        t_ns += MS_NS
+        self.assertEqual(e.step(t_ns, rec_cmd, seq - 2, tilt_deg=5.0), esc.EscMode.SAFE)
+        self.assertEqual(e.safe_entries, 2)
+        self.assertEqual(e.stale_safe_entries, 2)
+        self.assertEqual(e.mode_changes[-1]["reason"], "esc_cmd_stale")
+
+    def test_tier3_watchdog_never_hands_back_in_air_but_landed_rearms(self) -> None:
+        for source in ("qmp_watchdog", "fake-wdt"):
+            e = esc.EscModel(cmd_period_ns=2 * MS_NS, arm_gap_ns=6 * MS_NS)
+            seq, t_ns = self._arm_500hz(e)
+            t_ns += MS_NS
+            self.assertTrue(e.trigger_safe(source=source, fault_id="wdt-t3", tier=3, sim_time_ns=t_ns))
+            self.assertEqual(e.mode, esc.EscMode.SAFE)
+
+            # Even 1000 good commands with flag clear and 0 deg tilt never hand back in the air.
+            for _ in range(1_000):
+                t_ns += 2 * MS_NS
+                self.assertEqual(
+                    e.step(t_ns, HOVER_U, seq, safe_state_req=False, tilt_deg=0.0),
+                    esc.EscMode.SAFE,
+                )
+                self.assertEqual(e.motors, esc.ZERO_MOTORS)
+                seq += 2
+            self.assertEqual(e.handbacks, 0)
+
+            # LANDED + REARM_FRESH_N (200) re-arms normally.
+            t_ns += MS_NS
+            e.notify_landed(sim_time_ns=t_ns)
+            self.assertEqual(e.mode, esc.EscMode.LANDED)
+            for _ in range(esc.REARM_FRESH_N - 1):
+                t_ns += 2 * MS_NS
+                self.assertEqual(e.step(t_ns, HOVER_U, seq, tilt_deg=0.0), esc.EscMode.LANDED)
+                seq += 2
+            t_ns += 2 * MS_NS
+            self.assertEqual(e.step(t_ns, HOVER_U, seq, tilt_deg=0.0), esc.EscMode.GUEST)
+            self.assertEqual(e.rearms, 1)
+            self.assertEqual(e.handbacks, 0)
+
+    def test_safe_upgraded_from_tier2_or_stale_blocks_handback(self) -> None:
+        cases = (
+            ("guest_safe_state_req", "qmp_watchdog"),
+            ("esc_cmd_stale", "fake-wdt"),
+        )
+        for init_reason, upgrade_src in cases:
+            e = esc.EscModel(
+                cmd_period_ns=2 * MS_NS,
+                arm_gap_ns=6 * MS_NS,
+                stale_safe_ns=300 * MS_NS,
+            )
+            seq, t_ns = self._arm_500hz(e)
+            if init_reason == "guest_safe_state_req":
+                t_ns += MS_NS
+                e.step(t_ns, HOVER_U, seq, safe_state_req=True, tilt_deg=5.0)
+                seq += 2
+            else:
+                for _ in range(300):
+                    t_ns += MS_NS
+                    e.step(t_ns, HOVER_U, seq - 2, tilt_deg=5.0)
+            self.assertEqual(e.mode, esc.EscMode.SAFE)
+            self.assertEqual(e.safe_entries, 1)
+
+            # Halfway to hand-back, a tier-3 watchdog arrives.
+            for _ in range(50):
+                t_ns += 2 * MS_NS
+                e.step(t_ns, HOVER_U, seq, safe_state_req=False, tilt_deg=5.0)
+                seq += 2
+
+            t_ns += MS_NS
+            entered = e.trigger_safe(
+                source=upgrade_src,
+                fault_id="upg-01",
+                tier=3,
+                sim_time_ns=t_ns,
+            )
+            self.assertFalse(entered)
+            self.assertEqual(e.mode, esc.EscMode.SAFE)
+            self.assertEqual(e.safe_entries, 1)
+
+            upgraded = [ev for ev in e.events if ev["event"] == "SAFE_UPGRADED"]
+            self.assertEqual(len(upgraded), 1)
+            self.assertEqual(upgraded[0]["src"], "esc")
+            self.assertEqual(upgraded[0]["from_reason"], init_reason)
+            self.assertEqual(upgraded[0]["reason"], upgrade_src)
+            self.assertEqual(upgraded[0]["tier"], 3)
+            self.assertEqual(upgraded[0]["fault_id"], "upg-01")
+            self.assertEqual(upgraded[0]["sim_time_ns"], t_ns)
+            self.assertIsInstance(upgraded[0]["t_mono_ns"], int)
+
+            # Calling trigger_safe again while already tier-3 SAFE does not emit a duplicate.
+            self.assertFalse(
+                e.trigger_safe(source=upgrade_src, fault_id="upg-02", tier=3, sim_time_ns=t_ns)
+            )
+            self.assertEqual(len([ev for ev in e.events if ev["event"] == "SAFE_UPGRADED"]), 1)
+
+            # Now hand-back in the air is disabled.
+            for _ in range(1_000):
+                t_ns += 2 * MS_NS
+                self.assertEqual(
+                    e.step(t_ns, HOVER_U, seq, safe_state_req=False, tilt_deg=0.0),
+                    esc.EscMode.SAFE,
+                )
+                seq += 2
+            self.assertEqual(e.handbacks, 0)
+
+            # LANDED + re-arm still works.
+            t_ns += MS_NS
+            e.notify_landed(sim_time_ns=t_ns)
+            for _ in range(esc.REARM_FRESH_N):
+                t_ns += 2 * MS_NS
+                e.step(t_ns, HOVER_U, seq, tilt_deg=0.0)
+                seq += 2
+            self.assertEqual(e.mode, esc.EscMode.GUEST)
+            self.assertEqual(e.rearms, 1)
+            self.assertEqual(e.handbacks, 0)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
