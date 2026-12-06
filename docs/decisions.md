@@ -240,7 +240,7 @@ The codelab draft is written in parallel by the manager session (CODELAB-02).
 | 1 | Start-up | kicker `LEAST_PRIV` ok (io_errno 1), `BOOT_CAUSE` NORMAL; flightctl `HAM_SETUP` ok with death/restart/hb/kill all `added`; `KICKER_CONNECTED` hello:true; kicker `CTL_REGISTERED` with flightctl's pid; `WDT_ARMED` ok, armed 1; ESC reaches GUEST |
 | 2 | Steady flight 20 s | no kicker HANG / OVERRUN / CTL_DIED / KICKS_WITHHELD, no QMP `WATCHDOG`, ESC `safe_entries` 0 |
 | 3 | CRASH ×3 (`seu-inject -f crash`) | each: kicker `CTL_DIED` (tier 1), a new flightctl `START` with a new pid within 2 s (guest), its `HAM_SETUP` ok (conditions `added` or `exists`), `CTL_REGISTERED` with the new pid, `RECOVERED`; no QMP `WATCHDOG` |
-| 4 | HANG ×3 (`-f hang`) | each: kicker `HANG` (tier 2) with beat_age ≥ 300 ms, `SAFE_REQ_SET` ok, `CTL_KILL_REQ` ok, ESC SAFE (`guest_safe_state_req`), a new `START` within 2 s of the kill (guest), `RECOVERED`, `SAFE_REQ_CLEARED`, then ESC back in GUEST (`handback_in_air`, or `rearmed_fresh_cmds` if it landed) within 5 s (host); no QMP `WATCHDOG` |
+| 4 | HANG ×3 (`-f hang`) | each: kicker `HANG` (tier 2) with beat_age ≥ 300 ms, `SAFE_REQ_SET` ok, `CTL_KILL_REQ` ok, ESC SAFE (`guest_safe_state_req` or `esc_cmd_stale`, KH-01a; the reason is reported), a new `START` within 2 s of the kill (guest), `RECOVERED`, `SAFE_REQ_CLEARED`, then ESC back in GUEST (`handback_in_air`, or `rearmed_fresh_cmds` if it landed) within 5 s (host); no QMP `WATCHDOG` |
 | 5 | OVERRUN (`-f overrun -a 3000 -b 1500`) | kicker `OVERRUN` (tier 2), kill, restart, `RECOVERED`; no QMP `WATCHDOG` |
 | 6 | Too many recoveries → tier 3 | 4 crashes 1 s apart: kicker `KICKS_WITHHELD` reason `too_many_recoveries`; ESC SAFE within 300 ms of it (host clock); QMP `WATCHDOG` 0.8–1.5 s after the kicker's last kick (host clock via sync); the VM resets |
 | 7 | Second boot | the kicker started from boot with `-b 10000` (so it never catches a hang; everything else as in step 1): its `BOOT_CAUSE` is WATCHDOG; flightctl's `HAM_SETUP` ok; `WDT_ARMED` ok; ESC back to GUEST; as F, `open("/dev/wdt0")` fails with EACCES |
@@ -266,6 +266,14 @@ The codelab draft is written in parallel by the manager session (CODELAB-02).
   - **Fix:** flightctl grants itself `PROCMGR_AID_CONNECTION` in the non-root domain, locked, while still root, and adds nothing else.
   - **Still holds:** the later deny+lock call succeeds; `LEAST_PRIV` reads `io_errno` 1, `wdt_errno` 13, `ok` true; as F, `/dev/wdt0` gives EACCES.
 - **Restart time (rehearsal 3, guest clock):** `CTL_DIED`/`CTL_KILL_REQ` → new `START`, n = 7, p50 6.8 ms, p99 12.3 ms, max 12.3 ms. No tier-2 fault escalated to a bite. Not the THRESH-02 value: that comes from the counted run.
+
+**KH-01a (decided by Maher, 2026-12-06): step 4's rule changed AFTER the rehearsal data was seen.**
+- **Old rule:** ESC SAFE with reason `guest_safe_state_req`.
+- **New rule:** ESC SAFE with reason `guest_safe_state_req` OR `esc_cmd_stale`, and the winning reason is reported for each hang. Every other step-4 condition is unchanged.
+- **Why:** the kicker (beat timeout 300 ms, checked every 50 ms) and the ESC (300 ms since the last fresh command) are independent layers with the same budget, so either may win. Either winning is the design working.
+- **The rehearsals don't count;** only the counted run does.
+
+**THRESH-02a (decided by Maher, 2026-12-06): what "restart" means in the grace window.** Grace = p99 of `CTL_DIED`/`CTL_KILL_REQ` → `RECOVERED` (guest clock) + 129 ms, measured in the counted KH-01 run over steps 3–5. That covers HAM's restart, the hello and the kicker's 100 ms healthy hold. Kill → `START` alone isn't enough: rehearsal 3 gave 12.3 ms p99, so a 141 ms grace would leave about 29 ms for everything after the hold. The counted run uses the default `-G 1000`; the measured value is set for the 11-step rerun and after.
 
 **Decisions (Maher, 2026-12-06, after progress report 6).**
 
