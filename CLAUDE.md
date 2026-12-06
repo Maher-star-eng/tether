@@ -151,7 +151,7 @@ tether (CLI: build | run | demo | judge)   VERSIONS.md   LICENSE
 
 **Re-plan (SCHED-04):** the driver and controller rows above slipped because QNX arrived on Dec 1–2. The dated work order up to the Dec 8 gate is in `docs/decisions.md` SCHED-04; the repo goes public and the codelab PR opens on Dec 10 (REPO-01).
 
-**If the Dec 8 gate fails:** cut down to the fault campaign (200-fault version), judge mode and the README. Drop everything else.
+**If the Dec 8 gate fails** (it may slip to Dec 10 at the latest; `docs/decisions.md` SCHED-07): cut down to the fault campaign (200-fault version), judge mode, the README, the video, the Devpost submission and the codelab PR. Drop everything else, SOFIE included.
 
 ---
 

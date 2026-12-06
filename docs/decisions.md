@@ -139,6 +139,53 @@ The codelab draft is written in parallel by the manager session (CODELAB-02).
   
   Until Maher decides between changing the driver and changing the sentence, the draft describes the driver as it is and marks the gap.
 
+**HANG-01 (2026-12-06, decided by Maher after progress report 5): a hung `flightctl` is caught by the kicker (option A), and HAM restarts it.** This answers the THRESH-01 recheck (HAM's 1 s minimum heartbeat, QNX-DOC-06).
+- **Detection and reaction:**
+  - the kicker sees the controller's beats stop (or its budget blown), kills `flightctl`, and HAM's death condition restarts it in ms;
+  - **(b) at the same moment** the kicker raises `safe_state_req` through `/dev/tether0`, so the host ESC starts the safe descent during the restart gap instead of holding a frozen command (THRESH-01: a frozen command flips a pushed drone within about 1 s).
+- **(a) No false escalation:** after the kill, the kicker **keeps kicking** for a bounded grace window. It stops kicking only if the controller has not come back by the end of the window, and then the bite is tier 3. The window = measured restart p99 + the 129 ms VM-pause margin (EVID-01); the value goes into THRESH-02.
+- **(c) Hand-back rule:** defined in THRESH-02 below.
+- **(d) HAM's 1 s heartbeat stays** as a backstop for a controller that is alive but whose kicker path failed. `HAMHBEATMIN` (1 s, SDP `ha/ham.h`) is a documented QNX constraint and goes into the README's "What we learned".
+- **(e) Campaign metric:** the number of tier-2 faults that escalated to a watchdog bite, target 0, reported next to the per-tier times (C2).
+
+**THRESH-02 (2026-12-06; rules decided by Maher in HANG-01, values to be measured; Claude).** Replaces the HAM rows of THRESH-01. Every value below is provisional until the run that measures it, and is then written here with its source.
+
+| Threshold | Value | Source / status |
+|---|---|---|
+| Kicker: beat too old → hang | 300 ms (provisional) | 2.3× the 129 ms worst VM pause (EVID-01). The 10× rule of THRESH-01 can't hold here: 10× would be 1.3 s, longer than the watchdog. A pause longer than this is a real false recovery and is counted (EVID-01 (b)) |
+| Kicker: CPU budget blown | > 500 ms of CPU in the last 1 s window (50 %) | THRESH-01 rule, window raised so a 129 ms pause adds at most 13 % |
+| Kicker: grace window after a kill | restart p99 + 129 ms | **To measure:** restart p99 from the first kicker + HAM runs |
+| Kick period / watchdog timeout | 50 ms / 1 s | Unchanged (WDT-01: bite at 993.9 ms) |
+| HAM heartbeat (backstop) | 1 s, `hpdl` 1, `hpdh` 2 | `HAMHBEATMIN` (QNX-DOC-06) |
+| Host ESC: command-staleness timeout → safe descent | < 0.5 s, proposed 300 ms | **Checked 2026-12-06: the host ESC has no such timeout today.** ESC-01 holds the last valid command for as long as the guest is silent; only `safe_state_req` and QMP `WATCHDOG` start the descent. It has to be added on the host (ESC-04) and tested without QNX (the fake guest stops sending) |
+| Hand-back from safe descent | see the rule below | To build with ESC-04 |
+
+- **Hand-back rule (HANG-01 (c), Claude's proposal):**
+  1. Safe state entered on `safe_state_req` or on command staleness (tier 2): the ESC returns control to the guest **in the air** once `safe_state_req` is clear and it has received 100 consecutive fresh valid commands (200 ms at 500 Hz) with the drone's tilt under 20°. Otherwise the descent continues to the ground, and the existing landed re-arm rule (ESC-01) applies.
+  2. Safe state entered on QMP `WATCHDOG` (tier 3): no hand-back in the air. The VM reset takes seconds, so the drone lands and re-arms by the ESC-01 rule.
+  3. The kicker clears `safe_state_req` only after the restarted controller has sent healthy beats for 100 ms.
+- **Ordering check (to repeat with measured values):** a hang is noticed by the kicker at 300 ms; it kills `flightctl` and raises `safe_state_req` at once; HAM restarts it in ms; kicks continue through the grace window, so no bite. A whole-guest stall stops the kicker, and the bite comes at most 1 s after the last kick (tier 3); the host ESC's own staleness timeout has already started the descent at 300 ms, without QNX.
+
+**CODELAB-03 (2026-12-06, decided by Maher): the driver changes to match the codelab sentence, after the gate.**
+- On Dec 9: `wdt-i6300esb` writes ECAM only at offsets 0x60 and 0x68, only at start-up, then drops its hardware permissions. The 20 unattended runs (EVID-01) are repeated that night, and the PR opens on Dec 10 (REPO-01).
+- **Consequence, accepted:** arming is a 0x68 write, so the watchdog arms at driver start-up and can't be disarmed without a reboot ("nowayout" in practice, although the LOCK bit is still never set). The timeout (CONFIG at 0x60) is fixed by the start-up options. The test steps that disable or re-time the watchdog are checked and rewritten, and this is documented in the driver README and the codelab.
+- If it doesn't fit by Dec 10, the sentence is reworded to say what the driver does.
+
+**SCHED-06 (2026-12-06, decided by Maher): the scheduling fix for `flightctl`, time-boxed to 3 h.**
+1. Prove the hypothesis first: show that the drop to priority 10 (FC-02 step 5) coincides with exhausted sporadic replenishments.
+2. Fix: raise `sched_ss_max_repl` and/or tune the replenishment period and budget; rerun all 11 FC-02 steps.
+3. If it still fails: one devctl per cycle that hands back the commands and waits for the next state (every `MsgSend` is a block). That is a driver change, so the driver suite reruns too.
+4. If the time-box runs out: `SCHED_FIFO` 40, keeping overrun detection on the per-thread CPU clock. The README says so honestly.
+
+**SCHED-07 (2026-12-06, decided by Maher): the gate date and the fallback.**
+- The end-to-end gate's target stays **Tue Dec 8**; it may slip to **Dec 10 at the latest**.
+- SOFIE keeps its own rule: no gate pass on Dec 8 means no SOFIE (PRED-01).
+- **The fallback is redefined.** If the gate fails, what remains is: the 200-fault campaign, judge mode, the README, **the video, the Devpost submission and the codelab PR**. Everything else is dropped. (This replaces the cut rule in SCHED-04, CLAUDE.md section 6 and plan Part D.)
+
+**EVID-02 (2026-12-06, decided by Maher): VM stalls in long runs are flagged, never excluded.** Every runner that reports timings flags each VM stall over 100 ms in its log and its results JSON (when, how long, which clock). Flagged runs stay in the counts. The PC stays plugged in with sleep set to "never" during long runs.
+
+**REPO-01 unchanged (2026-12-06):** Maher is asked on Dec 10, after the git bundle backup.
+
 **BUDGET-01 (2026-11-24, decided by Maher).** The zero-budget rule now allows credits included in Maher's Google Ultra subscription (for example Google Cloud credits). Nothing may bill beyond those credits: stop and ask first. Hardware and the QEMU/KVM-only rule are unchanged. CLAUDE.md section 1 updated.
 
 ## ENV: host environment

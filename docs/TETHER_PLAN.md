@@ -425,7 +425,7 @@ Add a one-paragraph shift-left framing in Impact.
 | Dec 13 | Buffer | Fix anything broken; proofread; check links | — |
 | **Dec 14** | **Submit** | Final Devpost submission; video public (repo public since Dec 10, REPO-01) | Submitted |
 
-**If the Dec 8 gate fails:** cut to a 200-fault campaign + judge mode + README. Drop the safety page polish, SOFIE and leftovers.
+**If the Dec 8 gate fails** (it may slip to Dec 10 at the latest; `docs/decisions.md` SCHED-07): cut to a 200-fault campaign + judge mode + README + video + Devpost submission + codelab PR. Drop the safety page polish, SOFIE and leftovers.
 **Time-box rule:** a task more than 50% over its estimate → stop and report options to Maher.
 
 ---
