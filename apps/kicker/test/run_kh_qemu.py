@@ -25,7 +25,10 @@ Pass rules: the table in docs/decisions.md KH-01 with step 4 as changed by KH-01
 fixed before the run and are not changed by this script. The kicker clears safe_state_req once at start-up
 (SAFE_REQ_INIT, decision B in the KH-01 rehearsal findings); the runner reports that event and does not check it.
 Also reported, no limit (THRESH-02a): CTL_DIED / CTL_KILL_REQ to RECOVERED (guest clock), n/p50/p99/max for steps 3-5
-and for step 8 separately, next to the same anchors to the new START. A step that fails is recorded and the run goes on while the system is still alive and no unexpected
+and for step 8 separately, next to the same anchors to the new START. Also reported (not a rule): the parameters each
+KICKER_START event states (`-G` is never passed, so the kicker's built-in grace is the one in force; THRESH-02a set it
+to 286 ms) and every KICKS_WITHHELD event with its reason, so a `grace_expired` in steps 3-5 is visible at a glance.
+A step that fails is recorded and the run goes on while the system is still alive and no unexpected
 bite has happened; a step that cannot run (no second boot) is recorded "not run". The checks that make a rule exact
 are named in the JSON, so a failed check shows which clause failed.
 
@@ -949,6 +952,12 @@ def execute(args: argparse.Namespace, raw_dir: Path) -> Record:
         "note": "CTL_DIED (crash) or CTL_KILL_REQ (hang, overrun) to the kicker's RECOVERED; the kicker leaves GRACE only "
                 "after the new controller has 100 ms of healthy beats, so this is the number a grace window has to cover; "
                 "the first key is the guest clock (both are kicker events), the other two are the sync and host-read-time views"}
+    kicker_starts = [{"t_host_ns": x["t_mono_ns"], "grace_ms": x.get("grace_ms"), "beat_ms": x.get("beat_ms"),
+                      "hold_ms": x.get("hold_ms")}
+                     for x in sim_out["records"] if x.get("src") == "kicker" and x.get("event") == "KICKER_START"]
+    withheld = [{"t_host_ns": x["t_mono_ns"], "reason": x.get("reason"), "trigger": x.get("trigger"),
+                 "recoveries": x.get("recoveries")}
+                for x in sim_out["records"] if x.get("src") == "kicker" and x.get("event") == "KICKS_WITHHELD"]
     result: Record = {
         "label": args.label, "qemu_version": qemu_version, "sdp_version": args.sdp_version, "mujoco_version": mujoco.__version__,
         "guest_uname": r.guest.get("uname", ""), "code": code,
@@ -975,7 +984,10 @@ def execute(args: argparse.Namespace, raw_dir: Path) -> Record:
                  "kicker_beat_age_ms_at_HANG_guest": f.get("beat_age_ms_at_HANG_guest")}
                 for f in faults if f["step"] == "4"],
             "step_8_HAM_backstop": step8,
-            "tier_2_faults_that_escalated_to_a_bite": tier2_escalations(faults)},
+            "tier_2_faults_that_escalated_to_a_bite": tier2_escalations(faults),
+            "kicker_START_parameters_per_start": kicker_starts,
+            "KICKS_WITHHELD_events": withheld,
+            "KICKS_WITHHELD_grace_expired_events": [w for w in withheld if w["reason"] == "grace_expired"]},
         "faults": faults,
         "vm_stalls_over_100_ms": sim_out["stalls"],
         "command_gaps_of_5_or_more_host_steps": sim_out["gaps"],
@@ -1089,6 +1101,8 @@ def main(argv: list[str] | None = None) -> int:
     print("anchor -> RECOVERED (guest ms), steps 3-5:", json.dumps({k: v for k, v in tr["steps_3_to_5"]["restart_time_anchor_to_RECOVERED_ms_guest"].items() if k != "values"}))
     print("anchor -> RECOVERED (guest ms), step 8:", json.dumps({k: v for k, v in tr["step_8_HAM_backstop"]["restart_time_anchor_to_RECOVERED_ms_guest"].items() if k != "values"}))
     print("tier-2 escalations:", json.dumps(result["reported_no_limit"]["tier_2_faults_that_escalated_to_a_bite"]))
+    print("kicker grace_ms per start:", [s["grace_ms"] for s in result["reported_no_limit"]["kicker_START_parameters_per_start"]],
+          "| KICKS_WITHHELD reasons:", [w["reason"] for w in result["reported_no_limit"]["KICKS_WITHHELD_events"]])
     print("VM stalls over 100 ms:", json.dumps(result["vm_stalls_over_100_ms"]))
     print("long command gaps:", json.dumps([(g["label"], g["gap_steps"]) for g in result["command_gaps_of_5_or_more_host_steps"]]))
     print("wrote", fcq.rel(out_path))

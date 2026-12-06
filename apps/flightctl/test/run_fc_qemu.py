@@ -13,8 +13,12 @@ Pass rules: the table in docs/decisions.md FC-02, copied here as checks. They ar
   3   `flightctl -n 5` as root: LEAST_PRIV ok:false, wdt_errno 0; `wdtctl status`: armed 0
   4   sim 45 s, `flightctl -n 60`: ESC reaches GUEST (armed_fresh_cmds) within 3 s of START (host clock);
       at the sim's end final_pos within 0.10 m of (0,0,1), final_tilt_deg < 5, esc_mode GUEST, unsafe_cmds 0,
-      safe_entries 0, missed_frames <= 1 % of the steps after arming, evring_bad_json 0, evring_resyncs 0;
-      EXIT: budget_blown_windows 0, events_dropped 0
+      safe_entries 0, evring_bad_json 0, evring_resyncs 0; EXIT: budget_blown_windows 0, events_dropped 0.
+      Frame rule, as changed by FC-02a (decided by Maher after the first results were seen; it replaces the
+      original "ESC missed_frames <= 1 % of the steps after arming"): (1) host frames never answered <= 1 % of the
+      frames published after arming AND (2) host steps with a command >= 3 ms old <= 1 % of the steps after
+      arming. Both come from the per-step trace of THIS run's step-4 simulator (analyze_missed_frames.analyse).
+      The ESC's >= 2 ms missed_frames is still reported, with no limit.
   5   during step 4, pidin: control thread priority 40 sporadic, fault thread 20 FIFO
   6   while flying, the three invalid seu-inject messages return ok:false errno 22; no FAULT_RX for them; the
       flight continues (ESC GUEST, no safe entry)
@@ -48,6 +52,12 @@ How the rules are measured here (also fixed before the run):
   - Step 11: SIGTERM is `slay` (its default); "devp-ivshmem is killed" is SIGKILL; "the restart" is the host
     time at which this script sends the start command; DEVP_ERROR is read from flightctl's own output.
 
+Every simulator also writes its per-step trace when `--sim-step-trace` is given (the step-4 simulator always does:
+FC-02a needs it). From the traces: every gap of 5 host steps or more between two fresh commands is listed with its
+length, host time and guest time (PAUSE-01), labelled `fault_gap` when a fault was injected inside it (a FAULT_RX of
+an injected fault, the driver kill of step 11 (b), or the runner's own stop and restart of flightctl in step 11 (a);
+the cause is named) and `guest_pause` otherwise; a gap between host steps of more than 100 ms is a VM stall flag,
+and so is a `guest_pause` of more than 100 ms (EVID-02, flagged, never excluded).
 At the first failed step the run stops; the steps after it are recorded as "not run". One JSON file with the
 versions and the raw evidence is written; the serial transcript, the simulator logs and the QMP log go to
 results/raw/. Timings are "QEMU/KVM nested in WSL2" numbers: comparisons, not benchmarks.
@@ -106,7 +116,9 @@ from typing import Any, Callable
 REPO = Path(__file__).resolve().parents[3]
 for sub in (("tools", "envcheck"), ("tools", "killtest"), ("tools", "wdtctl"), ("host", "qmp"), ("host", "bridge")):
     sys.path.insert(0, str(REPO.joinpath(*sub)))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import abi  # noqa: E402
+import analyze_missed_frames as amf  # noqa: E402
 from run_a import TimedConsole  # noqa: E402
 from run_wdt_qemu import Qmp, Run, key_lines, last_event, sha256  # noqa: E402
 
@@ -117,7 +129,9 @@ REF = (0.0, 0.0, 1.0)
 ARM_WITHIN_MS = 3000.0
 POS_LIMIT_M = 0.10
 TILT_LIMIT_DEG = 5.0
-MAX_MISSED_SHARE = 0.01
+MAX_NEVER_ANSWERED_PERCENT = 1.0  # FC-02a (1): host frames never answered
+MAX_LATE_3_MS_PERCENT = 1.0       # FC-02a (2): host steps with a command >= 3 ms old
+LONG_GAP_STEPS = 5                # PAUSE-01: gaps of this many host steps or more are listed
 BLOWN_WITHIN_S = 1.5
 OVERRUN_END_WINDOW_S = (2.9, 3.3)
 OK_WITHIN_S = 1.5
@@ -250,12 +264,46 @@ def check_step3(host: list[Record], wdt_status: Record) -> dict[str, bool]:
     }
 
 
-def check_step4(summary: Record, start: Record, arm: Record, exit_event: Record) -> tuple[dict[str, bool], Record]:
+def step4_frame_measures(meta: Record, cols: dict[str, list[int]]) -> Record:
+    """FC-02a: the two measures that replace "ESC missed_frames <= 1 %" as step 4's frame rule, from the per-step
+    trace of the step-4 simulator, plus the ESC's >= 2 ms count (reported, no limit) and the whole analysis.
+
+    (1) frames never answered, over the host frames published after arming; (2) host steps with a command at least
+    3 ms old, over the steps after arming. Exact integer comparisons against 1 %."""
+    analysis = amf.analyse(meta, cols)
+    if "error" in analysis:
+        return {"error": analysis["error"], "analysis": analysis}
+    nv, st = analysis["1_frames_never_answered"], analysis["2_stale_age_at_missed_steps"]
+    frames, never = nv["host_frames_after_arming"], nv["never_answered"]
+    after, late3 = analysis["steps_after_arming"], st["missed_steps_if_a_miss_needed_a_command_at_least_3_ms_old"]
+    missed = analysis["missed_frames"]["missed"]
+
+    def pct(n: int, d: int) -> float | None:
+        return round(100.0 * n / d, 4) if d > 0 else None
+
+    return {
+        "frames_never_answered": {"never_answered": never, "host_frames_after_arming": frames,
+                                  "percent": pct(never, frames), "limit_percent": MAX_NEVER_ANSWERED_PERCENT,
+                                  "ok": frames > 0 and never * 100 <= MAX_NEVER_ANSWERED_PERCENT * frames},
+        "steps_with_a_command_3_ms_old_or_more": {"steps": late3, "steps_after_arming": after,
+                                                  "percent": pct(late3, after), "limit_percent": MAX_LATE_3_MS_PERCENT,
+                                                  "longest_command_age_ms_at_a_missed_step": st["longest_ms"],
+                                                  "ok": after > 0 and late3 * 100 <= MAX_LATE_3_MS_PERCENT * after},
+        "esc_missed_frames_at_least_2_ms_reported_no_limit": {"missed": missed, "steps_after_arming": after,
+                                                              "percent": pct(missed, after)},
+        "trace_rows": analysis["trace_rows"],
+        "analysis": analysis,
+    }
+
+
+def check_step4(summary: Record, start: Record, arm: Record, exit_event: Record,
+                frames: Record | None = None) -> tuple[dict[str, bool], Record]:
     arm_ms = ((arm["t_mono_ns"] - start["t_mono_ns"]) / 1e6) if arm and start else None
     after = (summary.get("steps", 0) - int(round(arm.get("sim_time_ns", 0) / 1e6))) if arm else 0
     missed = summary.get("missed_frames")
     pos = summary.get("final_pos")
     dist = distance_m(pos) if pos else None
+    frames = frames or {}
     checks = {
         "esc_GUEST_by_armed_fresh_cmds_within_3_s_of_START":
             arm.get("reason") == "armed_fresh_cmds" and arm_ms is not None and arm_ms <= ARM_WITHIN_MS,
@@ -265,8 +313,11 @@ def check_step4(summary: Record, start: Record, arm: Record, exit_event: Record)
         "esc_mode_GUEST": summary.get("esc_mode") == "GUEST",
         "unsafe_cmds_0": summary.get("unsafe_cmds") == 0,
         "safe_entries_0": summary.get("safe_entries") == 0,
-        "missed_frames_at_most_1_percent_of_steps_after_arming":
-            missed is not None and after > 0 and missed <= MAX_MISSED_SHARE * after,
+        # FC-02a: replaces "missed_frames <= 1 % of the steps after arming"; both from this run's step trace
+        "frames_never_answered_at_most_1_percent_of_the_frames_after_arming":
+            (frames.get("frames_never_answered") or {}).get("ok") is True,
+        "host_steps_with_a_command_3_ms_old_or_more_at_most_1_percent_of_the_steps_after_arming":
+            (frames.get("steps_with_a_command_3_ms_old_or_more") or {}).get("ok") is True,
         "evring_bad_json_0": summary.get("evring_bad_json") == 0,
         "evring_resyncs_0": summary.get("evring_resyncs") == 0,
         "EXIT_budget_blown_windows_0": exit_event.get("budget_blown_windows") == 0,
@@ -276,7 +327,11 @@ def check_step4(summary: Record, start: Record, arm: Record, exit_event: Record)
             "final_distance_m": None if dist is None else round(dist, 4), "steps_after_arming": after,
             "missed_frames": missed,
             "missed_share": round(missed / after, 6) if missed is not None and after > 0 else None,
-            "missed_percent": round(100.0 * missed / after, 3) if missed is not None and after > 0 else None}
+            "missed_percent": round(100.0 * missed / after, 3) if missed is not None and after > 0 else None,
+            "missed_frames_note": "the ESC's count of host steps with a command >= 2 ms old (simulator summary); "
+                                  "reported with no limit since FC-02a",
+            "frame_rule_FC_02a": {k: v for k, v in frames.items() if k != "analysis"} or
+                                 {"error": "no step trace for the step-4 simulator"}}
     return checks, info
 
 
@@ -451,6 +506,69 @@ def find_stalls(sim_records: list[Record], own: list[Record], esc_gaps: bool = F
     return stalls
 
 
+Window = tuple[int, int, str]  # host ns from, host ns to, what was injected
+
+
+def fault_windows(records: list[Record], extra: list[Window] | None = None) -> list[Window]:
+    """Host-time windows in which a fault was injected (PAUSE-01), from one simulator's host log.
+
+    Each FAULT_RX of an injected fault (invalid messages produce none) opens a window at the host time the
+    simulator read it, 50 ms early. It closes 1 s after the next START of flightctl (a restart ends the gap), or
+    0.5 s after BUDGET_OK (an overrun), or 3 s later if neither follows. `extra` adds windows the runner knows
+    about (step 11)."""
+    flight = [r for r in records if r.get("src") == "flightctl" and isinstance(r.get("t_mono_ns"), int)]
+    out: list[Window] = []
+    for rx in (r for r in flight if r.get("event") == "FAULT_RX"):
+        t0 = rx["t_mono_ns"]
+        restart = next((r for r in flight if r.get("event") == "START" and r["t_mono_ns"] > t0), None)
+        ok = next((r for r in flight if r.get("event") == "BUDGET_OK" and r["t_mono_ns"] > t0), None)
+        hi = (restart["t_mono_ns"] + 1_000_000_000 if restart else
+              ok["t_mono_ns"] + 500_000_000 if ok else t0 + 3_000_000_000)
+        out.append((t0 - 50_000_000, hi, f"FAULT_RX fault_id {rx.get('fault_id')}"))
+    return out + list(extra or [])
+
+
+def command_gaps(cols: dict[str, list[int]], windows: list[Window]) -> list[Record]:
+    """Gaps of LONG_GAP_STEPS host steps or more between two fresh commands, labelled (PAUSE-01): `fault_gap` if a
+    fault window overlaps the gap, else `guest_pause`. Times: host ns, and the guest stamps of the two commands."""
+    fresh = [i for i, v in enumerate(cols["fresh"]) if v]
+    t = cols["t_host_start_ns"]
+    out: list[Record] = []
+    for a, b in zip(fresh, fresh[1:]):
+        if b - a < LONG_GAP_STEPS:
+            continue
+        t0, t1 = t[a], t[b]
+        causes = [w[2] for w in windows if t0 < w[1] and t1 > w[0]]
+        ga, gb = cols["guest_mono_ns"][a], cols["guest_mono_ns"][b]
+        out.append({"label": "fault_gap" if causes else "guest_pause", "cause": causes or None,
+                    "gap_steps": b - a, "gap_ms_host": round((t1 - t0) / 1e6, 3),
+                    "t_host_ns_of_the_last_command_before": t0, "t_host_ns_of_the_next_command": t1,
+                    "guest_clock_ns_of_the_last_command_before": ga if ga >= 0 else None,
+                    "guest_clock_ns_of_the_next_command": gb if gb >= 0 else None,
+                    "guest_gap_ms_guest_clock": round((gb - ga) / 1e6, 3) if ga >= 0 and gb >= 0 else None})
+    return out
+
+
+def host_step_stalls(cols: dict[str, list[int]]) -> list[Record]:
+    """Host clock: a gap of more than 100 ms between two host steps (EVID-02)."""
+    t = cols["t_host_start_ns"]
+    return [{"source": "step_trace_host_step_gap", "clock": "host", "t_host_ns": t[i],
+             "gap_ms": round((t[i + 1] - t[i]) / 1e6, 1)} for i in range(len(t) - 1) if t[i + 1] - t[i] > STALL_MS * 1e6]
+
+
+def trace_report(trace_path: Path, records: list[Record], extra: list[Window] | None = None) -> Record:
+    """Everything one simulator's per-step trace adds: the gap list (PAUSE-01) and the stall flags (EVID-02)."""
+    meta, cols = amf.read_trace(trace_path)
+    gaps = command_gaps(cols, fault_windows(records, extra))
+    stalls = [{"found_in": "the per-step trace", **s} for s in host_step_stalls(cols)]
+    stalls += [{"found_in": "the per-step trace", "source": "guest_pause_over_100_ms", "clock": "host and guest",
+                "gap_ms_host": g["gap_ms_host"], "guest_gap_ms_guest_clock": g["guest_gap_ms_guest_clock"],
+                "t_host_ns": g["t_host_ns_of_the_last_command_before"],
+                "note": "a command gap that no injected fault explains; not proof of a VM stall"}
+               for g in gaps if g["label"] == "guest_pause" and g["gap_ms_host"] > STALL_MS]
+    return {"rows": meta["rows"], "file": rel(trace_path), "gaps": gaps, "stalls": stalls}
+
+
 def thin(records: list[Record]) -> list[Record]:
     """Without the per-10 ms FEATURES records; they stay complete in the raw files (results/raw, git-ignored)."""
     return [x for x in records if x.get("event") != "FEATURES"]
@@ -526,9 +644,9 @@ class Sim:
         self.args = ["--shm", shm, "--seconds", str(seconds), "--publish-every", "2", "--pace", "realtime",
                      "--log", str(self.log_path), "--json", str(self.json_path),
                      "--record-traj", str(self.traj_path)]
-        self.step_trace_path = Path(f"{base}-steps.bin")  # only with --sim-step-trace
+        self.step_trace_path = Path(f"{base}-steps.bin")  # with --sim-step-trace; always for step 4 (FC-02a)
         self.step_trace_path.unlink(missing_ok=True)
-        if SIM_STEP_TRACE:
+        if SIM_STEP_TRACE or name == "s4":
             self.args += ["--step-trace", str(self.step_trace_path)]
         self._records: list[Record] = []
         self._pos, self._partial = 0, b""
@@ -618,6 +736,7 @@ class Fc(Run):
         self.leftovers: list[Record] = []
         self.guest: dict[str, str] = {}
         self.step4_stalls: list[Record] = []
+        self.extra_windows: dict[str, list[Window]] = {}  # fault windows the runner knows about, by simulator name
 
     def step(self, n: str, checks: dict[str, bool], keys: list[str], outputs: dict[str, Any], **extra: Any) -> None:
         if not self.record(n, STEP_TITLES[n], checks, keys, outputs, **extra):
@@ -650,6 +769,14 @@ class Fc(Run):
             entry["summary"] = json.loads(self.sim.json_path.read_text(encoding="utf-8"))
         if self.sim.step_trace_path.exists():
             entry["step_trace_file"] = rel(self.sim.step_trace_path)  # raw, git-ignored
+            try:
+                tr = trace_report(self.sim.step_trace_path, self.sim.records(),
+                                  self.extra_windows.get(self.sim.name))
+                entry["step_trace"] = {"rows": tr["rows"], "file": tr["file"]}
+                entry["command_gaps_of_5_or_more_host_steps"] = tr["gaps"]
+                entry["vm_stalls_over_100_ms"] += tr["stalls"]
+            except (OSError, ValueError, KeyError) as err:  # a damaged trace is recorded, never silently skipped
+                entry["step_trace_error"] = repr(err)
         entry["host_seq_repaired"] = repair_host_seq(self.shm)
         self.sims[self.sim.name] = entry
         self.drain(f"after simulator {self.sim.name}")
@@ -800,12 +927,26 @@ def run_steps_4_onward(r: Fc) -> None:
     with_features = "-F" in r.fc_opts.split()  # one FEATURES line per 10 ms: about 1.3 MB over the serial line
     own = r.own_events("4", 900.0 if with_features else 60.0)
     traj = sim.traj()
+    frames: Record = {}  # FC-02a: both frame measures come from this run's own step trace
+    if sim.step_trace_path.exists():
+        try:
+            trace_meta, trace_cols = amf.read_trace(sim.step_trace_path)
+            frames = step4_frame_measures(trace_meta, trace_cols)
+        except (OSError, ValueError, KeyError) as err:
+            frames = {"error": repr(err)}
     r.end_sim()
     exit_event = first([e for e in own if e.get("event") == "EXIT"])
-    checks4, info4 = check_step4(summary, start, arm, exit_event)
+    checks4, info4 = check_step4(summary, start, arm, exit_event, frames)
+    info4["step_trace_agrees_with_the_simulator_summary"] = (
+        ((frames.get("esc_missed_frames_at_least_2_ms_reported_no_limit") or {}).get("missed")
+         == summary.get("missed_frames")) if frames and "error" not in frames else None)
     settled = [distance_m(x["qpos"]) for x in traj if x["t_mono_ns"] >= t_start + 10_000_000_000]
     reported = {"max_stale_ms_host_esc": summary.get("max_stale_ms"), "stale_episodes": stale_episodes(own),
-                "largest_distance_from_10_s_after_START_m": round(max(settled), 4) if settled else None}
+                "largest_distance_from_10_s_after_START_m": round(max(settled), 4) if settled else None,
+                "esc_staleness_timeout_ms_of_the_simulator": summary.get("esc_stale_ms"),
+                "flightctl_START_parameters": {k: start.get(k) for k in (
+                    "sched", "prio", "low_prio", "budget_us", "repl_us", "max_repl", "cpu_win_ms", "cpu_thr")},
+                "missed_frames_analysis": frames.get("analysis")}
     outputs4: dict[str, Any] = {"sim_summary": summary, "own_output": r.instances["4"]["own_output"],
                                 "host_log_flightctl_records": [x for x in thin(host) if x.get("src") == "flightctl"]}
     r.step4_stalls.extend({"in": "step 4, the ESC (the simulator ends while flightctl still runs)", **s}
@@ -1005,6 +1146,7 @@ def run_step11(r: Fc) -> None:
     r.armed(mark)
     time.sleep(3.0)
     mark = sim.mark()
+    t_stop = time.monotonic_ns()
     status = r.slay_fc("11a")
     time.sleep(0.5)
     own = r.own_events("11a")
@@ -1017,6 +1159,9 @@ def run_step11(r: Fc) -> None:
 
     if all(checks.values()):
         start = r.fly("11b")
+        r.extra_windows.setdefault("s11", []).append(  # PAUSE-01: the runner's own stop and restart is not a guest pause
+            (t_stop - 50_000_000, start.get("t_mono_ns", time.monotonic_ns()) + 1_000_000_000,
+             "step 11 (a): the runner stopped flightctl with SIGTERM and started a new one"))
         flying = sim.wait_new_commands(5.0)
         time.sleep(3.0)
         mark = sim.mark()
@@ -1027,7 +1172,10 @@ def run_step11(r: Fc) -> None:
         gone = r.sh("ls /dev/tether0")[0]
         t_restart = time.monotonic_ns()
         r.sh(f"./devp-ivshmem -v -g {GROUP_ID} &")
-        sim.wait_event("DATA_RESUMED", 8.0, mark)
+        resumed_rec = sim.wait_event("DATA_RESUMED", 8.0, mark)
+        r.extra_windows.setdefault("s11", []).append(
+            (t_kill - 50_000_000, resumed_rec.get("t_mono_ns", t_restart + 10_000_000_000) + 1_000_000_000,
+             "step 11 (b): devp-ivshmem killed and restarted 1 s later"))
         time.sleep(1.5)
         commands_again = sim.wait_new_commands(5.0)
         pids, pid_lines = r.flightctl_pids()
@@ -1110,7 +1258,12 @@ def execute(args: argparse.Namespace, raw_dir: Path, only: set[str] | None, fc_o
             **{"sha256_" + p.name: sha256(p) for p in (
                 REPO / "apps" / "flightctl" / "flightctl", REPO / "apps" / "seu-inject" / "seu-inject",
                 REPO / "drivers" / "devp-ivshmem" / "devp-ivshmem",
-                REPO / "drivers" / "wdt-i6300esb" / "wdt-i6300esb")}}
+                REPO / "drivers" / "wdt-i6300esb" / "wdt-i6300esb")},
+            # the runner and the controller source as they were run (the tree is committed after the run)
+            **{"sha256_source_" + p.name: sha256(p) for p in (
+                Path(__file__).resolve(), REPO / "apps" / "flightctl" / "flightctl_qnx.c")},
+            "image_sha256": {n: sha256((image_dir or Path(os.environ.get("TETHER_IMAGE_DIR", REPO / "build" / "image")))
+                                       / "output" / n) for n in IMAGE_FILES}}
     qemu_version = subprocess.run(["qemu-system-x86_64", "--version"], check=True, capture_output=True,
                                   text=True).stdout.splitlines()[0]
     env = dict(os.environ, TETHER_QMP=args.qmp, TETHER_SHM=args.shm, TETHER_SHM_SIZE="4M")
@@ -1177,6 +1330,8 @@ def execute(args: argparse.Namespace, raw_dir: Path, only: set[str] | None, fc_o
     stalls = [{"in": f"simulator {name}", **s} for name, entry in r.sims.items()
               for s in entry.get("vm_stalls_over_100_ms", [])]
     stalls += r.step4_stalls
+    gaps = [{"in": f"simulator {name}", **g} for name, entry in r.sims.items()
+            for g in entry.get("command_gaps_of_5_or_more_host_steps", [])]
     result: dict[str, Any] = {
         "label": args.label,
         "qemu_version": qemu_version,
@@ -1185,7 +1340,8 @@ def execute(args: argparse.Namespace, raw_dir: Path, only: set[str] | None, fc_o
         "guest_uname": r.guest.get("uname", ""),
         "code": code,
         "transport": "ivshmem-plain, polling; host/sim/sim_bridge.py at 500 Hz (--publish-every 2)",
-        "pass_rules": "docs/decisions.md FC-02; how they are measured: module docstring of "
+        "pass_rules": "docs/decisions.md FC-02, with step 4's frame rule as changed by FC-02a; PAUSE-01 and EVID-02 "
+                      "for the gap list and the stall flags; how they are measured: module docstring of "
                       "apps/flightctl/test/run_fc_qemu.py",
         "timing_note": "QEMU/KVM nested in WSL2; one boot, one run, comparisons only; host times are the "
                        "simulator's monotonic clock, 'guest' times are QNX CLOCK_MONOTONIC; they are not mixed",
@@ -1198,6 +1354,11 @@ def execute(args: argparse.Namespace, raw_dir: Path, only: set[str] | None, fc_o
         "aborted": aborted,
         "data_stale_episodes": episodes,
         "vm_stalls_over_100_ms": stalls,
+        "command_gaps_of_5_or_more_host_steps": gaps,
+        "command_gap_counts": {label: sum(g["label"] == label for g in gaps) for label in ("fault_gap", "guest_pause")},
+        "esc_missed_frames_at_least_2_ms_step_4_reported_no_limit":
+            (r.steps.get("4", {}).get("measured") or {}).get("frame_rule_FC_02a", {}).get(
+                "esc_missed_frames_at_least_2_ms_reported_no_limit"),
         "setup": {k: r.guest.get(k, "") for k in ("files", "setup", "devices", "wdt_status_at_start")},
         "watchdog_status_at_end": wdt_at_end,
         "steps": {n: r.steps[n] for n in order},
@@ -1353,7 +1514,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.sched_proof:
         return sched_proof(args, out_path)
 
-    result = execute(args, Path(args.raw_dir), only, args.fc_opts)
+    image = Path(os.environ.get("TETHER_IMAGE_DIR", REPO / "build" / "image"))
+    fresh = REPO / "build" / "image-fc02"
+    fresh_image(image, fresh)  # one boot from a clean copy of the disk, as the KH-01 runner does
+    try:
+        result = execute(args, Path(args.raw_dir), only, args.fc_opts, fresh)
+    finally:
+        shutil.rmtree(fresh, ignore_errors=True)
     write_json(result, out_path)
     print("summary:", result["summary"])
     print("passed:", result["passed"], "| pass:", result["pass"],
