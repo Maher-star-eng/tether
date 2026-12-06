@@ -251,6 +251,22 @@ The codelab draft is written in parallel by the manager session (CODELAB-02).
 - **Reported, no limit:** per fault: injection → detection and injection → `RECOVERED` (kicker) and → first fresh command at the host (host clock); the restart time `CTL_DIED`/`CTL_KILL_REQ` → new `START`, with n, p50, p99 and max over steps 3–5. **The grace window (THRESH-02) is then set from that p99 + 129 ms.** Also the number of tier-2 faults that escalated to a bite (HANG-01 (e); target 0).
 - Expected to be found and fixed on the way (not a failed step if fixed before the counted run): the exact `/proc/self/exefile` behaviour, where `slay` lives in the image, and whether HAM's restarted flightctl re-attaches cleanly.
 
+**KH-01 rehearsals (2026-12-06, WSL2 session; three rehearsals, none counted; QEMU/KVM nested in WSL2).**
+- **Results:** steps 1, 2, 3, 5, 6 and 8 pass in rehearsals 2 and 3 (step 6 failed in rehearsal 1 because of the runner's own pacing, now fixed). Steps 4, 7 and 9 fail. No VM stall over 100 ms, and no sleep event in the Windows System log during the runs.
+- **Step 4 fails by design (waiting for Maher):** the rule asks for ESC SAFE with reason `guest_safe_state_req`. The ESC's own 300 ms staleness (`esc_cmd_stale`, ESC-04) fires first in 8 of 9 hangs, 0.1–68 ms before the kicker's `HANG`. The kicker's `HANG` comes 301–342 ms after the last beat (one 50 ms tick of granularity). Every other step-4 condition held in all nine.
+- **A stale `safe_state_req` survives the bite (fixed, decided by Claude):** tier 3 raises the flag, nothing clears it, and the shared memory outlives the VM reset. So in boot 2 the ESC never re-arms, which breaks step 7 ("ESC back to GUEST") and the "fresh commands", "reason `qmp_watchdog`" and "within 300 ms" parts of step 9. A read-only peek showed the flag at 1 at the bite, after the reboot and before the step-9 kill.
+  - **Fix:** the kicker, the flag's only writer, clears it once at start-up (one `TETHER_SET_FLAGS` write, event `SAFE_REQ_INIT` with the old value). This is safe because after a tier-3 reason the ESC lands first and re-arms only on the ground (ESC-04).
+  - **Rejected:** clearing it in `devp-ivshmem` (a driver change, so the driver suite would rerun) or from the host on the QMP `RESET` (the host would be writing a guest-owned field).
+- **Found and fixed on the way (allowed classes, reviewed by Claude):**
+  - `slay` is at `/system/bin/slay` in the mkqnximage image, not `/proc/boot`, so flightctl's `-K` default changed. The HAM backstop (step 8) passes with the default.
+  - `ham` and `hamctrl` aren't in the default image; they now come from the SDK target's `usr/sbin` (`scripts/build-image.sh`).
+  - A literal `\n` in `apps/flightctl/Makefile` HDRS, from FC-03, is fixed.
+- **flightctl's new right (QNX-DOC finding, measured):** a non-root flightctl couldn't send its beat pulse to the kicker, which runs as another uid.
+  - **Evidence:** `MsgSendPulse`, `flightctl_qnx.c:1310`, failed with EPERM; `KICKER_LOST` `errno` 1 every 125 ms, exploration boot.
+  - **Fix:** flightctl grants itself `PROCMGR_AID_CONNECTION` in the non-root domain, locked, while still root, and adds nothing else.
+  - **Still holds:** the later deny+lock call succeeds; `LEAST_PRIV` reads `io_errno` 1, `wdt_errno` 13, `ok` true; as F, `/dev/wdt0` gives EACCES.
+- **Restart time (rehearsal 3, guest clock):** `CTL_DIED`/`CTL_KILL_REQ` → new `START`, n = 7, p50 6.8 ms, p99 12.3 ms, max 12.3 ms. No tier-2 fault escalated to a bite. Not the THRESH-02 value: that comes from the counted run.
+
 **Decisions (Maher, 2026-12-06, after progress report 6).**
 
 **FC-02a (decided by Maher): FC-02 step 4's frame rule, changed AFTER the results were seen.**
