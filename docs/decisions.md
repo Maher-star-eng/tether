@@ -197,6 +197,19 @@ The codelab draft is written in parallel by the manager session (CODELAB-02).
   - VM stalls over 100 ms are flagged in each run (EVID-02).
   - Result in `results/fc-sched-proof.json`, one run each, QEMU/KVM nested in WSL2.
 - **Then the fix:** if CONFIRMED, the default `-M` becomes the P2 value (README updated), and all 11 FC-02 steps rerun. If not, the next option in the list above.
+- **Result (2026-12-06, `results/fc-sched-proof.json`, one run each, QEMU/KVM nested in WSL2): CONFIRMED, all four rules hold.**
+
+| Run | Low-priority passes | `cpu_permille` p99 | Step 5 (pidin) | Step 4 `missed_frames` |
+|---|---|---|---|---|
+| P1 `-M 4` | 10.9 % | 9 | priority 10 | fail |
+| P2 `-M 32` | **0 %** | — | **40 sporadic** | fail |
+| P3 `-B 1500 -M 4` | 11.7 % | — | 40 (snapshot luck) | fail |
+| P4 FIFO 40 | 0 % (no sporadic) | — | 40 FIFO | fail (1.75 %) |
+
+  - SDP 8.0.6 `limits.h`: `_POSIX_SS_REPL_MAX` 4, `SS_REPL_MAX` `USHRT_MAX`. The QNX 8.0 `sched_param` page says one replenishment is scheduled per blocking operation, and the thread drops to its low priority after that many blocks.
+  - The thread uses about 1 % of its CPU (p99 9 permille), so the budget never ran out: the replenishment count did.
+  - **Fix: the default `-M` becomes 32.**
+  - **Step 4 still fails in all four runs, FIFO included**, so the late commands have a second cause that is not the scheduler. Being analysed (`missed_frames_analysis` in the same file) before any change. `events_dropped` was also non-zero in all four runs: `-F` writes a `FEATURES` event every 10 ms, which these runs needed and step 4 doesn't use.
 
 **SCHED-07 (2026-12-06, decided by Maher): the gate date and the fallback.**
 - The end-to-end gate's target stays **Tue Dec 8**; it may slip to **Dec 10 at the latest**.
