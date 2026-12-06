@@ -1,6 +1,6 @@
 # apps/seu-inject
 
-`seu-inject` is TETHER's QNX 8.0 fault sender for `flightctl`.
+`seu-inject` is TETHER's QNX 8.0 fault sender for `flightctl` and whole-system stall injector for tier-3 watchdog tests.
 
 ## One-shot mode
 
@@ -39,6 +39,52 @@ On both success and `name_open`/`MsgSend` failure, `seu-inject` prints exactly o
 - `0`: fault message accepted (`MsgSend` returned `0`, `"ok":true`).
 - `1`: `name_open` or `MsgSend` failed (`"ok":false`, JSON line still printed to `stdout`).
 - `2`: missing or invalid command-line options (usage printed to `stderr`, no JSON line).
+
+## Stall mode (STALL-01)
+
+In `stall` mode, `seu-inject` stalls the whole QNX guest from inside so the hardware watchdog bites on the running virtual clock.
+
+**Why inside the guest:** QEMU's `i6300esb` timer runs on `QEMU_CLOCK_VIRTUAL` (`hw/watchdog/wdt_i6300esb.c` lines 137 and 445). A QMP `stop` freezes that clock, so the watchdog never bites. `SIGSTOP` on the QEMU process makes the bite fire on resume, not on time. A real whole-system stall has to happen inside the guest: busy threads at the top priority on every CPU starve the kicker while the virtual clock keeps running.
+
+`stall` must run as `root` (`geteuid() == 0`). It opens the event device (`PATH`, default `/dev/tether0`, non-fatal if absent), writes a `STALL_BEGIN` event via `devctl(TETHER_EVENT)` and `stdout` so the host sees it before starvation begins, then spawns `NCPU` `SCHED_FIFO` threads at priority `PRIO` pinned one per CPU (`0..NCPU-1`). Each thread spins on `CLOCK_MONOTONIC` for `MS` milliseconds with no sleep, yield, or heap allocation, then exits. The main thread does not raise its own priority or spin; it joins the worker threads and writes `STALL_END`.
+
+**Expected result:** with the default 1 s watchdog and a stall duration longer than the timeout (for example `-d 3000`), the QMP `WATCHDOG` event arrives about 1 s after `STALL_BEGIN` and QEMU resets the VM before `-d` ends (`STALL_END` is normally only seen for short stalls or when the watchdog is unarmed). The verification rule is `STALL-01` in `docs/decisions.md`.
+
+### Usage
+
+```
+seu-inject stall -d MS [-i FAULT_ID] [-p PRIO] [-c NCPU] [-e PATH]
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `-d MS` | required | Spin duration per thread in milliseconds (`1..10000`, `CLOCK_MONOTONIC`). |
+| `-i FAULT_ID` | `0` | Decimal `uint64` fault identifier carried in `STALL_BEGIN`/`STALL_END` (`0` = none, printed as `null`). |
+| `-p PRIO` | `sched_get_priority_max(SCHED_FIFO)` | `SCHED_FIFO` priority for the busy threads (`1..sched_get_priority_max(SCHED_FIFO)`). |
+| `-c NCPU` | `_syspage_ptr->num_cpu` | Number of pinned busy threads, one per CPU `0..NCPU-1` (`1.._syspage_ptr->num_cpu`). |
+| `-e PATH` | `/dev/tether0` | Event device opened `O_RDWR` for `devctl(TETHER_EVENT)`. If it cannot be opened, events go to `stdout` only. |
+
+### Output lines
+
+Each event is written via `devctl(TETHER_EVENT)` to `PATH` (when open) and printed to `stdout` with `fflush`:
+
+```json
+{"t_mono_ns":N,"src":"seu-inject","event":"STALL_BEGIN","fault_id":F,"tier":3,"duration_ms":D,"prio":P,"ncpu":C}
+{"t_mono_ns":N,"src":"seu-inject","event":"STALL_END","fault_id":F,"tier":3,"spun_ms":M,"ok":true,"errno":0}
+```
+
+- `t_mono_ns`: guest `CLOCK_MONOTONIC` timestamp in nanoseconds taken just before emitting each event.
+- `fault_id`: decimal `uint64` when `-i` is non-zero, or `null` when `-i` is `0`/omitted.
+- `tier`: always `3`.
+- `spun_ms`: longest spin duration (in ms) completed by any worker thread.
+- `ok`: `true` if every requested thread pinned and completed its spin, otherwise `false`.
+- `errno`: `0` on success, or the first error number from thread setup, creation, pinning, or `clock_gettime`.
+
+### Exit codes
+
+- `0`: every worker thread pinned and spun to completion (`"ok":true`; only reached if the watchdog did not bite first).
+- `1`: thread setup, `pthread_create`, CPU pinning, or `clock_gettime` failed (`STALL_END` printed with `"ok":false`), or `sched_get_priority_max(SCHED_FIFO)` failed.
+- `2`: not running as root (`geteuid() != 0`), or missing/invalid command-line options (usage printed to `stderr`, no JSON lines).
 
 ## Build
 

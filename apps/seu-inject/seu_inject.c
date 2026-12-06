@@ -1,15 +1,24 @@
 /*
- * seu-inject: TETHER's QNX 8.0 fault sender for flightctl.
+ * seu-inject: TETHER's QNX 8.0 fault sender and whole-system stall injector.
  * Copyright 2026 The TETHER authors. SPDX-License-Identifier: Apache-2.0
  *
- * One-shot mode: sends a single struct tether_fault_msg via QNX MsgSend and
- * prints one JSON Lines event on stdout reporting the result.
+ * Modes:
+ *   once  - sends a single struct tether_fault_msg via QNX MsgSend and prints
+ *           one JSON Lines event on stdout reporting the result.
+ *   stall - stalls the whole QNX guest from inside with pinned, max-priority
+ *           SCHED_FIFO busy threads (STALL-01) so the hardware watchdog bites
+ *           on the running virtual clock.
  *
  * Usage:
  *   seu-inject once -f crash|hang|overrun|seu -i FAULT_ID [-a ARG] [-b ARG2] [-n NAME]
+ *   seu-inject stall -d MS [-i FAULT_ID] [-p PRIO] [-c NCPU] [-e PATH]
  */
+#include <devctl.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <inttypes.h>
+#include <pthread.h>
+#include <sched.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,7 +28,9 @@
 
 #include <sys/dispatch.h>
 #include <sys/neutrino.h>
+#include <sys/syspage.h>
 
+#include "tether_devctl.h"
 #include "tether_fault.h"
 #include "tether_health.h"
 
@@ -76,8 +87,9 @@ static void usage(const char *argv0)
 {
     fprintf(stderr,
             "usage: %s once -f crash|hang|overrun|seu -i FAULT_ID "
-            "[-a ARG] [-b ARG2] [-n NAME]\n",
-            argv0);
+            "[-a ARG] [-b ARG2] [-n NAME]\n"
+            "       %s stall -d MS [-i FAULT_ID] [-p PRIO] [-c NCPU] [-e PATH]\n",
+            argv0, argv0);
 }
 
 static void emit_result(uint64_t t_mono_ns, uint64_t fault_id,
@@ -190,11 +202,282 @@ static int cmd_once(int argc, char **argv)
     return ok ? 0 : 1;
 }
 
-int main(int argc, char **argv)
+struct stall_worker {
+    uint32_t cpu;
+    uint64_t duration_ms;
+    uint64_t spun_ms;
+    int      spun;
+    int      err;
+};
+
+static void emit_stall_line(int tether_fd, char *line, int len)
 {
-    if (argc < 2 || strcmp(argv[1], "once") != 0) {
+    if (len <= 0 || (size_t)len >= TETHER_EVENT_MAX_BYTES) {
+        return;
+    }
+    if (tether_fd >= 0) {
+        (void)devctl(tether_fd, TETHER_EVENT, line, (size_t)len + 1u, NULL);
+    }
+    printf("%s\n", line);
+    fflush(stdout);
+}
+
+static void *stall_worker(void *arg)
+{
+    struct stall_worker *w = (struct stall_worker *)arg;
+
+    if (w->cpu >= 32u) {
+        w->err = EINVAL;
+        return NULL;
+    }
+
+    uint32_t mask = (uint32_t)1u << w->cpu;
+    errno = 0;
+    if (ThreadCtl(_NTO_TCTL_RUNMASK, (void *)(uintptr_t)mask) == -1) {
+        w->err = (errno != 0) ? errno : EIO;
+        return NULL;
+    }
+
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+        w->err = (errno != 0) ? errno : EIO;
+        return NULL;
+    }
+
+    uint64_t start_ns = (uint64_t)ts.tv_sec * UINT64_C(1000000000) + (uint64_t)ts.tv_nsec;
+    uint64_t target_ns = w->duration_ms * UINT64_C(1000000);
+    uint64_t elapsed_ns = 0u;
+
+    for (;;) {
+        if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+            w->err = (errno != 0) ? errno : EIO;
+            return NULL;
+        }
+        uint64_t now_ns = (uint64_t)ts.tv_sec * UINT64_C(1000000000) + (uint64_t)ts.tv_nsec;
+        if (now_ns >= start_ns) {
+            elapsed_ns = now_ns - start_ns;
+            if (elapsed_ns >= target_ns) {
+                break;
+            }
+        }
+    }
+
+    w->spun_ms = elapsed_ns / UINT64_C(1000000);
+    w->spun = 1;
+    return NULL;
+}
+
+/*
+ * STALL-01: whole-system guest stall to trigger a tier-3 hardware watchdog bite.
+ *
+ * QEMU's i6300esb timer runs on QEMU_CLOCK_VIRTUAL (hw/watchdog/wdt_i6300esb.c
+ * lines 137 and 445): a QMP `stop` freezes that clock so the watchdog never
+ * bites, and SIGSTOP on the QEMU process lets the bite fire only on resume,
+ * not on time. A real stall must therefore run inside QNX: one pinned
+ * SCHED_FIFO busy thread per CPU at the top priority starves kicker and
+ * flightctl while the virtual clock keeps advancing.
+ *
+ * When -d exceeds the watchdog timeout (default 1 s), the watchdog normally
+ * bites and resets the VM before the threads finish, so STALL_END is only
+ * observed for short stalls (or when the watchdog is unarmed / setup fails).
+ */
+static int cmd_stall(int argc, char **argv)
+{
+    if (geteuid() != 0) {
+        fprintf(stderr,
+                "usage: %s stall -d MS [-i FAULT_ID] [-p PRIO] [-c NCPU] [-e PATH] "
+                "(must run as root)\n",
+                argv[0]);
+        return 2;
+    }
+
+    int prio_max = sched_get_priority_max(SCHED_FIFO);
+    if (prio_max < 1) {
+        fprintf(stderr, "%s: sched_get_priority_max(SCHED_FIFO) failed: %s\n",
+                argv[0], strerror(errno));
+        return 1;
+    }
+
+    uint32_t max_cpu = (_syspage_ptr != NULL && _syspage_ptr->num_cpu > 0u)
+                           ? (uint32_t)_syspage_ptr->num_cpu
+                           : 1u;
+
+    int have_duration = 0;
+    uint64_t duration_ms = 0u;
+    uint64_t fault_id = 0u;
+    int prio = prio_max;
+    uint32_t ncpu = max_cpu;
+    const char *event_path = TETHER_DEV_PATH;
+
+    int opt;
+    while ((opt = getopt(argc - 1, argv + 1, "d:i:p:c:e:")) != -1) {
+        uint64_t v = 0u;
+        switch (opt) {
+        case 'd':
+            if (parse_u64(optarg, 1u, 10000u, &duration_ms) != 0) {
+                usage(argv[0]);
+                return 2;
+            }
+            have_duration = 1;
+            break;
+        case 'i':
+            if (parse_u64(optarg, 0u, UINT64_MAX, &fault_id) != 0) {
+                usage(argv[0]);
+                return 2;
+            }
+            break;
+        case 'p':
+            if (parse_u64(optarg, 1u, (uint64_t)prio_max, &v) != 0) {
+                usage(argv[0]);
+                return 2;
+            }
+            prio = (int)v;
+            break;
+        case 'c':
+            if (parse_u64(optarg, 1u, (uint64_t)max_cpu, &v) != 0) {
+                usage(argv[0]);
+                return 2;
+            }
+            ncpu = (uint32_t)v;
+            break;
+        case 'e':
+            if (optarg[0] == '\0') {
+                usage(argv[0]);
+                return 2;
+            }
+            event_path = optarg;
+            break;
+        default:
+            usage(argv[0]);
+            return 2;
+        }
+    }
+    if (!have_duration || optind != argc - 1) {
         usage(argv[0]);
         return 2;
     }
-    return cmd_once(argc, argv);
+
+    int tether_fd = open(event_path, O_RDWR);
+
+    char fid_buf[32];
+    if (fault_id == 0u) {
+        snprintf(fid_buf, sizeof fid_buf, "null");
+    } else {
+        snprintf(fid_buf, sizeof fid_buf, "%" PRIu64, fault_id);
+    }
+
+    {
+        char line[TETHER_EVENT_MAX_BYTES];
+        uint64_t t_begin = mono_ns();
+        int len = snprintf(line, sizeof line,
+                           "{\"t_mono_ns\":%" PRIu64 ",\"src\":\"seu-inject\","
+                           "\"event\":\"STALL_BEGIN\",\"fault_id\":%s,\"tier\":3,"
+                           "\"duration_ms\":%" PRIu64 ",\"prio\":%d,\"ncpu\":%" PRIu32 "}",
+                           t_begin, fid_buf, duration_ms, prio, ncpu);
+        emit_stall_line(tether_fd, line, len);
+    }
+
+    int first_err = 0;
+    uint32_t created = 0u;
+    struct stall_worker *workers = calloc((size_t)ncpu, sizeof *workers);
+    pthread_t *tids = calloc((size_t)ncpu, sizeof *tids);
+    if (workers == NULL || tids == NULL) {
+        first_err = ENOMEM;
+    } else {
+        pthread_attr_t attr;
+        int arc = pthread_attr_init(&attr);
+        if (arc != 0) {
+            first_err = arc;
+        } else {
+            arc = pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
+            if (arc == 0) {
+                arc = pthread_attr_setschedpolicy(&attr, SCHED_FIFO);
+            }
+            struct sched_param sp;
+            memset(&sp, 0, sizeof sp);
+            sp.sched_priority = prio;
+            if (arc == 0) {
+                arc = pthread_attr_setschedparam(&attr, &sp);
+            }
+            if (arc != 0) {
+                first_err = arc;
+            } else {
+                for (uint32_t i = 0u; i < ncpu; i++) {
+                    workers[i].cpu = i;
+                    workers[i].duration_ms = duration_ms;
+                    int crc = pthread_create(&tids[i], &attr, stall_worker, &workers[i]);
+                    if (crc != 0) {
+                        workers[i].err = crc;
+                        if (first_err == 0) {
+                            first_err = crc;
+                        }
+                        break;
+                    }
+                    created++;
+                }
+            }
+            (void)pthread_attr_destroy(&attr);
+        }
+    }
+
+    for (uint32_t i = 0u; i < created; i++) {
+        int jrc = pthread_join(tids[i], NULL);
+        if (jrc != 0 && first_err == 0) {
+            first_err = jrc;
+        }
+    }
+
+    uint64_t max_spun_ms = 0u;
+    int all_spun = (created == ncpu && first_err == 0) ? 1 : 0;
+    if (workers != NULL) {
+        for (uint32_t i = 0u; i < ncpu; i++) {
+            if (workers[i].spun_ms > max_spun_ms) {
+                max_spun_ms = workers[i].spun_ms;
+            }
+            if (!workers[i].spun) {
+                all_spun = 0;
+            }
+            if (workers[i].err != 0) {
+                all_spun = 0;
+                if (first_err == 0) {
+                    first_err = workers[i].err;
+                }
+            }
+        }
+    }
+
+    {
+        char line[TETHER_EVENT_MAX_BYTES];
+        uint64_t t_end = mono_ns();
+        int len = snprintf(line, sizeof line,
+                           "{\"t_mono_ns\":%" PRIu64 ",\"src\":\"seu-inject\","
+                           "\"event\":\"STALL_END\",\"fault_id\":%s,\"tier\":3,"
+                           "\"spun_ms\":%" PRIu64 ",\"ok\":%s,\"errno\":%d}",
+                           t_end, fid_buf, max_spun_ms,
+                           all_spun ? "true" : "false", first_err);
+        emit_stall_line(tether_fd, line, len);
+    }
+
+    free(tids);
+    free(workers);
+    if (tether_fd >= 0) {
+        (void)close(tether_fd);
+    }
+    return all_spun ? 0 : 1;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 2) {
+        usage(argv[0]);
+        return 2;
+    }
+    if (strcmp(argv[1], "once") == 0) {
+        return cmd_once(argc, argv);
+    }
+    if (strcmp(argv[1], "stall") == 0) {
+        return cmd_stall(argc, argv);
+    }
+    usage(argv[0]);
+    return 2;
 }
