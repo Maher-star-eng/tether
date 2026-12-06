@@ -298,6 +298,28 @@ The codelab draft is written in parallel by the manager session (CODELAB-02).
   - No VM stall over 100 ms and no unexpected QMP events.
 - **Items 1–3 of the order are done** (the KH-01 test, the grace window, the 11-step rerun). Next: the stall tool (STALL-01), then the fault script and the scripted demo.
 
+**DEMO-01 (2026-12-07, Claude): the scripted demo and the end-to-end gate (CLAUDE.md §6–§7). Pass rules fixed before the run.**
+- **Runner and results:** `tools/demo/run_demo_qemu.py`, the "fault script". It is a host orchestrator over the guest console or SSH and QMP, reusing the KH-01 runner's plumbing. One JSON per run in `results/demo-qemu-N.json`. QEMU/KVM nested in WSL2. Times follow CLOCK-01; VM stalls over 100 ms are flagged (EVID-02); gaps are labelled (PAUSE-01).
+- **Set-up:** the same image, users and start-up as KH-01 step 1, with every option at its default (kicker grace 286 ms, `flightctl -H`, ESC staleness 300 ms). Faults are 5 s apart.
+- **Gate:** **3 runs in a row, each passing every step.** A failed run resets the count. Every run is reported, failed ones included.
+
+| # | Step | Pass rule |
+|---|---|---|
+| 1 | Fly | as KH-01 step 1; then 10 s of hover: ESC GUEST, position within 0.10 m of (0, 0, 1), tilt < 5°, no kicker HANG / OVERRUN / CTL_DIED / KICKS_WITHHELD, no QMP `WATCHDOG` |
+| 2 | Crash → HAM restart | `seu-inject once -f crash`: kicker `CTL_DIED` (tier 1); a new flightctl `START` with a new pid within 2 s (guest); `RECOVERED`; ESC back in GUEST within 5 s (host); 10 s later within 0.25 m of (0, 0, 1); no QMP `WATCHDOG` |
+| 3 | Hang → kill → HAM restart | `-f hang`: kicker `HANG` (tier 2); ESC SAFE (`guest_safe_state_req` or `esc_cmd_stale`, KH-01a); kill, a new `START` within 2 s (guest), `RECOVERED`, `SAFE_REQ_CLEARED`; ESC back in GUEST within 5 s (host); 10 s later within 0.25 m of (0, 0, 1); no QMP `WATCHDOG` |
+| 4 | Stall → bite | as root, `seu-inject stall -d 3000`: STALL-01's rule (QMP `WATCHDOG` 0.8–1.5 s after the host sends the command; ESC SAFE with reason `qmp_watchdog`, by entry or upgrade, within 300 ms of the event); `STALL_BEGIN` seen at the host; QMP `RESET` follows |
+| 5 | Safe descent | the ESC reaches LANDED (`safe_descent_landed`) within 30 s of the bite (host); during the descent `unsafe_cmds` stays 0 and tilt stays < 20°; no hand-back in the air |
+| 6 | Reboot, "last reset: WATCHDOG" | the guest boots again; kicker `BOOT_CAUSE` WATCHDOG (raw 0x1200), `SAFE_REQ_INIT` ok, `WDT_ARMED` ok; flightctl `HAM_SETUP` ok, `KICKER_CONNECTED`; the dashboard's reset banner shows WATCHDOG (from the event log) |
+| 7 | Resume | the ESC re-arms on the ground (`rearmed_fresh_cmds`), and within 20 s of the re-arm the drone is back within 0.10 m of (0, 0, 1) with tilt < 5° |
+
+- **Reported, no limit:**
+  - per-step times (fault → detection → recovery, host and guest clocks);
+  - stall → `WATCHDOG`; bite → LANDED; reset → `BOOT_CAUSE`; re-arm → back at (0, 0, 1);
+  - the ESC's ≥ 2 ms `missed_frames`;
+  - the winning ESC reason in step 3.
+- **If it can't pass by Dec 10** (SCHED-07): the fallback plan applies (200-fault campaign, judge mode, README, video, Devpost, codelab PR).
+
 **KH-01a (decided by Maher, 2026-12-06): step 4's rule changed AFTER the rehearsal data was seen.**
 - **Old rule:** ESC SAFE with reason `guest_safe_state_req`.
 - **New rule:** ESC SAFE with reason `guest_safe_state_req` OR `esc_cmd_stale`, and the winning reason is reported for each hang. Every other step-4 condition is unchanged.
@@ -326,7 +348,7 @@ The codelab draft is written in parallel by the manager session (CODELAB-02).
   - SIGSTOP on the QEMU process doesn't stop the VM's run state, so under KVM the virtual clock follows host time. The timer callback can't run while the process is stopped, so the bite fires on resume, at the wrong time.
   - **Neither is ever used to inject a stall.**
 - **The method:** inject it INSIDE QNX. One busy-loop thread per vCPU (2 with `-smp 2`), each pinned to its CPU (runmask), `SCHED_FIFO` at the highest priority allowed, above every TETHER thread (kicker 45, flightctl 40), run for longer than the watchdog window (3 s). The kicker starves while the virtual clock keeps running. The tool (a `seu-inject` mode or a small separate program) is specified with the fault script.
-- **Verification (rule fixed now, run when the fault script exists):** QMP `WATCHDOG` arrives 0.8–1.5 s after the host sends the stall command (host clock); the last kick comes before the stall, so the expected value is about 1 s. The ESC then goes SAFE with reason `qmp_watchdog` within 300 ms of the event (host clock), and after the reboot the kicker's `BOOT_CAUSE` is WATCHDOG.
+- **Verification (rule fixed now, run when the fault script exists):** QMP `WATCHDOG` arrives 0.8–1.5 s after the host sends the stall command (host clock); the last kick comes before the stall, so the expected value is about 1 s. The ESC then goes SAFE with reason `qmp_watchdog` within 300 ms of the event (host clock), and after the reboot the kicker's `BOOT_CAUSE` is WATCHDOG. **Clarified before any run (2026-12-07, Claude):** the stall also starves `devp-ivshmem`, so the ESC's own 300 ms staleness puts it in SAFE (`esc_cmd_stale`) before the bite. "SAFE with reason `qmp_watchdog`" is therefore met by either a SAFE entry with that reason or a `SAFE_UPGRADED` to `qmp_watchdog` (ESC-04), within 300 ms of the event.
 - **Documented finding:** goes in the README's "what we learned" and in the codelab.
 
 **KD-01 (decided by Maher): what happens when the kicker itself dies.**
