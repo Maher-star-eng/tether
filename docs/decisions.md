@@ -279,7 +279,24 @@ The codelab draft is written in parallel by the manager session (CODELAB-02).
 - **Grace window set:** 286 ms (THRESH-02 table), the kicker's new `-G` default.
   - **Consequence:** the kicker's "raise the flag 300 ms after a death" rule (`flag_after_death`, default 300 ms) can no longer fire, because the grace ends first.
   - **What covers it:** after a crash the ESC's own 300 ms staleness timeout starts the descent instead. If the controller isn't back healthy within 286 ms, the kicker stops kicking and the watchdog bites.
-  - **Still to check:** the 11-step rerun runs with the 286 ms grace and checks that crash recovery still never bites.
+  - **Checked:** the KH-01 repeat with the 286 ms grace passed 9 of 9, with no `grace_expired` (block below).
+
+**FC-02 rerun and KH-01 repeat (counted, 2026-12-07, WSL2 session, commit b48226b; QEMU/KVM nested in WSL2, one run each).**
+- **FC-02 rerun under FC-02a: 11 of 11 PASS** (`results/fc-qemu-rerun.json`). The first run (3 of 11, `results/fc-qemu.json`) stays on record.
+  - Defaults: `-M 32`, `-W 1000`; ESC staleness 300 ms on.
+  - Step 4, the FC-02a measures:
+    - frames never answered: 16 of 22,387 (0.07 %);
+    - host steps with a command ≥ 3 ms old: 12 of 44,782 (0.03 %), the oldest 4 ms.
+  - Step 4, reported only: the ESC's ≥ 2 ms `missed_frames` was 1,298 (2.90 %), higher than in the traced reruns (1.01 %). It is one-step jitter, as FC-02a says.
+  - Step 5: the control thread is at priority 40, sporadic. The SCHED-06 fix holds.
+  - No VM stall over 100 ms and no QMP events.
+  - Gaps of 5 host steps or more: 7. Six are fault gaps and one is a `guest_pause` of 5 ms in step 4 (PAUSE-01).
+- **KH-01 repeat with the 286 ms default grace: 9 of 9 PASS** (`results/kh-qemu-g286.json`).
+  - No `grace_expired`, and 0 of 5 tier-2 faults escalated to a bite.
+  - Kill → `RECOVERED` (steps 3–5, guest clock): n = 7, p50 150.0 ms, p99 150.1 ms, max 150.1 ms, under the 286 ms grace by 136 ms.
+  - Step 4: `esc_cmd_stale` won all 3 hangs again, 11–39 ms ahead of the kicker.
+  - No VM stall over 100 ms and no unexpected QMP events.
+- **Step 4 of the order is done** (the KH-01 test, the grace window, the 11-step rerun). Next: the stall tool (STALL-01), then the fault script and the scripted demo.
 
 **KH-01a (decided by Maher, 2026-12-06): step 4's rule changed AFTER the rehearsal data was seen.**
 - **Old rule:** ESC SAFE with reason `guest_safe_state_req`.
