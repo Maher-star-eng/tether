@@ -250,7 +250,7 @@ int main(int argc, char **argv)
     uint64_t opt_kick_ms = 50u;
     uint64_t opt_wdt_ms = 1000u;
     uint64_t opt_beat_ms = 300u;
-    uint64_t opt_grace_ms = 1000u;
+    uint64_t opt_grace_ms = 286u; /* THRESH-02a */
     uint64_t opt_hold_ms = 100u;
     uint64_t opt_flag_death_ms = 300u;
     uint64_t opt_max_rec = KC_DEFAULT_MAX_RECOVERIES;

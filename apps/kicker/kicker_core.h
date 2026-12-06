@@ -17,7 +17,7 @@
 
 /* Provisional defaults (docs/decisions.md HANG-01, THRESH-02). */
 #define KC_DEFAULT_BEAT_TIMEOUT_NS     (300ull * KC_NS_PER_MS)
-#define KC_DEFAULT_GRACE_NS            (1000ull * KC_NS_PER_MS)
+#define KC_DEFAULT_GRACE_NS            (286ull * KC_NS_PER_MS) /* THRESH-02a: KH-01 kill->RECOVERED p99 156.9 ms + 129 ms */
 #define KC_DEFAULT_HEALTHY_HOLD_NS     (100ull * KC_NS_PER_MS)
 #define KC_DEFAULT_FLAG_AFTER_DEATH_NS (300ull * KC_NS_PER_MS)
 #define KC_DEFAULT_MAX_RECOVERIES      3u

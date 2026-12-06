@@ -67,7 +67,7 @@ static void test_init_and_params(void)
     kc_default_params(NULL);
     kc_default_params(&p);
     CHECK(p.beat_timeout_ns == MS(300));
-    CHECK(p.grace_ns == MS(1000));
+    CHECK(p.grace_ns == MS(286));
     CHECK(p.healthy_hold_ns == MS(100));
     CHECK(p.flag_after_death_ns == MS(300));
     CHECK(p.max_recoveries == 3u);
@@ -207,6 +207,7 @@ static void test_hang_grace_expiry_and_stopped_terminal(void)
     struct kc_state kc;
     struct kc_result res;
     init_default(&kc);
+    kc.params.grace_ns = MS(1000); /* this test pins a 1000 ms grace; the default is 286 ms (THRESH-02a) */
     arm_controller(&kc, MS(1000), 300, 4); /* last_beat_ns = 1002 ms */
 
     /* Trigger HANG at t0 = 1500 ms (age 498 ms > 300 ms). */
@@ -258,6 +259,7 @@ static void test_hang_recovery_and_hold_streak(void)
     struct kc_state kc;
     struct kc_result res;
     init_default(&kc);
+    kc.params.grace_ns = MS(1000); /* this test pins a 1000 ms grace; the default is 286 ms (THRESH-02a) */
     arm_controller(&kc, MS(1000), 400, 6);
 
     /* Trigger HANG at t0 = 2000 ms. */
@@ -394,6 +396,7 @@ static void test_death_fast_and_slow_recovery(void)
     struct kc_state kc;
     struct kc_result res;
     init_default(&kc);
+    kc.params.grace_ns = MS(1000); /* this test pins a 1000 ms grace; the default is 286 ms (THRESH-02a) */
     arm_controller(&kc, MS(1000), 700, 12);
 
     /* Disconnect from non-current scoid is ignored. */

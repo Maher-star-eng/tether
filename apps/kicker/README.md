@@ -31,7 +31,7 @@ All numeric arguments are decimal; out-of-range or invalid combinations print us
 | `-p MS` | `50` | `10..250` | Kick timer period in ms. |
 | `-T MS` | `1000` | `200..10000` | Watchdog total timeout in ms (split equally into `stage1_us` and `stage2_us` for `WDT_SET_TIMEOUT`). |
 | `-b MS` | `300` | `1..60000` | Beat timeout in ms before `HANG` (provisional, `THRESH-02`). |
-| `-G MS` | `1000` | `1..60000` | Recovery grace window in ms (provisional; target `restart p99 + 129 ms`). |
+| `-G MS` | `286` | `1..60000` | Recovery grace window in ms: p99 of kill → `RECOVERED` in the counted KH-01 run (156.9 ms, n = 7, guest clock, QEMU/KVM nested in WSL2) + 129 ms (`THRESH-02a`). |
 | `-o MS` | `100` | `0..60000` | Healthy hold duration in ms required before clearing `safe_state_req` (provisional). |
 | `-f MS` | `300` | `0..60000` | Delay in ms after `DEATH` before raising `safe_state_req` if still unrecovered (provisional). |
 | `-m N` | `3` | `0..64` | Maximum recoveries allowed within `-M` seconds before `too_many_recoveries`. |

@@ -154,7 +154,7 @@ The codelab draft is written in parallel by the manager session (CODELAB-02).
 |---|---|---|
 | Kicker: beat too old → hang | 300 ms (provisional) | 2.3× the 129 ms worst VM pause (EVID-01). The 10× rule of THRESH-01 can't hold here: 10× would be 1.3 s, longer than the watchdog. A pause longer than this is a real false recovery and is counted (EVID-01 (b)) |
 | Kicker: CPU budget blown | > 500 ms of CPU in the last 1 s window (50 %) | THRESH-01 rule, window raised so a 129 ms pause adds at most 13 % |
-| Kicker: grace window after a kill | restart p99 + 129 ms | **To measure:** restart p99 from the first kicker + HAM runs |
+| Kicker: grace window after a kill | **286 ms** (kicker `-G` default) | **Measured (THRESH-02a):** kill → `RECOVERED` p99 156.9 ms (n = 7, guest clock, counted KH-01 run, `results/kh-qemu.json`) + 129 ms = 285.9 ms, rounded up to 286 ms. Kill → `START` alone: p99 11.8 ms; the rest is the hello and the 100 ms healthy hold |
 | Kick period / watchdog timeout | 50 ms / 1 s | Unchanged (WDT-01: bite at 993.9 ms) |
 | HAM heartbeat (backstop) | 1 s, `hpdl` 1, `hpdh` 2 | `HAMHBEATMIN` (QNX-DOC-06) |
 | Host ESC: command-staleness timeout → safe descent | < 0.5 s, proposed 300 ms | **Checked 2026-12-06: the host ESC has no such timeout today.** ESC-01 holds the last valid command for as long as the guest is silent; only `safe_state_req` and QMP `WATCHDOG` start the descent. It has to be added on the host (ESC-04) and tested without QNX (the fake guest stops sending) |
@@ -266,6 +266,20 @@ The codelab draft is written in parallel by the manager session (CODELAB-02).
   - **Fix:** flightctl grants itself `PROCMGR_AID_CONNECTION` in the non-root domain, locked, while still root, and adds nothing else.
   - **Still holds:** the later deny+lock call succeeds; `LEAST_PRIV` reads `io_errno` 1, `wdt_errno` 13, `ok` true; as F, `/dev/wdt0` gives EACCES.
 - **Restart time (rehearsal 3, guest clock):** `CTL_DIED`/`CTL_KILL_REQ` → new `START`, n = 7, p50 6.8 ms, p99 12.3 ms, max 12.3 ms. No tier-2 fault escalated to a bite. Not the THRESH-02 value: that comes from the counted run.
+
+**KH-01 result (counted run, 2026-12-07, WSL2 session, commit f1853db, `results/kh-qemu.json`; QEMU/KVM nested in WSL2, one run, default `-G 1000`): 9 of 9 steps PASS.**
+- **Nothing unexpected:** no QMP events outside the two planned bites, and no VM stall over 100 ms.
+- **Tier-2 faults that escalated to a bite: 0 of 5** (HANG-01 (e)).
+- **Restart time** (`CTL_DIED`/`CTL_KILL_REQ` → new `START`, steps 3–5, guest clock): n = 7, p50 10.2 ms, p99 11.8 ms.
+- **Kill → `RECOVERED`** (steps 3–5, guest clock): n = 7, p50 150.1 ms, p99 156.9 ms, min 131.6 ms. It is dominated by the kicker's 100 ms healthy hold. Step 8 (HAM backstop): 141.2 ms.
+- **Step 4:** the winning ESC reason was `esc_cmd_stale` in all 3 hangs, 2.0–46.0 ms ahead of the kicker's `SAFE_REQ_SET` (host clock). The kicker's `HANG` came at beat ages of 302–348 ms.
+- **Step 6:** `KICKS_WITHHELD` → QMP `WATCHDOG` 978.1 ms (guest→host via sync). The ESC was SAFE (`guest_safe_state_req`) 0.1 ms before the kicker's event was read.
+- **Step 9 (KD-01):** kill command → QMP `WATCHDOG` 1010.1 ms (host clock). The controller kept sending fresh commands until the bite. The ESC went SAFE (`qmp_watchdog`) 0.05 ms after the event, with no hand-back in the air, and after the reboot the boot cause read WATCHDOG (raw 0x1200).
+- **Command gaps:** every gap of 5 or more host steps was a fault gap (crash about 36 ms, hang 650–697 ms, overrun 348 ms). No unexplained `guest_pause` appeared in this run.
+- **Grace window set:** 286 ms (THRESH-02 table), the kicker's new `-G` default.
+  - **Consequence:** the kicker's "raise the flag 300 ms after a death" rule (`flag_after_death`, default 300 ms) can no longer fire, because the grace ends first.
+  - **What covers it:** after a crash the ESC's own 300 ms staleness timeout starts the descent instead. If the controller isn't back healthy within 286 ms, the kicker stops kicking and the watchdog bites.
+  - **Still to check:** the 11-step rerun runs with the 286 ms grace and checks that crash recovery still never bites.
 
 **KH-01a (decided by Maher, 2026-12-06): step 4's rule changed AFTER the rehearsal data was seen.**
 - **Old rule:** ESC SAFE with reason `guest_safe_state_req`.
