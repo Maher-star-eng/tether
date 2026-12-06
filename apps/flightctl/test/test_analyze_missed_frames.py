@@ -66,6 +66,12 @@ class KnownAnswers(unittest.TestCase):
         self.assertEqual(ev["events"], 1)
         self.assertEqual(ev["missed_steps_per_event_histogram"], {"6": 1})
         self.assertTrue(ev["adds_up_to_the_simulators_count"])
+        self.assertEqual(ev["missed_steps_in_single_step_events"], 0)
+        self.assertEqual(ev["missed_steps_in_gaps_of_5_steps_or_more"], 6)
+        self.assertEqual([(g["gap_steps"], g["frames_never_answered_in_it"]) for g in ev["gaps_of_5_steps_or_more"]],
+                         [(8, 3)])
+        self.assertEqual(a["2_stale_age_at_missed_steps"]["missed_steps_if_a_miss_needed_a_command_at_least_3_ms_old"], 5)
+        self.assertEqual(a["1_frames_never_answered"]["run_lengths_of_consecutive_unanswered_frames"], [3])
         self.assertEqual(a["5_clustering"]["episodes"], 1)
         self.assertEqual(a["3_interval_between_fresh_commands"]["host_clock_whole_ms_histogram"]["5+"], 1)  # one 8 ms gap
         # frames 100..102 were published while no command came: their numbers never appear as a heartbeat
@@ -156,20 +162,30 @@ class PhaseSlipModel(unittest.TestCase):
 
     def test_two_percent_fast_guest(self) -> None:
         a = self.run_model(0.02)
-        e = a["clock_rate_guest_against_host"]["relative_difference_e"]
-        self.assertAlmostEqual(e, 0.02, delta=0.001)
-        p = a["phase_slip_prediction"]
-        self.assertAlmostEqual(p["observed_over_predicted_rate"], 1.0, delta=0.15)
-        self.assertAlmostEqual(p["observed_over_predicted_spacing"], 1.0, delta=0.15)
+        fit = a["clock_rate_guest_against_host"]["whole_run_fit"]
+        self.assertAlmostEqual(fit["relative_difference_e_percent"], 2.0, delta=0.1)
+        whole = a["phase_slip_prediction"]["whole_run"]
+        self.assertAlmostEqual(whole["observed_single_step_events_per_second"], whole["predicted_events_per_second"],
+                               delta=1.5)
+        self.assertAlmostEqual(whole["observed_median_spacing_ms_between_events"], whole["predicted_beat_ms"], delta=2.0)
+        win = a["phase_slip_prediction"]["window_by_window"]
+        self.assertAlmostEqual(win["observed_over_predicted"], 1.0, delta=0.15)
         # the model stops answering 10 ms before the end, which leaves two frames unanswered and a 10 ms tail
         self.assertLess(a["1_frames_never_answered"]["percent"], 0.1)
         self.assertGreaterEqual(a["2_stale_age_at_missed_steps"]["histogram_ms"]["2"], 395)
         self.assertAlmostEqual(a["missed_frames"]["percent"], 2.0, delta=0.4)
+        self.assertEqual(a["phase_slip_prediction"]["one_ms_gaps_between_fresh_commands"],
+                         a["phase_slip_prediction"]["three_ms_gaps_between_fresh_commands"])
 
     def test_slower_guest_gives_the_same_rate(self) -> None:
         a = self.run_model(-0.01)
-        self.assertAlmostEqual(a["clock_rate_guest_against_host"]["relative_difference_e"], -0.01, delta=0.001)
-        self.assertAlmostEqual(a["phase_slip_prediction"]["observed_over_predicted_rate"], 1.0, delta=0.2)
+        self.assertAlmostEqual(a["clock_rate_guest_against_host"]["whole_run_fit"]["relative_difference_e_percent"],
+                               -1.0, delta=0.1)
+        self.assertAlmostEqual(a["phase_slip_prediction"]["window_by_window"]["observed_over_predicted"], 1.0, delta=0.2)
+
+    def test_run_lengths(self) -> None:
+        self.assertEqual(amf.run_lengths([3, 4, 5, 9, 12, 13]), [3, 1, 2])
+        self.assertEqual(amf.run_lengths([]), [])
 
 
 if __name__ == "__main__":

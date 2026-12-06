@@ -148,6 +148,55 @@ def spacing_hist(spacings_ms: list[float]) -> dict[str, int]:
     return out
 
 
+def run_lengths(numbers: list[int]) -> list[int]:
+    """Lengths of the runs of consecutive integers in a sorted list."""
+    out: list[int] = []
+    for k, x in enumerate(numbers):
+        if k and x == numbers[k - 1] + 1:
+            out[-1] += 1
+        else:
+            out.append(1)
+    return out
+
+
+def pearson(xs: list[float], ys: list[float]) -> float | None:
+    n = len(xs)
+    if n < 3:
+        return None
+    mx, my = sum(xs) / n, sum(ys) / n
+    sxx, syy = sum((x - mx) ** 2 for x in xs), sum((y - my) ** 2 for y in ys)
+    if sxx == 0.0 or syy == 0.0:
+        return None
+    return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / math.sqrt(sxx * syy)
+
+
+def per_second_windows(c: dict[str, list[int]], fresh: list[int], first_seen: dict[int, int],
+                       period_steps: int) -> list[Record]:
+    """Per host second (from the first fresh command): the local clock rate and what happened to the commands."""
+    t, gm = c["t_host_start_ns"], c["guest_mono_ns"]
+    x0 = t[fresh[0]]
+    out: list[Record] = []
+    by_sec: dict[int, list[int]] = {}
+    for k in range(len(fresh) - 1):  # k: the gap from fresh[k] to fresh[k + 1] belongs to the second of fresh[k]
+        by_sec.setdefault(int((t[fresh[k]] - x0) / 1e9), []).append(k)
+    for sec in sorted(by_sec):
+        ks = by_sec[sec]
+        a, b = fresh[ks[0]], fresh[ks[-1] + 1]
+        dh = (t[b] - t[a]) / 1e9
+        gaps = [fresh[k + 1] - fresh[k] for k in ks]
+        late = sum(1 for k in ks if c["heartbeat"][fresh[k]] in first_seen
+                   and fresh[k] - first_seen[c["heartbeat"][fresh[k]]] >= 1)
+        out.append({
+            "t_s": sec, "host_s": round(dh, 3), "commands": len(ks),
+            "e_percent": round(100.0 * ((gm[b] - gm[a]) / 1e9 / dh - 1.0), 3) if dh > 0.5 else None,
+            "single_step_miss_events": sum(1 for g in gaps if g == period_steps + 1),
+            "one_ms_gaps": sum(1 for g in gaps if g == 1),
+            "gaps_of_5_steps_or_more": sum(1 for g in gaps if g >= 5),
+            "commands_one_step_late": late,
+        })
+    return out
+
+
 def analyse(meta: Record, c: dict[str, list[int]]) -> Record:
     n = len(c["step"])
     step_ns, every = int(meta["step_ns"]), int(meta["publish_every"])
@@ -188,6 +237,7 @@ def analyse(meta: Record, c: dict[str, list[int]]) -> Record:
         "percent": round(100.0 * len(never) / len(frames), 3) if frames else None,
         "first_ones": [{"frame": f, "host_s_after_arming": round((t[first_seen[f]] - t[arm]) / 1e9, 3)}
                        for f in never[:10]],
+        "run_lengths_of_consecutive_unanswered_frames": run_lengths(never),
         "commands_the_guest_overwrote_before_the_host_read_them": overwritten,
         "frames_not_counted_because_they_came_in_the_last_rows": TAIL_ROWS,
         "rule": "a host frame counts as answered if its number is the heartbeat of any command the host read",
@@ -204,6 +254,11 @@ def analyse(meta: Record, c: dict[str, list[int]]) -> Record:
         "missed_steps": len(missed_rows),
         "histogram_ms": dict(sorted(hist2.items(), key=lambda kv: int(kv[0]))),
         "longest_ms": max(stale_ms) if stale_ms else None,
+        "missed_steps_if_a_miss_needed_a_command_at_least_3_ms_old": sum(1 for v in stale_ms if v >= 3),
+        "percent_if_a_miss_needed_a_command_at_least_3_ms_old": round(
+            100.0 * sum(1 for v in stale_ms if v >= 3) / after, 3) if after else None,
+        "note": "the ESC rule is unchanged (2 ms); the two last lines only show how much of the count is a command "
+                "that was one host step late",
     }
 
     # -- 3. interval between fresh commands ---------------------------------------------------------------
@@ -276,6 +331,19 @@ def analyse(meta: Record, c: dict[str, list[int]]) -> Record:
         "missed_steps_after_the_last_fresh_command": tail_missed,
         "adds_up_to_the_simulators_count": sum(ev_steps) + tail_missed == missed_total,
         "missed_steps_per_event_histogram": {str(k): ev_steps.count(k) for k in sorted(set(ev_steps))},
+        "missed_steps_in_single_step_events": sum(k for k in ev_steps if k == 1),
+        "missed_steps_in_gaps_of_5_steps_or_more": sum(k for k in ev_steps if k >= 5 - period_steps),
+        "gaps_of_5_steps_or_more": [
+            {"host_s_after_arming": round((t[a] - t[arm]) / 1e9, 3), "gap_steps": b - a,
+             "gap_host_ms": round((t[b] - t[a]) / 1e6, 1),
+             "gap_guest_ms_from_the_command_stamps": round((c["guest_mono_ns"][b] - c["guest_mono_ns"][a]) / 1e6, 1),
+             "guest_clock_s_of_the_command_before_the_gap": round(c["guest_mono_ns"][a] / 1e9, 3),
+             "frames_never_answered_in_it": sum(1 for f in never if a <= first_seen[f] <= b),
+             "a_late_or_catch_up_host_step_inside": any(
+                 host_dt[j - 1] > 1.5 * step_ns or host_dt[j - 1] < 0.5 * step_ns for j in range(max(1, a + 1), b + 1))}
+            for a, b in events if b - a >= 5],
+        "note_on_the_long_gaps": "gap_host_ms is on the host clock, gap_guest_ms on the guest clock; when the host "
+                                 "ran late and caught up, the gap in steps is longer than on the host clock",
         "events_per_second_host": round(len(events) / dur_s, 3) if dur_s else None,
         "spacing_ms_between_events_host": spread(ev_sp),
         "spacing_histogram_10ms_bins": spacing_hist(ev_sp),
@@ -284,6 +352,12 @@ def analyse(meta: Record, c: dict[str, list[int]]) -> Record:
         "gap_on_the_host_clock_longer_than_in_steps": longer,
         "events_with_a_late_or_catch_up_host_step_inside": near_late_host,
     }
+
+    long_gaps = out["5_clustering"]["miss_events"]["gaps_of_5_steps_or_more"]
+    for g0, g1 in zip(long_gaps, long_gaps[1:]):
+        g1["host_s_since_the_previous_long_gap"] = round(g1["host_s_after_arming"] - g0["host_s_after_arming"], 3)
+        g1["guest_s_since_the_previous_long_gap"] = round(
+            g1["guest_clock_s_of_the_command_before_the_gap"] - g0["guest_clock_s_of_the_command_before_the_gap"], 3)
 
     # -- 6. stalls and host pacing ------------------------------------------------------------------------
     stalls: list[Record] = []
@@ -317,42 +391,74 @@ def analyse(meta: Record, c: dict[str, list[int]]) -> Record:
     if len(fresh) > 10:
         x0, y0 = t[fresh[0]], c["guest_mono_ns"][fresh[0]]
         fit = fit_line([(t[i] - x0) / 1e9 for i in fresh], [(c["guest_mono_ns"][i] - y0) / 1e9 for i in fresh])
-        e = fit["slope"] - 1.0
+        windows = per_second_windows(c, fresh, first_seen, period_steps)
+        e_values = [w["e_percent"] for w in windows if w["e_percent"] is not None]
         out["clock_rate_guest_against_host"] = {
-            "method": "least squares of the guest stamp in the commands against the host time of the step that read "
-                      "them, over the fresh commands after arming",
-            "guest_seconds_per_host_second": round(fit["slope"], 6),
-            "relative_difference_e": round(e, 6),
-            "percent": round(100.0 * e, 4),
-            "slope_standard_error": fit["slope_standard_error"],
-            "residual_sd_ms": round(fit["residual_sd"] * 1e3, 3),
-            "residual_max_abs_ms": round(fit["residual_max_abs"] * 1e3, 3),
-            "points": fit["n"],
+            "method": "guest stamp in the commands against the host time of the step that read them; "
+                      "whole_run_fit is a least-squares line over all fresh commands after arming, per_second windows "
+                      "use first to last command in each host second",
+            "whole_run_fit": {
+                "guest_seconds_per_host_second": round(fit["slope"], 6),
+                "relative_difference_e_percent": round(100.0 * (fit["slope"] - 1.0), 4),
+                "residual_sd_ms": round(fit["residual_sd"] * 1e3, 3),
+                "residual_max_abs_ms": round(fit["residual_max_abs"] * 1e3, 3),
+                "points": fit["n"],
+                "note": "the standard error of a line fit is not given: the residuals are not independent, the rate "
+                        "changes during the run (see per_second)",
+            },
+            "per_second_e_percent": {"min": min(e_values), "p50": round(pct(e_values, 50) or 0, 3), "max": max(e_values),
+                                     "windows": len(e_values)} if e_values else {"windows": 0},
+            "per_second": windows,
         }
-        if e != 0.0:
-            beat_ms = step_ns / 1e6 / abs(e)
-            predicted_rate = abs(e) * 1000.0 / (step_ns / 1e6)
-            observed_rate = out["5_clustering"]["miss_events"]["events_per_second_host"]
-            observed_sp = out["5_clustering"]["miss_events"]["spacing_ms_between_events_host"].get("p50")
-            out["phase_slip_prediction"] = {
-                "assumption": "the guest polls on its own 1 kHz tick and the host steps at 1 kHz; one beat of the two "
-                              "grids moves one command by one host step, so one 3 ms gap (one missed step) per beat",
-                "beat_period_ms_host": round(beat_ms, 2),
-                "predicted_miss_events_per_second": round(predicted_rate, 2),
-                "observed_miss_events_per_second": observed_rate,
-                "observed_over_predicted_rate": round(observed_rate / predicted_rate, 3) if observed_rate else None,
-                "predicted_missed_percent": round(100.0 * abs(e), 3),
-                "observed_missed_percent": out["missed_frames"]["percent"],
-                "predicted_spacing_ms": round(beat_ms, 2),
-                "observed_median_spacing_ms": observed_sp,
-                "observed_over_predicted_spacing": round(observed_sp / beat_ms, 3) if observed_sp else None,
-                "host_clock_1ms_gaps_between_fresh_commands": out["3_interval_between_fresh_commands"][
-                    "host_clock_whole_ms_histogram"]["1"],
-                "host_clock_3ms_gaps_between_fresh_commands": out["3_interval_between_fresh_commands"][
-                    "host_clock_whole_ms_histogram"]["3"],
-                "note": "a beat that moves a command one step later makes a 3 ms gap and the wrap-around makes a "
-                        "1 ms gap, so the 1 ms and 3 ms counts should be close",
-            }
+        # prediction window by window: 1000 |e| single-step events per second, one per beat
+        pred = [abs(w["e_percent"]) * 10.0 * w["host_s"] for w in windows if w["e_percent"] is not None]
+        obs = [w["single_step_miss_events"] for w in windows if w["e_percent"] is not None]
+        obs_rate = [w["single_step_miss_events"] / w["host_s"] for w in windows if w["e_percent"] is not None]
+        pred_rate = [abs(w["e_percent"]) * 10.0 for w in windows if w["e_percent"] is not None]
+        regimes = []
+        for lo, hi, name in ((-100.0, -0.5, "guest clock slower than host by more than 0.5 %"),
+                             (-0.5, 0.5, "within 0.5 %"), (0.5, 2.5, "guest faster by 0.5 to 2.5 %"),
+                             (2.5, 1000.0, "guest faster by more than 2.5 %")):
+            sel = [w for w in windows if w["e_percent"] is not None and lo <= w["e_percent"] < hi]
+            if sel:
+                regimes.append({
+                    "regime": name, "seconds": len(sel),
+                    "single_step_miss_events_per_second": round(sum(w["single_step_miss_events"] for w in sel) / sum(
+                        w["host_s"] for w in sel), 2),
+                    "predicted_events_per_second_1000_x_abs_e": round(sum(abs(w["e_percent"]) * 10.0 * w["host_s"]
+                                                                          for w in sel) / sum(w["host_s"] for w in sel), 2),
+                    "commands_one_step_late_percent": round(100.0 * sum(w["commands_one_step_late"] for w in sel) / max(
+                        1, sum(w["commands"] for w in sel)), 2)})
+        whole_e = fit["slope"] - 1.0
+        beat_ms = step_ns / 1e6 / abs(whole_e) if whole_e else None
+        ev = out["5_clustering"]["miss_events"]
+        out["phase_slip_prediction"] = {
+            "assumption": "the guest polls on its own 1 kHz tick and the host steps at 1 kHz; one beat of the two grids "
+                          "moves one command by one host step, so one single-step miss event (a 3 ms gap) per beat, "
+                          "that is 1000 x |e| per second and a spacing of 1 ms / |e|",
+            "whole_run": {
+                "e_percent_from_the_whole_run_fit": round(100.0 * whole_e, 4),
+                "predicted_events_per_second": round(abs(whole_e) * 1000.0, 2),
+                "observed_single_step_events_per_second": round(ev["missed_steps_in_single_step_events"] / dur_s, 2)
+                if dur_s else None,
+                "predicted_beat_ms": round(beat_ms, 2) if beat_ms else None,
+                "observed_median_spacing_ms_between_events": ev["spacing_ms_between_events_host"].get("p50"),
+            },
+            "window_by_window": {
+                "predicted_events_total": round(sum(pred), 1),
+                "observed_single_step_events_total": sum(obs),
+                "observed_over_predicted": round(sum(obs) / sum(pred), 3) if sum(pred) else None,
+                "correlation_of_per_second_counts": None if pearson(obs_rate, pred_rate) is None
+                else round(pearson(obs_rate, pred_rate) or 0.0, 3),
+                "by_regime": regimes,
+            },
+            "one_ms_gaps_between_fresh_commands": out["3_interval_between_fresh_commands"][
+                "host_clock_whole_ms_histogram"]["1"],
+            "three_ms_gaps_between_fresh_commands": out["3_interval_between_fresh_commands"][
+                "host_clock_whole_ms_histogram"]["3"],
+            "note": "a command one step late makes a 3 ms gap before it and a 1 ms gap after it when the next one is "
+                    "on time, so the 1 ms and 3 ms counts are close if the misses are jitter and not loss",
+        }
     return out
 
 
@@ -380,7 +486,10 @@ def main(argv: list[str] | None = None) -> int:
         res = analyse(meta, cols)
         sim_summary = ((entry["run_result"].get("simulators") or {}).get("s4") or {}).get("summary") or {}
         runner_flags = entry.get("vm_stalls_over_100_ms") or []
+        committed = ((json.loads(Path(args.into).read_text(encoding="utf-8")).get("runs") or {}).get(run_id) or {})
         res["this_run"] = {
+            "missed_percent_in_the_committed_proof_run_of_the_same_options": (committed.get("missed_frames") or {}).get(
+                "percent"),
             "rerun_of": run_id, "options": entry["options"], "flightctl_command": entry["flightctl_command"],
             "started_utc": entry["started_utc"], "ended_utc": entry["ended_utc"],
             "step_4": entry["step_4"], "step_4_failed_checks": entry["step_4_failed_checks"],

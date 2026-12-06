@@ -2850,5 +2850,1746 @@
         "pass": false
       }
     }
+  },
+  "missed_frames_analysis": {
+    "what": "what step 4's missed_frames are, from a per-step trace of the host simulator in a rerun of the P2 and P4 configurations (not the boots that are in 'runs')",
+    "label": "QEMU/KVM nested in WSL2 (Ubuntu 24.04 on Windows 11 Hyper-V)",
+    "tool": "apps/flightctl/test/analyze_missed_frames.py; trace from host/sim/sim_bridge.py --step-trace",
+    "clocks": "host: the simulator's perf_counter; simulated time: 1 ms per host step; guest: QNX CLOCK_MONOTONIC stamped in the command; they are never mixed in one number",
+    "timing_note": "QEMU/KVM nested in WSL2; one boot per run; comparisons only",
+    "code": {
+      "commit": "eb26715",
+      "uncommitted_changes_in_sources": "",
+      "sha256_flightctl": "33447cfbe3964ea73c1f5ce44a969736fab7c03d8af9627afa51a9b3690e797c",
+      "sha256_seu-inject": "eeb421abd3e78e14d1760f3f8592bc3cbbd9880f8034932a84e7b623daa0f38f",
+      "sha256_devp-ivshmem": "698fabfb7f221faec52bb2c2071e9a284d12b083a279958f897baf313dfb36a0",
+      "sha256_wdt-i6300esb": "6e904f8c5ca10239f4933131c0d49f29cd0f1723de06016e45b05f8a2df7f6d7"
+    },
+    "image_sha256": {
+      "ifs.bin": "93bdc654e20da11613a3850007bf39f4ff5eca47dc983bc3b3950e67f6e56482",
+      "disk-qemu": "0ee7e5765e986a269b5d99de149e82f198ab941a1a2d4a483dce2f0b75be2eaa",
+      "disk-qemu.vmdk": "bfb213575110431c54718c3f28e1fb44631367f03bddbdfc8ebe46479aa083e4"
+    },
+    "versions": {
+      "qemu": "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)",
+      "sdp": "8.0.6",
+      "mujoco": "4.0.1",
+      "guest": "QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64"
+    },
+    "runs": {
+      "P2": {
+        "trace_rows": 45000,
+        "armed_at_step": 237,
+        "armed_at_host_s_since_trace_start": 0.237,
+        "steps_after_arming": 44763,
+        "rows_not_in_GUEST_after_arming": 0,
+        "missed_frames": {
+          "missed": 451,
+          "steps_after_arming": 44763,
+          "percent": 1.008
+        },
+        "fresh_commands_after_arming": 22343,
+        "duration_after_arming_host_s": 44.762,
+        "1_frames_never_answered": {
+          "host_frames_after_arming": 22378,
+          "never_answered": 39,
+          "percent": 0.174,
+          "first_ones": [
+            {
+              "frame": 3343,
+              "host_s_after_arming": 6.447
+            },
+            {
+              "frame": 3344,
+              "host_s_after_arming": 6.449
+            },
+            {
+              "frame": 3345,
+              "host_s_after_arming": 6.451
+            },
+            {
+              "frame": 3346,
+              "host_s_after_arming": 6.453
+            },
+            {
+              "frame": 3347,
+              "host_s_after_arming": 6.455
+            },
+            {
+              "frame": 3348,
+              "host_s_after_arming": 6.457
+            },
+            {
+              "frame": 3728,
+              "host_s_after_arming": 7.218
+            },
+            {
+              "frame": 6122,
+              "host_s_after_arming": 12.005
+            },
+            {
+              "frame": 6232,
+              "host_s_after_arming": 12.233
+            },
+            {
+              "frame": 6233,
+              "host_s_after_arming": 12.234
+            }
+          ],
+          "run_lengths_of_consecutive_unanswered_frames": [
+            6,
+            1,
+            1,
+            5,
+            6,
+            6,
+            5,
+            5,
+            4
+          ],
+          "commands_the_guest_overwrote_before_the_host_read_them": 0,
+          "frames_not_counted_because_they_came_in_the_last_rows": 6,
+          "rule": "a host frame counts as answered if its number is the heartbeat of any command the host read"
+        },
+        "2_stale_age_at_missed_steps": {
+          "clock": "simulated time (1 ms per host step)",
+          "missed_steps": 451,
+          "histogram_ms": {
+            "2": 379,
+            "3": 10,
+            "4": 7,
+            "5": 7,
+            "6": 7,
+            "7": 7,
+            "8": 7,
+            "9": 7,
+            "10": 5,
+            "11": 5,
+            "12": 4,
+            "13": 3,
+            "14": 3
+          },
+          "longest_ms": 14,
+          "missed_steps_if_a_miss_needed_a_command_at_least_3_ms_old": 72,
+          "percent_if_a_miss_needed_a_command_at_least_3_ms_old": 0.161,
+          "note": "the ESC rule is unchanged (2 ms); the two last lines only show how much of the count is a command that was one host step late"
+        },
+        "3_interval_between_fresh_commands": {
+          "host_clock_whole_ms_histogram": {
+            "0": 0,
+            "1": 375,
+            "2": 21589,
+            "3": 369,
+            "4": 2,
+            "5+": 7
+          },
+          "host_steps_histogram": {
+            "0": 0,
+            "1": 374,
+            "2": 21589,
+            "3": 369,
+            "4": 3,
+            "5+": 7,
+            "<0": 0
+          },
+          "host_clock_us": {
+            "min": 969.1,
+            "p1": 1000.1,
+            "p50": 2000.0,
+            "p99": 2999.9,
+            "max": 15000.3,
+            "mean": 2003.4
+          },
+          "note": "whole ms by nearest rounding; the host steps are paced to 1 ms, so host ms and host steps agree unless the host was late and caught up"
+        },
+        "4_command_age_in_frames_at_acceptance": {
+          "histogram": {
+            "0": 22342,
+            "1": 1,
+            "2": 0,
+            "3+": 0,
+            "<0": 0
+          },
+          "max": 1,
+          "definition": "published frame number when the host reads the command minus the command's heartbeat",
+          "steps_from_frame_first_seen_to_its_command_read_histogram": {
+            "0": 21961,
+            "1": 381,
+            "2": 1,
+            "3": 0,
+            "4": 0,
+            "5+": 0,
+            "<0": 0
+          }
+        },
+        "5_clustering": {
+          "clock": "host clock",
+          "episode_rule": "misses less than 50 ms apart count as one episode",
+          "episodes": 247,
+          "missed_steps_per_episode": {
+            "n": 247,
+            "min": 1.0,
+            "p10": 1.0,
+            "p50": 1.0,
+            "p90": 3.0,
+            "max": 16.0,
+            "mean": 1.83
+          },
+          "missed_steps_per_episode_histogram": {
+            "1": 156,
+            "2": 57,
+            "3": 16,
+            "4": 8,
+            "5": 2,
+            "7": 1,
+            "9": 1,
+            "10+": 6
+          },
+          "episode_duration_ms_first_to_last_miss": {
+            "n": 247,
+            "min": 0.0,
+            "p10": 0,
+            "p50": 0,
+            "p90": 48.0,
+            "max": 192.0,
+            "mean": 13.852
+          },
+          "spacing_between_episode_starts_ms": {
+            "n": 246,
+            "min": 50.0,
+            "p10": 72.003,
+            "p50": 153.999,
+            "p90": 328.0,
+            "max": 794.0,
+            "mean": 181.585
+          },
+          "gap_from_episode_end_to_next_start_ms": {
+            "n": 246,
+            "min": 50.0,
+            "p10": 66.001,
+            "p50": 134.0,
+            "p90": 280.001,
+            "max": 794.0,
+            "mean": 167.824
+          },
+          "miss_events": {
+            "definition": "one gap between two consecutive fresh commands of more than the command period (2 steps); a gap of d steps gives d - 2 missed steps",
+            "events": 379,
+            "missed_steps_in_events": 451,
+            "missed_steps_after_the_last_fresh_command": 0,
+            "adds_up_to_the_simulators_count": true,
+            "missed_steps_per_event_histogram": {
+              "1": 369,
+              "2": 3,
+              "8": 2,
+              "10": 1,
+              "11": 1,
+              "13": 3
+            },
+            "missed_steps_in_single_step_events": 369,
+            "missed_steps_in_gaps_of_5_steps_or_more": 76,
+            "gaps_of_5_steps_or_more": [
+              {
+                "host_s_after_arming": 6.445,
+                "gap_steps": 15,
+                "gap_host_ms": 15.0,
+                "gap_guest_ms_from_the_command_stamps": 16.2,
+                "guest_clock_s_of_the_command_before_the_gap": 30.592,
+                "frames_never_answered_in_it": 6,
+                "a_late_or_catch_up_host_step_inside": false
+              },
+              {
+                "host_s_after_arming": 12.223,
+                "gap_steps": 12,
+                "gap_host_ms": 12.0,
+                "gap_guest_ms_from_the_command_stamps": 13.0,
+                "guest_clock_s_of_the_command_before_the_gap": 36.902,
+                "frames_never_answered_in_it": 5,
+                "a_late_or_catch_up_host_step_inside": true,
+                "host_s_since_the_previous_long_gap": 5.778,
+                "guest_s_since_the_previous_long_gap": 6.31
+              },
+              {
+                "host_s_after_arming": 15.499,
+                "gap_steps": 15,
+                "gap_host_ms": 15.0,
+                "gap_guest_ms_from_the_command_stamps": 17.3,
+                "guest_clock_s_of_the_command_before_the_gap": 40.61,
+                "frames_never_answered_in_it": 6,
+                "a_late_or_catch_up_host_step_inside": false,
+                "host_s_since_the_previous_long_gap": 3.276,
+                "guest_s_since_the_previous_long_gap": 3.708
+              },
+              {
+                "host_s_after_arming": 24.717,
+                "gap_steps": 15,
+                "gap_host_ms": 15.0,
+                "gap_guest_ms_from_the_command_stamps": 16.3,
+                "guest_clock_s_of_the_command_before_the_gap": 50.63,
+                "frames_never_answered_in_it": 6,
+                "a_late_or_catch_up_host_step_inside": false,
+                "host_s_since_the_previous_long_gap": 9.218,
+                "guest_s_since_the_previous_long_gap": 10.02
+              },
+              {
+                "host_s_after_arming": 27.254,
+                "gap_steps": 10,
+                "gap_host_ms": 1.5,
+                "gap_guest_ms_from_the_command_stamps": 1.0,
+                "guest_clock_s_of_the_command_before_the_gap": 53.375,
+                "frames_never_answered_in_it": 5,
+                "a_late_or_catch_up_host_step_inside": true,
+                "host_s_since_the_previous_long_gap": 2.537,
+                "guest_s_since_the_previous_long_gap": 2.745
+              },
+              {
+                "host_s_after_arming": 33.979,
+                "gap_steps": 13,
+                "gap_host_ms": 13.0,
+                "gap_guest_ms_from_the_command_stamps": 13.9,
+                "guest_clock_s_of_the_command_before_the_gap": 60.652,
+                "frames_never_answered_in_it": 5,
+                "a_late_or_catch_up_host_step_inside": false,
+                "host_s_since_the_previous_long_gap": 6.725,
+                "guest_s_since_the_previous_long_gap": 7.277
+              },
+              {
+                "host_s_after_arming": 43.239,
+                "gap_steps": 10,
+                "gap_host_ms": 10.0,
+                "gap_guest_ms_from_the_command_stamps": 11.5,
+                "guest_clock_s_of_the_command_before_the_gap": 70.672,
+                "frames_never_answered_in_it": 4,
+                "a_late_or_catch_up_host_step_inside": false,
+                "host_s_since_the_previous_long_gap": 9.26,
+                "guest_s_since_the_previous_long_gap": 10.02
+              }
+            ],
+            "note_on_the_long_gaps": "gap_host_ms is on the host clock, gap_guest_ms on the guest clock; when the host ran late and caught up, the gap in steps is longer than on the host clock",
+            "events_per_second_host": 8.467,
+            "spacing_ms_between_events_host": {
+              "n": 378,
+              "min": 0.25,
+              "p10": 12.0,
+              "p50": 85.999,
+              "p90": 256.0,
+              "max": 794.0,
+              "mean": 118.27
+            },
+            "spacing_histogram_10ms_bins": {
+              "0-10": 4,
+              "10-20": 49,
+              "20-30": 31,
+              "30-40": 23,
+              "40-50": 23,
+              "50-60": 15,
+              "60-70": 14,
+              "70-80": 25,
+              "80-90": 16,
+              "90-100": 18,
+              "100+": 160
+            },
+            "gap_on_the_host_clock_in_whole_ms_equal_to_gap_in_steps": 377,
+            "gap_on_the_host_clock_shorter_than_in_steps": 1,
+            "gap_on_the_host_clock_longer_than_in_steps": 1,
+            "events_with_a_late_or_catch_up_host_step_inside": 4
+          }
+        },
+        "6_stalls_and_host_pacing": {
+          "stalls_over_100_ms_in_the_trace": [],
+          "host_step_interval_histogram": {
+            "under_0.5_ms_(caught_up)": 23,
+            "0.5_to_1.5_ms": 44973,
+            "1.5_to_2.5_ms": 0,
+            "2.5_to_5_ms": 1,
+            "over_5_ms": 2
+          },
+          "longest_host_step_gap_ms": 11.42,
+          "longest_step_processing_ms": 10.384
+        },
+        "clock_rate_guest_against_host": {
+          "method": "guest stamp in the commands against the host time of the step that read them; whole_run_fit is a least-squares line over all fresh commands after arming, per_second windows use first to last command in each host second",
+          "whole_run_fit": {
+            "guest_seconds_per_host_second": 1.08963,
+            "relative_difference_e_percent": 8.963,
+            "residual_sd_ms": 61.924,
+            "residual_max_abs_ms": 130.248,
+            "points": 22343,
+            "note": "the standard error of a line fit is not given: the residuals are not independent, the rate changes during the run (see per_second)"
+          },
+          "per_second_e_percent": {
+            "min": 8.106,
+            "p50": 8.207,
+            "max": 17.81,
+            "windows": 45
+          },
+          "per_second": [
+            {
+              "t_s": 0,
+              "host_s": 1.001,
+              "commands": 501,
+              "e_percent": 8.284,
+              "single_step_miss_events": 7,
+              "one_ms_gaps": 8,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 7
+            },
+            {
+              "t_s": 1,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.293,
+              "single_step_miss_events": 4,
+              "one_ms_gaps": 4,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 4
+            },
+            {
+              "t_s": 2,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.298,
+              "single_step_miss_events": 13,
+              "one_ms_gaps": 13,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 13
+            },
+            {
+              "t_s": 3,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.3,
+              "single_step_miss_events": 6,
+              "one_ms_gaps": 6,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 8
+            },
+            {
+              "t_s": 4,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.305,
+              "single_step_miss_events": 8,
+              "one_ms_gaps": 8,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 8
+            },
+            {
+              "t_s": 5,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.196,
+              "single_step_miss_events": 13,
+              "one_ms_gaps": 13,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 13
+            },
+            {
+              "t_s": 6,
+              "host_s": 1.0,
+              "commands": 494,
+              "e_percent": 9.202,
+              "single_step_miss_events": 6,
+              "one_ms_gaps": 7,
+              "gaps_of_5_steps_or_more": 1,
+              "commands_one_step_late": 7
+            },
+            {
+              "t_s": 7,
+              "host_s": 1.0,
+              "commands": 499,
+              "e_percent": 9.228,
+              "single_step_miss_events": 6,
+              "one_ms_gaps": 6,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 6
+            },
+            {
+              "t_s": 8,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 9.273,
+              "single_step_miss_events": 8,
+              "one_ms_gaps": 8,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 8
+            },
+            {
+              "t_s": 9,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 9.211,
+              "single_step_miss_events": 8,
+              "one_ms_gaps": 8,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 8
+            },
+            {
+              "t_s": 10,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 9.188,
+              "single_step_miss_events": 3,
+              "one_ms_gaps": 3,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 3
+            },
+            {
+              "t_s": 11,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 9.198,
+              "single_step_miss_events": 8,
+              "one_ms_gaps": 8,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 8
+            },
+            {
+              "t_s": 12,
+              "host_s": 1.0,
+              "commands": 494,
+              "e_percent": 9.198,
+              "single_step_miss_events": 9,
+              "one_ms_gaps": 9,
+              "gaps_of_5_steps_or_more": 1,
+              "commands_one_step_late": 9
+            },
+            {
+              "t_s": 13,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 9.202,
+              "single_step_miss_events": 8,
+              "one_ms_gaps": 8,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 8
+            },
+            {
+              "t_s": 14,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 17.81,
+              "single_step_miss_events": 2,
+              "one_ms_gaps": 2,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 2
+            },
+            {
+              "t_s": 15,
+              "host_s": 1.0,
+              "commands": 494,
+              "e_percent": 17.595,
+              "single_step_miss_events": 2,
+              "one_ms_gaps": 3,
+              "gaps_of_5_steps_or_more": 1,
+              "commands_one_step_late": 3
+            },
+            {
+              "t_s": 16,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.193,
+              "single_step_miss_events": 4,
+              "one_ms_gaps": 4,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 4
+            },
+            {
+              "t_s": 17,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.202,
+              "single_step_miss_events": 9,
+              "one_ms_gaps": 9,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 9
+            },
+            {
+              "t_s": 18,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.198,
+              "single_step_miss_events": 15,
+              "one_ms_gaps": 15,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 15
+            },
+            {
+              "t_s": 19,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.207,
+              "single_step_miss_events": 10,
+              "one_ms_gaps": 10,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 10
+            },
+            {
+              "t_s": 20,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.304,
+              "single_step_miss_events": 13,
+              "one_ms_gaps": 13,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 15
+            },
+            {
+              "t_s": 21,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.213,
+              "single_step_miss_events": 15,
+              "one_ms_gaps": 15,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 15
+            },
+            {
+              "t_s": 22,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.186,
+              "single_step_miss_events": 13,
+              "one_ms_gaps": 13,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 15
+            },
+            {
+              "t_s": 23,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.195,
+              "single_step_miss_events": 9,
+              "one_ms_gaps": 9,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 9
+            },
+            {
+              "t_s": 24,
+              "host_s": 1.0,
+              "commands": 494,
+              "e_percent": 8.196,
+              "single_step_miss_events": 7,
+              "one_ms_gaps": 8,
+              "gaps_of_5_steps_or_more": 1,
+              "commands_one_step_late": 8
+            },
+            {
+              "t_s": 25,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.2,
+              "single_step_miss_events": 9,
+              "one_ms_gaps": 9,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 9
+            },
+            {
+              "t_s": 26,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.199,
+              "single_step_miss_events": 8,
+              "one_ms_gaps": 8,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 8
+            },
+            {
+              "t_s": 27,
+              "host_s": 1.0,
+              "commands": 495,
+              "e_percent": 8.2,
+              "single_step_miss_events": 7,
+              "one_ms_gaps": 7,
+              "gaps_of_5_steps_or_more": 1,
+              "commands_one_step_late": 8
+            },
+            {
+              "t_s": 28,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.208,
+              "single_step_miss_events": 8,
+              "one_ms_gaps": 8,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 9
+            },
+            {
+              "t_s": 29,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.207,
+              "single_step_miss_events": 11,
+              "one_ms_gaps": 11,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 11
+            },
+            {
+              "t_s": 30,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.289,
+              "single_step_miss_events": 4,
+              "one_ms_gaps": 4,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 4
+            },
+            {
+              "t_s": 31,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.201,
+              "single_step_miss_events": 9,
+              "one_ms_gaps": 9,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 9
+            },
+            {
+              "t_s": 32,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.195,
+              "single_step_miss_events": 6,
+              "one_ms_gaps": 6,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 6
+            },
+            {
+              "t_s": 33,
+              "host_s": 1.0,
+              "commands": 495,
+              "e_percent": 8.211,
+              "single_step_miss_events": 6,
+              "one_ms_gaps": 7,
+              "gaps_of_5_steps_or_more": 1,
+              "commands_one_step_late": 7
+            },
+            {
+              "t_s": 34,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.189,
+              "single_step_miss_events": 10,
+              "one_ms_gaps": 10,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 11
+            },
+            {
+              "t_s": 35,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.199,
+              "single_step_miss_events": 12,
+              "one_ms_gaps": 12,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 12
+            },
+            {
+              "t_s": 36,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.205,
+              "single_step_miss_events": 7,
+              "one_ms_gaps": 7,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 7
+            },
+            {
+              "t_s": 37,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.298,
+              "single_step_miss_events": 5,
+              "one_ms_gaps": 5,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 5
+            },
+            {
+              "t_s": 38,
+              "host_s": 1.001,
+              "commands": 500,
+              "e_percent": 8.106,
+              "single_step_miss_events": 10,
+              "one_ms_gaps": 9,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 9
+            },
+            {
+              "t_s": 39,
+              "host_s": 0.999,
+              "commands": 500,
+              "e_percent": 8.293,
+              "single_step_miss_events": 9,
+              "one_ms_gaps": 10,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 10
+            },
+            {
+              "t_s": 40,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.203,
+              "single_step_miss_events": 10,
+              "one_ms_gaps": 10,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 10
+            },
+            {
+              "t_s": 41,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.203,
+              "single_step_miss_events": 5,
+              "one_ms_gaps": 5,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 5
+            },
+            {
+              "t_s": 42,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 8.196,
+              "single_step_miss_events": 13,
+              "one_ms_gaps": 13,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 13
+            },
+            {
+              "t_s": 43,
+              "host_s": 1.0,
+              "commands": 496,
+              "e_percent": 8.197,
+              "single_step_miss_events": 7,
+              "one_ms_gaps": 7,
+              "gaps_of_5_steps_or_more": 1,
+              "commands_one_step_late": 7
+            },
+            {
+              "t_s": 44,
+              "host_s": 0.76,
+              "commands": 380,
+              "e_percent": 8.157,
+              "single_step_miss_events": 7,
+              "one_ms_gaps": 7,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 7
+            }
+          ]
+        },
+        "phase_slip_prediction": {
+          "assumption": "the guest polls on its own 1 kHz tick and the host steps at 1 kHz; one beat of the two grids moves one command by one host step, so one single-step miss event (a 3 ms gap) per beat, that is 1000 x |e| per second and a spacing of 1 ms / |e|",
+          "whole_run": {
+            "e_percent_from_the_whole_run_fit": 8.963,
+            "predicted_events_per_second": 89.63,
+            "observed_single_step_events_per_second": 8.24,
+            "predicted_beat_ms": 11.16,
+            "observed_median_spacing_ms_between_events": 85.999
+          },
+          "window_by_window": {
+            "predicted_events_total": 3948.8,
+            "observed_single_step_events_total": 369,
+            "observed_over_predicted": 0.093,
+            "correlation_of_per_second_counts": -0.462,
+            "by_regime": [
+              {
+                "regime": "guest faster by more than 2.5 %",
+                "seconds": 45,
+                "single_step_miss_events_per_second": 8.24,
+                "predicted_events_per_second_1000_x_abs_e": 88.22,
+                "commands_one_step_late_percent": 1.71
+              }
+            ]
+          },
+          "one_ms_gaps_between_fresh_commands": 375,
+          "three_ms_gaps_between_fresh_commands": 369,
+          "note": "a command one step late makes a 3 ms gap before it and a 1 ms gap after it when the next one is on time, so the 1 ms and 3 ms counts are close if the misses are jitter and not loss"
+        },
+        "this_run": {
+          "missed_percent_in_the_committed_proof_run_of_the_same_options": 1.528,
+          "rerun_of": "P2",
+          "options": "-s sporadic -B 500 -R 2000 -M 32 -F",
+          "flightctl_command": "(./flightctl -u 1000 -g 1000 -n 60 -s sporadic -B 500 -R 2000 -M 32 -F -v 2>/tmp/fc-4.err; echo FC-4-EXIT=$?) &",
+          "started_utc": "2026-12-06T19:24:36+00:00",
+          "ended_utc": "2026-12-06T19:26:33+00:00",
+          "step_4": "fail",
+          "step_4_failed_checks": [
+            "missed_frames_at_most_1_percent_of_steps_after_arming",
+            "EXIT_events_dropped_0"
+          ],
+          "step_5": "pass",
+          "pidin_lines": [
+            "348181   1 ./flightctl                   40s REPLY          327698",
+            "348181   2 ./flightctl                   20f RECEIVE        1"
+          ],
+          "low_prio_percent": 0.0,
+          "runner_missed_frames": {
+            "missed": 451,
+            "steps_after_arming": 44763,
+            "percent": 1.008
+          },
+          "simulator_summary_missed_frames": 451,
+          "simulator_summary_steps": 45000,
+          "max_stale_ms_reported_by_the_simulator": 14.0,
+          "trace_matches_the_runner": true,
+          "vm_stalls_over_100_ms_flagged_by_the_runner": [],
+          "step_trace_file": "results/raw/rerun-trace/sched-proof-P2/fc-s4-steps.bin"
+        }
+      },
+      "P4": {
+        "trace_rows": 45000,
+        "armed_at_step": 230,
+        "armed_at_host_s_since_trace_start": 0.23,
+        "steps_after_arming": 44770,
+        "rows_not_in_GUEST_after_arming": 0,
+        "missed_frames": {
+          "missed": 996,
+          "steps_after_arming": 44770,
+          "percent": 2.225
+        },
+        "fresh_commands_after_arming": 22352,
+        "duration_after_arming_host_s": 44.769,
+        "1_frames_never_answered": {
+          "host_frames_after_arming": 22381,
+          "never_answered": 33,
+          "percent": 0.147,
+          "first_ones": [
+            {
+              "frame": 442,
+              "host_s_after_arming": 0.652
+            },
+            {
+              "frame": 3831,
+              "host_s_after_arming": 7.43
+            },
+            {
+              "frame": 3832,
+              "host_s_after_arming": 7.432
+            },
+            {
+              "frame": 3833,
+              "host_s_after_arming": 7.434
+            },
+            {
+              "frame": 3834,
+              "host_s_after_arming": 7.436
+            },
+            {
+              "frame": 3835,
+              "host_s_after_arming": 7.438
+            },
+            {
+              "frame": 6667,
+              "host_s_after_arming": 13.103
+            },
+            {
+              "frame": 8908,
+              "host_s_after_arming": 17.584
+            },
+            {
+              "frame": 8909,
+              "host_s_after_arming": 17.586
+            },
+            {
+              "frame": 8910,
+              "host_s_after_arming": 17.588
+            }
+          ],
+          "run_lengths_of_consecutive_unanswered_frames": [
+            1,
+            5,
+            1,
+            10,
+            9,
+            7
+          ],
+          "commands_the_guest_overwrote_before_the_host_read_them": 2,
+          "frames_not_counted_because_they_came_in_the_last_rows": 6,
+          "rule": "a host frame counts as answered if its number is the heartbeat of any command the host read"
+        },
+        "2_stale_age_at_missed_steps": {
+          "clock": "simulated time (1 ms per host step)",
+          "missed_steps": 996,
+          "histogram_ms": {
+            "2": 935,
+            "3": 5,
+            "4": 5,
+            "5": 4,
+            "6": 4,
+            "7": 4,
+            "8": 4,
+            "9": 4,
+            "10": 4,
+            "11": 4,
+            "12": 3,
+            "13": 3,
+            "14": 3,
+            "15": 3,
+            "16": 2,
+            "17": 2,
+            "18": 2,
+            "19": 2,
+            "20": 2,
+            "21": 1
+          },
+          "longest_ms": 21,
+          "missed_steps_if_a_miss_needed_a_command_at_least_3_ms_old": 61,
+          "percent_if_a_miss_needed_a_command_at_least_3_ms_old": 0.136,
+          "note": "the ESC rule is unchanged (2 ms); the two last lines only show how much of the count is a command that was one host step late"
+        },
+        "3_interval_between_fresh_commands": {
+          "host_clock_whole_ms_histogram": {
+            "0": 0,
+            "1": 930,
+            "2": 20486,
+            "3": 930,
+            "4": 0,
+            "5+": 5
+          },
+          "host_steps_histogram": {
+            "0": 0,
+            "1": 930,
+            "2": 20486,
+            "3": 930,
+            "4": 0,
+            "5+": 5,
+            "<0": 0
+          },
+          "host_clock_us": {
+            "min": 825.2,
+            "p1": 999.8,
+            "p50": 2000.0,
+            "p99": 3000.4,
+            "max": 22000.0,
+            "mean": 2003.0
+          },
+          "note": "whole ms by nearest rounding; the host steps are paced to 1 ms, so host ms and host steps agree unless the host was late and caught up"
+        },
+        "4_command_age_in_frames_at_acceptance": {
+          "histogram": {
+            "0": 22352,
+            "1": 0,
+            "2": 0,
+            "3+": 0,
+            "<0": 0
+          },
+          "max": 0,
+          "definition": "published frame number when the host reads the command minus the command's heartbeat",
+          "steps_from_frame_first_seen_to_its_command_read_histogram": {
+            "0": 20861,
+            "1": 1491,
+            "2": 0,
+            "3": 0,
+            "4": 0,
+            "5+": 0,
+            "<0": 0
+          }
+        },
+        "5_clustering": {
+          "clock": "host clock",
+          "episode_rule": "misses less than 50 ms apart count as one episode",
+          "episodes": 463,
+          "missed_steps_per_episode": {
+            "n": 463,
+            "min": 1.0,
+            "p10": 1.0,
+            "p50": 1.0,
+            "p90": 3.0,
+            "max": 23.0,
+            "mean": 2.15
+          },
+          "missed_steps_per_episode_histogram": {
+            "1": 233,
+            "2": 141,
+            "3": 54,
+            "4": 13,
+            "5": 4,
+            "6": 2,
+            "7": 2,
+            "8": 2,
+            "10+": 12
+          },
+          "episode_duration_ms_first_to_last_miss": {
+            "n": 463,
+            "min": 0.0,
+            "p10": 0,
+            "p50": 0,
+            "p90": 46.0,
+            "max": 250.001,
+            "mean": 12.535
+          },
+          "spacing_between_episode_starts_ms": {
+            "n": 462,
+            "min": 50.0,
+            "p10": 56.0,
+            "p50": 75.968,
+            "p90": 147.999,
+            "max": 1032.0,
+            "mean": 96.775
+          },
+          "gap_from_episode_end_to_next_start_ms": {
+            "n": 462,
+            "min": 50.0,
+            "p10": 54.0,
+            "p50": 68.001,
+            "p90": 112.001,
+            "max": 838.0,
+            "mean": 84.234
+          },
+          "miss_events": {
+            "definition": "one gap between two consecutive fresh commands of more than the command period (2 steps); a gap of d steps gives d - 2 missed steps",
+            "events": 935,
+            "missed_steps_in_events": 996,
+            "missed_steps_after_the_last_fresh_command": 0,
+            "adds_up_to_the_simulators_count": true,
+            "missed_steps_per_event_histogram": {
+              "1": 930,
+              "3": 1,
+              "10": 1,
+              "14": 1,
+              "19": 1,
+              "20": 1
+            },
+            "missed_steps_in_single_step_events": 930,
+            "missed_steps_in_gaps_of_5_steps_or_more": 66,
+            "gaps_of_5_steps_or_more": [
+              {
+                "host_s_after_arming": 7.428,
+                "gap_steps": 12,
+                "gap_host_ms": 12.0,
+                "gap_guest_ms_from_the_command_stamps": 12.0,
+                "guest_clock_s_of_the_command_before_the_gap": 30.329,
+                "frames_never_answered_in_it": 5,
+                "a_late_or_catch_up_host_step_inside": false
+              },
+              {
+                "host_s_after_arming": 13.1,
+                "gap_steps": 5,
+                "gap_host_ms": 5.0,
+                "gap_guest_ms_from_the_command_stamps": 5.1,
+                "guest_clock_s_of_the_command_before_the_gap": 35.917,
+                "frames_never_answered_in_it": 1,
+                "a_late_or_catch_up_host_step_inside": true,
+                "host_s_since_the_previous_long_gap": 5.672,
+                "guest_s_since_the_previous_long_gap": 5.588
+              },
+              {
+                "host_s_after_arming": 17.582,
+                "gap_steps": 22,
+                "gap_host_ms": 22.0,
+                "gap_guest_ms_from_the_command_stamps": 22.2,
+                "guest_clock_s_of_the_command_before_the_gap": 40.347,
+                "frames_never_answered_in_it": 10,
+                "a_late_or_catch_up_host_step_inside": false,
+                "host_s_since_the_previous_long_gap": 4.482,
+                "guest_s_since_the_previous_long_gap": 4.43
+              },
+              {
+                "host_s_after_arming": 27.582,
+                "gap_steps": 21,
+                "gap_host_ms": 21.0,
+                "gap_guest_ms_from_the_command_stamps": 21.5,
+                "guest_clock_s_of_the_command_before_the_gap": 50.379,
+                "frames_never_answered_in_it": 9,
+                "a_late_or_catch_up_host_step_inside": false,
+                "host_s_since_the_previous_long_gap": 10.0,
+                "guest_s_since_the_previous_long_gap": 10.032
+              },
+              {
+                "host_s_after_arming": 37.546,
+                "gap_steps": 16,
+                "gap_host_ms": 16.0,
+                "gap_guest_ms_from_the_command_stamps": 16.0,
+                "guest_clock_s_of_the_command_before_the_gap": 60.402,
+                "frames_never_answered_in_it": 7,
+                "a_late_or_catch_up_host_step_inside": false,
+                "host_s_since_the_previous_long_gap": 9.964,
+                "guest_s_since_the_previous_long_gap": 10.023
+              }
+            ],
+            "note_on_the_long_gaps": "gap_host_ms is on the host clock, gap_guest_ms on the guest clock; when the host ran late and caught up, the gap in steps is longer than on the host clock",
+            "events_per_second_host": 20.885,
+            "spacing_ms_between_events_host": {
+              "n": 934,
+              "min": 3.866,
+              "p10": 4.0,
+              "p50": 49.999,
+              "p90": 78.0,
+              "max": 838.0,
+              "mean": 47.88
+            },
+            "spacing_histogram_10ms_bins": {
+              "0-10": 312,
+              "10-20": 86,
+              "20-30": 30,
+              "30-40": 5,
+              "40-50": 38,
+              "50-60": 131,
+              "60-70": 124,
+              "70-80": 136,
+              "80-90": 18,
+              "90-100": 2,
+              "100+": 52
+            },
+            "gap_on_the_host_clock_in_whole_ms_equal_to_gap_in_steps": 935,
+            "gap_on_the_host_clock_shorter_than_in_steps": 0,
+            "gap_on_the_host_clock_longer_than_in_steps": 0,
+            "events_with_a_late_or_catch_up_host_step_inside": 1
+          }
+        },
+        "6_stalls_and_host_pacing": {
+          "stalls_over_100_ms_in_the_trace": [],
+          "host_step_interval_histogram": {
+            "under_0.5_ms_(caught_up)": 2,
+            "0.5_to_1.5_ms": 44996,
+            "1.5_to_2.5_ms": 1,
+            "2.5_to_5_ms": 0,
+            "over_5_ms": 0
+          },
+          "longest_host_step_gap_ms": 2.27,
+          "longest_step_processing_ms": 0.997
+        },
+        "clock_rate_guest_against_host": {
+          "method": "guest stamp in the commands against the host time of the step that read them; whole_run_fit is a least-squares line over all fresh commands after arming, per_second windows use first to last command in each host second",
+          "whole_run_fit": {
+            "guest_seconds_per_host_second": 0.997227,
+            "relative_difference_e_percent": -0.2773,
+            "residual_sd_ms": 58.359,
+            "residual_max_abs_ms": 112.903,
+            "points": 22352,
+            "note": "the standard error of a line fit is not given: the residuals are not independent, the rate changes during the run (see per_second)"
+          },
+          "per_second_e_percent": {
+            "min": -1.807,
+            "p50": -1.295,
+            "max": 1.314,
+            "windows": 45
+          },
+          "per_second": [
+            {
+              "t_s": 0,
+              "host_s": 1.0,
+              "commands": 499,
+              "e_percent": 1.304,
+              "single_step_miss_events": 18,
+              "one_ms_gaps": 16,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 21
+            },
+            {
+              "t_s": 1,
+              "host_s": 1.002,
+              "commands": 501,
+              "e_percent": -0.805,
+              "single_step_miss_events": 26,
+              "one_ms_gaps": 26,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 40
+            },
+            {
+              "t_s": 2,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": -1.796,
+              "single_step_miss_events": 22,
+              "one_ms_gaps": 22,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 35
+            },
+            {
+              "t_s": 3,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": -1.802,
+              "single_step_miss_events": 24,
+              "one_ms_gaps": 24,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 35
+            },
+            {
+              "t_s": 4,
+              "host_s": 0.998,
+              "commands": 499,
+              "e_percent": -1.802,
+              "single_step_miss_events": 23,
+              "one_ms_gaps": 23,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 45
+            },
+            {
+              "t_s": 5,
+              "host_s": 1.002,
+              "commands": 501,
+              "e_percent": -1.798,
+              "single_step_miss_events": 22,
+              "one_ms_gaps": 22,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 37
+            },
+            {
+              "t_s": 6,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": -1.797,
+              "single_step_miss_events": 24,
+              "one_ms_gaps": 24,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 39
+            },
+            {
+              "t_s": 7,
+              "host_s": 1.0,
+              "commands": 495,
+              "e_percent": -1.807,
+              "single_step_miss_events": 24,
+              "one_ms_gaps": 24,
+              "gaps_of_5_steps_or_more": 1,
+              "commands_one_step_late": 40
+            },
+            {
+              "t_s": 8,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": -1.794,
+              "single_step_miss_events": 24,
+              "one_ms_gaps": 24,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 44
+            },
+            {
+              "t_s": 9,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": -1.597,
+              "single_step_miss_events": 27,
+              "one_ms_gaps": 27,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 46
+            },
+            {
+              "t_s": 10,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": -1.298,
+              "single_step_miss_events": 20,
+              "one_ms_gaps": 20,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 40
+            },
+            {
+              "t_s": 11,
+              "host_s": 0.999,
+              "commands": 499,
+              "e_percent": -1.309,
+              "single_step_miss_events": 18,
+              "one_ms_gaps": 17,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 31
+            },
+            {
+              "t_s": 12,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": -1.183,
+              "single_step_miss_events": 23,
+              "one_ms_gaps": 23,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 37
+            },
+            {
+              "t_s": 13,
+              "host_s": 1.001,
+              "commands": 500,
+              "e_percent": -1.316,
+              "single_step_miss_events": 24,
+              "one_ms_gaps": 26,
+              "gaps_of_5_steps_or_more": 1,
+              "commands_one_step_late": 44
+            },
+            {
+              "t_s": 14,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": -1.301,
+              "single_step_miss_events": 18,
+              "one_ms_gaps": 18,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 36
+            },
+            {
+              "t_s": 15,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": -1.295,
+              "single_step_miss_events": 25,
+              "one_ms_gaps": 25,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 37
+            },
+            {
+              "t_s": 16,
+              "host_s": 0.998,
+              "commands": 499,
+              "e_percent": -1.299,
+              "single_step_miss_events": 27,
+              "one_ms_gaps": 27,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 42
+            },
+            {
+              "t_s": 17,
+              "host_s": 1.002,
+              "commands": 491,
+              "e_percent": -0.008,
+              "single_step_miss_events": 20,
+              "one_ms_gaps": 20,
+              "gaps_of_5_steps_or_more": 1,
+              "commands_one_step_late": 27
+            },
+            {
+              "t_s": 18,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 0.099,
+              "single_step_miss_events": 20,
+              "one_ms_gaps": 20,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 31
+            },
+            {
+              "t_s": 19,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 0.101,
+              "single_step_miss_events": 14,
+              "one_ms_gaps": 14,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 15
+            },
+            {
+              "t_s": 20,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 0.1,
+              "single_step_miss_events": 16,
+              "one_ms_gaps": 16,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 25
+            },
+            {
+              "t_s": 21,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 0.103,
+              "single_step_miss_events": 15,
+              "one_ms_gaps": 15,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 25
+            },
+            {
+              "t_s": 22,
+              "host_s": 0.998,
+              "commands": 499,
+              "e_percent": 0.098,
+              "single_step_miss_events": 19,
+              "one_ms_gaps": 19,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 28
+            },
+            {
+              "t_s": 23,
+              "host_s": 1.002,
+              "commands": 501,
+              "e_percent": 0.102,
+              "single_step_miss_events": 21,
+              "one_ms_gaps": 21,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 31
+            },
+            {
+              "t_s": 24,
+              "host_s": 0.998,
+              "commands": 499,
+              "e_percent": 0.095,
+              "single_step_miss_events": 22,
+              "one_ms_gaps": 22,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 36
+            },
+            {
+              "t_s": 25,
+              "host_s": 1.002,
+              "commands": 501,
+              "e_percent": 0.298,
+              "single_step_miss_events": 26,
+              "one_ms_gaps": 26,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 40
+            },
+            {
+              "t_s": 26,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 1.311,
+              "single_step_miss_events": 19,
+              "one_ms_gaps": 19,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 24
+            },
+            {
+              "t_s": 27,
+              "host_s": 1.0,
+              "commands": 491,
+              "e_percent": 1.292,
+              "single_step_miss_events": 16,
+              "one_ms_gaps": 17,
+              "gaps_of_5_steps_or_more": 1,
+              "commands_one_step_late": 23
+            },
+            {
+              "t_s": 28,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 1.308,
+              "single_step_miss_events": 17,
+              "one_ms_gaps": 17,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 24
+            },
+            {
+              "t_s": 29,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 1.291,
+              "single_step_miss_events": 17,
+              "one_ms_gaps": 17,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 22
+            },
+            {
+              "t_s": 30,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 1.306,
+              "single_step_miss_events": 22,
+              "one_ms_gaps": 22,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 31
+            },
+            {
+              "t_s": 31,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 1.291,
+              "single_step_miss_events": 12,
+              "one_ms_gaps": 12,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 16
+            },
+            {
+              "t_s": 32,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 1.314,
+              "single_step_miss_events": 15,
+              "one_ms_gaps": 15,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 17
+            },
+            {
+              "t_s": 33,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 1.297,
+              "single_step_miss_events": 13,
+              "one_ms_gaps": 13,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 22
+            },
+            {
+              "t_s": 34,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": 1.29,
+              "single_step_miss_events": 20,
+              "one_ms_gaps": 20,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 28
+            },
+            {
+              "t_s": 35,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": -1.493,
+              "single_step_miss_events": 14,
+              "one_ms_gaps": 14,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 30
+            },
+            {
+              "t_s": 36,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": -1.503,
+              "single_step_miss_events": 23,
+              "one_ms_gaps": 23,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 46
+            },
+            {
+              "t_s": 37,
+              "host_s": 1.0,
+              "commands": 493,
+              "e_percent": -1.501,
+              "single_step_miss_events": 24,
+              "one_ms_gaps": 24,
+              "gaps_of_5_steps_or_more": 1,
+              "commands_one_step_late": 38
+            },
+            {
+              "t_s": 38,
+              "host_s": 0.998,
+              "commands": 499,
+              "e_percent": -1.401,
+              "single_step_miss_events": 23,
+              "one_ms_gaps": 23,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 38
+            },
+            {
+              "t_s": 39,
+              "host_s": 1.002,
+              "commands": 501,
+              "e_percent": -1.502,
+              "single_step_miss_events": 24,
+              "one_ms_gaps": 24,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 39
+            },
+            {
+              "t_s": 40,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": -1.499,
+              "single_step_miss_events": 26,
+              "one_ms_gaps": 26,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 46
+            },
+            {
+              "t_s": 41,
+              "host_s": 1.0,
+              "commands": 500,
+              "e_percent": -1.486,
+              "single_step_miss_events": 22,
+              "one_ms_gaps": 22,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 34
+            },
+            {
+              "t_s": 42,
+              "host_s": 0.998,
+              "commands": 499,
+              "e_percent": -1.415,
+              "single_step_miss_events": 19,
+              "one_ms_gaps": 19,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 34
+            },
+            {
+              "t_s": 43,
+              "host_s": 1.002,
+              "commands": 501,
+              "e_percent": -0.797,
+              "single_step_miss_events": 21,
+              "one_ms_gaps": 21,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 41
+            },
+            {
+              "t_s": 44,
+              "host_s": 0.766,
+              "commands": 383,
+              "e_percent": -1.306,
+              "single_step_miss_events": 21,
+              "one_ms_gaps": 21,
+              "gaps_of_5_steps_or_more": 0,
+              "commands_one_step_late": 31
+            }
+          ]
+        },
+        "phase_slip_prediction": {
+          "assumption": "the guest polls on its own 1 kHz tick and the host steps at 1 kHz; one beat of the two grids moves one command by one host step, so one single-step miss event (a 3 ms gap) per beat, that is 1000 x |e| per second and a spacing of 1 ms / |e|",
+          "whole_run": {
+            "e_percent_from_the_whole_run_fit": -0.2773,
+            "predicted_events_per_second": 2.77,
+            "observed_single_step_events_per_second": 20.77,
+            "predicted_beat_ms": 360.67,
+            "observed_median_spacing_ms_between_events": 49.999
+          },
+          "window_by_window": {
+            "predicted_events_total": 516.0,
+            "observed_single_step_events_total": 930,
+            "observed_over_predicted": 1.802,
+            "correlation_of_per_second_counts": 0.271,
+            "by_regime": [
+              {
+                "regime": "guest clock slower than host by more than 0.5 %",
+                "seconds": 26,
+                "single_step_miss_events_per_second": 22.82,
+                "predicted_events_per_second_1000_x_abs_e": 14.59,
+                "commands_one_step_late_percent": 7.81
+              },
+              {
+                "regime": "within 0.5 %",
+                "seconds": 9,
+                "single_step_miss_events_per_second": 19.22,
+                "predicted_events_per_second_1000_x_abs_e": 1.12,
+                "commands_one_step_late_percent": 5.74
+              },
+              {
+                "regime": "guest faster by 0.5 to 2.5 %",
+                "seconds": 10,
+                "single_step_miss_events_per_second": 16.9,
+                "predicted_events_per_second_1000_x_abs_e": 13.0,
+                "commands_one_step_late_percent": 4.57
+              }
+            ]
+          },
+          "one_ms_gaps_between_fresh_commands": 930,
+          "three_ms_gaps_between_fresh_commands": 930,
+          "note": "a command one step late makes a 3 ms gap before it and a 1 ms gap after it when the next one is on time, so the 1 ms and 3 ms counts are close if the misses are jitter and not loss"
+        },
+        "this_run": {
+          "missed_percent_in_the_committed_proof_run_of_the_same_options": 1.746,
+          "rerun_of": "P4",
+          "options": "-s fifo -P 40 -F",
+          "flightctl_command": "(./flightctl -u 1000 -g 1000 -n 60 -s fifo -P 40 -F -v 2>/tmp/fc-4.err; echo FC-4-EXIT=$?) &",
+          "started_utc": "2026-12-06T19:26:35+00:00",
+          "ended_utc": "2026-12-06T19:28:33+00:00",
+          "step_4": "fail",
+          "step_4_failed_checks": [
+            "missed_frames_at_most_1_percent_of_steps_after_arming",
+            "EXIT_events_dropped_0"
+          ],
+          "step_5": "fail",
+          "pidin_lines": [
+            "348181   1 ./flightctl                   40f REPLY          327698",
+            "348181   2 ./flightctl                   20f RECEIVE        1"
+          ],
+          "low_prio_percent": 0.0,
+          "runner_missed_frames": {
+            "missed": 996,
+            "steps_after_arming": 44770,
+            "percent": 2.225
+          },
+          "simulator_summary_missed_frames": 996,
+          "simulator_summary_steps": 45000,
+          "max_stale_ms_reported_by_the_simulator": 21.0,
+          "trace_matches_the_runner": true,
+          "vm_stalls_over_100_ms_flagged_by_the_runner": [],
+          "step_trace_file": "results/raw/rerun-trace/sched-proof-P4/fc-s4-steps.bin"
+        }
+      }
+    }
   }
 }
