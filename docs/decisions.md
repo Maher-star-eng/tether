@@ -296,7 +296,7 @@ The codelab draft is written in parallel by the manager session (CODELAB-02).
   - Kill → `RECOVERED` (steps 3–5, guest clock): n = 7, p50 150.0 ms, p99 150.1 ms, max 150.1 ms, under the 286 ms grace by 136 ms.
   - Step 4: `esc_cmd_stale` won all 3 hangs again, 11–39 ms ahead of the kicker.
   - No VM stall over 100 ms and no unexpected QMP events.
-- **Step 4 of the order is done** (the KH-01 test, the grace window, the 11-step rerun). Next: the stall tool (STALL-01), then the fault script and the scripted demo.
+- **Items 1–3 of the order are done** (the KH-01 test, the grace window, the 11-step rerun). Next: the stall tool (STALL-01), then the fault script and the scripted demo.
 
 **KH-01a (decided by Maher, 2026-12-06): step 4's rule changed AFTER the rehearsal data was seen.**
 - **Old rule:** ESC SAFE with reason `guest_safe_state_req`.
