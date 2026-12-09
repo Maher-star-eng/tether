@@ -1,0 +1,1712 @@
+{
+  "label": "QEMU/KVM nested in WSL2 (Ubuntu 24.04 on Windows 11 Hyper-V)",
+  "qemu_version": "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)",
+  "sdp_version": "8.0.6",
+  "mujoco_version": "4.0.1",
+  "guest_uname": "QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64",
+  "code": {
+    "commit": "99c33ce",
+    "uncommitted_changes_in_sources": "",
+    "sha256_kicker": "3a6bd812448bed55431fad1b2e6308c135151b6f4f96ebbcf4d1009820a090db",
+    "sha256_flightctl": "e15b250e58ac8d68b7d812f08dcf75d5ad58794060c4b0fa8758483a42162456",
+    "sha256_seu-inject": "2177126bc89cef685ee18f8515af44030de9116a0b6839a6543e4b64d50c1e06",
+    "sha256_devp-ivshmem": "698fabfb7f221faec52bb2c2071e9a284d12b083a279958f897baf313dfb36a0",
+    "sha256_wdt-i6300esb": "6e904f8c5ca10239f4933131c0d49f29cd0f1723de06016e45b05f8a2df7f6d7",
+    "sha256_source_run_demo_qemu.py": "8930d3ea2007c71c35f6f0c5aca86097b5653dd9d55faf2dd192c367ea256092",
+    "sha256_source_run_kh_qemu.py": "bb440b7cb7e3eb5021e3a5dd6f34911eef760bedd32bd85997a1d2b2f6cd13ba",
+    "sha256_source_kicker_qnx.c": "ab64945b884a5b727acd3797acfadc10714ac30f2d5b3d93570d2fff17e38309",
+    "sha256_source_flightctl_qnx.c": "ba01dd4af6268cec34796264926a1336197cb18bca7dca75c42745a1f62d26fd",
+    "sha256_source_seu_inject.c": "d5c16aacb4c4728c4f8d727bb5feac80f4036fb04709c0e47a1d8ca30b66eb3e",
+    "image_sha256": {
+      "ifs.bin": "3e6bd67aa87e83f2fc9bb43f24fe9aa32b0f4b3f6ae97f7ea59f2f459fd22fe9",
+      "disk-qemu": "7a2922fc002361cf5126aa487850688378c098d2f3ed8d5a8ceec5c0a44aa805",
+      "disk-qemu.vmdk": "78ee0aba18314dfa8a4c708db4b03d47302ffcba4bc9f4ad499dda696ca118b2"
+    }
+  },
+  "run_tag": "demo-qemu-3",
+  "transport": "ivshmem-plain, polling; host/sim/sim_bridge.py at 500 Hz (--publish-every 2), ESC staleness 300 ms, QMP",
+  "pass_rules": "docs/decisions.md DEMO-01; how they are measured: module docstring of tools/demo/run_demo_qemu.py",
+  "users": {
+    "kicker": "1001:1000",
+    "flightctl": "1000:1000",
+    "kicker_command": "kicker -u 1001 -g 1000 -c 1000 (no other option)",
+    "flightctl_command": "flightctl -H -u 1000 -g 1000 -v",
+    "stall_command": "seu-inject stall -d 3000 -i 103 (as root, inside QNX; STALL-01)"
+  },
+  "timing_note": "QEMU/KVM nested in WSL2; one run, comparisons only; 'host' = the simulator's/runner's monotonic clock, 'guest' = QNX CLOCK_MONOTONIC stamps, 'guest->host via sync' = tether_sync conversion; never mixed in one number",
+  "run": {
+    "started_utc": "2026-12-09T18:49:19+00:00",
+    "ended_utc": "2026-12-09T18:51:14+00:00",
+    "wall_clock_s": 115.4,
+    "monotonic_s": 115.4
+  },
+  "passed": "7 of 7",
+  "summary": {
+    "1": "pass",
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": "pass",
+    "7": "pass"
+  },
+  "aborted": null,
+  "fault_ids": {
+    "crash": 101,
+    "hang": 102,
+    "stall": 103
+  },
+  "reported_no_limit": {
+    "winning_ESC_reason_in_step_3": "esc_cmd_stale",
+    "ESC_missed_frames_at_least_2_ms_at_the_last_STATS": {
+      "missed_frames": 1851,
+      "host_steps_in_the_trace": 83071,
+      "note": "counted by the ESC over the whole run, both boots; no limit"
+    },
+    "qmp_WATCHDOG_events_in_the_run": 1,
+    "qmp_WATCHDOG_events_expected": 1,
+    "qmp_events_other_than_WATCHDOG_RESET_DISCONNECTED": [],
+    "per_fault_numbers_steps_2_and_3": "see `faults` (one entry per injected fault, every time with its clock)"
+  },
+  "faults": [
+    {
+      "step": "2",
+      "old_pid": 356376,
+      "injection": {
+        "t_mono_ns": 35621392635,
+        "src": "seu-inject",
+        "event": "FAULT_SENT",
+        "fault_id": 101,
+        "tier": null,
+        "fault": "crash",
+        "fault_code": 1,
+        "arg": 0,
+        "arg2": 0,
+        "ok": true,
+        "errno": 0
+      },
+      "attempts": [
+        {
+          "t_command_sent_host_ns": 306383152266,
+          "result": {
+            "t_mono_ns": 35621392635,
+            "src": "seu-inject",
+            "event": "FAULT_SENT",
+            "fault_id": 101,
+            "tier": null,
+            "fault": "crash",
+            "fault_code": 1,
+            "arg": 0,
+            "arg2": 0,
+            "ok": true,
+            "errno": 0
+          },
+          "exit_status": "0"
+        }
+      ],
+      "fault_id": 101,
+      "kind": "crash",
+      "injection_to_detection_ms_host": 28.006,
+      "injection_to_detection_ms_guest": 28.358,
+      "injection_to_RECOVERED_ms_host": 159.011,
+      "injection_to_RECOVERED_ms_guest": 160.825,
+      "injection_to_new_START_ms_host": 33.018,
+      "restart_anchor": "CTL_DIED",
+      "restart_time_anchor_to_new_START_ms_guest": 5.733,
+      "restart_time_anchor_to_new_START_ms_guest_to_host_via_sync": 5.71,
+      "restart_time_anchor_to_new_START_ms_host_read_times": 5.012,
+      "restart_time_anchor_to_RECOVERED_ms_guest": 132.467,
+      "restart_time_anchor_to_RECOVERED_ms_guest_to_host_via_sync": 131.284,
+      "restart_time_anchor_to_RECOVERED_ms_host_read_times": 131.006,
+      "kicker_recovery_ms_reported_by_the_kicker_guest": 132,
+      "beat_age_ms_at_HANG_guest": null,
+      "esc_first_SAFE_reason": null,
+      "ESC_SAFE_ahead_of_the_kicker_SAFE_REQ_SET_ms_host": null,
+      "esc_back_in_GUEST_reason": null,
+      "SAFE_REQ_CLEARED_to_ESC_GUEST_ms_host": null,
+      "kill_to_ESC_GUEST_ms_host": null,
+      "injection_to_ESC_GUEST_ms_host": null,
+      "injection_to_ESC_SAFE_ms_host": null,
+      "t_injection_host_ns": 306397921683,
+      "t_new_START_host_ns": 306430939189,
+      "escalated_to_a_bite": false,
+      "first_fresh_command_at_the_host_after_the_new_START_t_host_ns": 306431850220,
+      "injection_to_first_fresh_command_after_the_new_START_ms_host": 33.929
+    },
+    {
+      "step": "3",
+      "old_pid": 417817,
+      "injection": {
+        "t_mono_ns": 47300784179,
+        "src": "seu-inject",
+        "event": "FAULT_SENT",
+        "fault_id": 102,
+        "tier": null,
+        "fault": "hang",
+        "fault_code": 2,
+        "arg": 0,
+        "arg2": 0,
+        "ok": true,
+        "errno": 0
+      },
+      "attempts": [
+        {
+          "t_command_sent_host_ns": 317999685844,
+          "result": {
+            "t_mono_ns": 47300784179,
+            "src": "seu-inject",
+            "event": "FAULT_SENT",
+            "fault_id": 102,
+            "tier": null,
+            "fault": "hang",
+            "fault_code": 2,
+            "arg": 0,
+            "arg2": 0,
+            "ok": true,
+            "errno": 0
+          },
+          "exit_status": "0"
+        }
+      ],
+      "fault_id": 102,
+      "kind": "hang",
+      "injection_to_detection_ms_host": 330.065,
+      "injection_to_detection_ms_guest": 331.531,
+      "injection_to_RECOVERED_ms_host": 479.028,
+      "injection_to_RECOVERED_ms_guest": 481.514,
+      "injection_to_new_START_ms_host": 335.01,
+      "restart_anchor": "CTL_KILL_REQ",
+      "restart_time_anchor_to_new_START_ms_guest": 5.645,
+      "restart_time_anchor_to_new_START_ms_guest_to_host_via_sync": 5.891,
+      "restart_time_anchor_to_new_START_ms_host_read_times": 4.964,
+      "restart_time_anchor_to_RECOVERED_ms_guest": 150.074,
+      "restart_time_anchor_to_RECOVERED_ms_guest_to_host_via_sync": 149.16,
+      "restart_time_anchor_to_RECOVERED_ms_host_read_times": 148.983,
+      "kicker_recovery_ms_reported_by_the_kicker_guest": 149,
+      "beat_age_ms_at_HANG_guest": 328,
+      "esc_first_SAFE_reason": "esc_cmd_stale",
+      "ESC_SAFE_ahead_of_the_kicker_SAFE_REQ_SET_ms_host": 26.022,
+      "esc_back_in_GUEST_reason": "handback_in_air",
+      "SAFE_REQ_CLEARED_to_ESC_GUEST_ms_host": 199.977,
+      "kill_to_ESC_GUEST_ms_host": 348.927,
+      "injection_to_ESC_GUEST_ms_host": 678.972,
+      "injection_to_ESC_SAFE_ms_host": 303.982,
+      "t_injection_host_ns": 318005886384,
+      "t_new_START_host_ns": 318340895974,
+      "escalated_to_a_bite": false,
+      "first_fresh_command_at_the_host_after_the_new_START_t_host_ns": 318684849816,
+      "injection_to_first_fresh_command_after_the_new_START_ms_host": 678.963
+    }
+  ],
+  "vm_stalls_over_100_ms": [],
+  "command_gaps_of_5_or_more_host_steps": [
+    {
+      "label": "guest_pause",
+      "gap_steps": 12,
+      "gap_ms_host": 1.79,
+      "t_host_ns_of_the_last_command_before": 305242061429,
+      "t_host_ns_of_the_next_command": 305243851797,
+      "guest_clock_ns_of_the_last_command_before": 34448122174,
+      "guest_clock_ns_of_the_next_command": 34460127019,
+      "guest_gap_ms_guest_clock": 12.005
+    },
+    {
+      "label": "fault_gap",
+      "gap_steps": 34,
+      "gap_ms_host": 33.999,
+      "t_host_ns_of_the_last_command_before": 306397851413,
+      "t_host_ns_of_the_next_command": 306431850220,
+      "guest_clock_ns_of_the_last_command_before": 35622048385,
+      "guest_clock_ns_of_the_next_command": 35656448462,
+      "guest_gap_ms_guest_clock": 34.4
+    },
+    {
+      "label": "guest_pause",
+      "gap_steps": 6,
+      "gap_ms_host": 1.194,
+      "t_host_ns_of_the_last_command_before": 309735659202,
+      "t_host_ns_of_the_next_command": 309736853472,
+      "guest_clock_ns_of_the_last_command_before": 38981143678,
+      "guest_clock_ns_of_the_next_command": 38982118651,
+      "guest_gap_ms_guest_clock": 0.975
+    },
+    {
+      "label": "guest_pause",
+      "gap_steps": 5,
+      "gap_ms_host": 1.5,
+      "t_host_ns_of_the_last_command_before": 311279351746,
+      "t_host_ns_of_the_next_command": 311280851882,
+      "guest_clock_ns_of_the_last_command_before": 40531126858,
+      "guest_clock_ns_of_the_next_command": 40536226038,
+      "guest_gap_ms_guest_clock": 5.099
+    },
+    {
+      "label": "fault_gap",
+      "gap_steps": 675,
+      "gap_ms_host": 675.0,
+      "t_host_ns_of_the_last_command_before": 318009849939,
+      "t_host_ns_of_the_next_command": 318684849816,
+      "guest_clock_ns_of_the_last_command_before": 47304081915,
+      "guest_clock_ns_of_the_next_command": 47983220819,
+      "guest_gap_ms_guest_clock": 679.139
+    },
+    {
+      "label": "guest_pause",
+      "gap_steps": 5,
+      "gap_ms_host": 4.98,
+      "t_host_ns_of_the_last_command_before": 327055870405,
+      "t_host_ns_of_the_next_command": 327060849968,
+      "guest_clock_ns_of_the_last_command_before": 56404218585,
+      "guest_clock_ns_of_the_next_command": 56409227128,
+      "guest_gap_ms_guest_clock": 5.009
+    },
+    {
+      "label": "bite_reboot",
+      "gap_steps": 24750,
+      "gap_ms_host": 24749.999,
+      "t_host_ns_of_the_last_command_before": 330381850770,
+      "t_host_ns_of_the_next_command": 355131849896,
+      "guest_clock_ns_of_the_last_command_before": 59750041011,
+      "guest_clock_ns_of_the_next_command": 23673652203,
+      "guest_gap_ms_guest_clock": -36076.389
+    }
+  ],
+  "step_trace": {
+    "file": "results/raw/kh-demo-qemu-3-steps.bin",
+    "rows": 83071,
+    "columns": [
+      "step",
+      "sim_ns",
+      "t_host_start_ns",
+      "t_host_end_ns",
+      "host_seq",
+      "guest_seq",
+      "heartbeat",
+      "guest_mono_ns",
+      "fresh",
+      "missed",
+      "stale_ns",
+      "mode"
+    ]
+  },
+  "steps": {
+    "1": {
+      "title": "fly: start-up and 10 s of hover",
+      "result": "pass",
+      "checks": {
+        "kicker_LEAST_PRIV_ok_io_errno_1": true,
+        "kicker_BOOT_CAUSE_NORMAL": true,
+        "flightctl_HAM_SETUP_ok": true,
+        "HAM_SETUP_death_restart_hb_kill_all_added": true,
+        "flightctl_KICKER_CONNECTED_hello_true": true,
+        "kicker_CTL_REGISTERED_with_flightctls_pid": true,
+        "kicker_WDT_ARMED_ok_armed_1": true,
+        "ESC_reaches_GUEST": true,
+        "ESC_stays_GUEST_for_the_10_s": true,
+        "no_kicker_HANG_OVERRUN_CTL_DIED_KICKS_WITHHELD": true,
+        "no_QMP_WATCHDOG": true,
+        "at_the_end_of_the_10_s_position_within_0.10_m_of_0_0_1": true,
+        "at_the_end_of_the_10_s_tilt_below_5_deg": true
+      },
+      "key_lines": [
+        "{\"src\":\"kicker\",\"event\":\"BOOT_CAUSE\",\"fault_id\":null,\"tier\":null,\"cause\":\"NORMAL\",\"raw\":0,\"t_mono_ns\":294878884671,\"t_guest_ns\":24031188229,\"t_guest_host_ns\":294879012684,\"sim_time_ns\":1919000000,\"via\":\"evring\"}",
+        "{\"src\":\"kicker\",\"event\":\"LEAST_PRIV\",\"fault_id\":null,\"tier\":null,\"ok\":true,\"io_errno\":1,\"t_mono_ns\":294878937867,\"t_guest_ns\":24031354451,\"t_guest_host_ns\":294879178906,\"sim_time_ns\":1919000000,\"via\":\"evring\"}",
+        "{\"src\":\"flightctl\",\"event\":\"HAM_SETUP\",\"fault_id\":null,\"tier\":null,\"ok\":true,\"attach_errno\":0,\"reattached\":false,\"death_cond\":\"added\",\"restart_action\":\"added\",\"hb_cond\":\"added\",\"kill_action\":\"added\",\"errno\":0,\"line_len\":45,\"t_mono_ns\":295582909856,\"t_guest_ns\":24739732821,\"t_guest_host_ns\":295582592199,\"sim_time_ns\":2623000000,\"via\":\"evring\"}",
+        "{\"src\":\"flightctl\",\"event\":\"KICKER_CONNECTED\",\"fault_id\":null,\"tier\":null,\"hello\":true,\"t_mono_ns\":295582957675,\"t_guest_ns\":24739944516,\"t_guest_host_ns\":295582803894,\"sim_time_ns\":2623000000,\"via\":\"evring\"}",
+        "{\"src\":\"flightctl\",\"event\":\"START\",\"fault_id\":null,\"tier\":null,\"pid\":356376,\"uid\":1000,\"sched\":\"sporadic\",\"prio\":40,\"low_prio\":10,\"budget_us\":500,\"repl_us\":2000,\"max_repl\":32,\"cpu_win_ms\":1000,\"cpu_thr\":500,\"ham\":1,\"ham_ms\":1000,\"hpdl\":1,\"hpdh\":2,\"ref\":[0,0,1],\"yaw_deg\":0,\"t_mono_ns\":295582969362,\"t_guest_ns\":24739984464,\"t_guest_host_ns\":295582843842,\"sim_time_ns\":2623000000,\"via\":\"evring\"}",
+        "{\"src\":\"kicker\",\"event\":\"CTL_REGISTERED\",\"fault_id\":null,\"tier\":null,\"pid\":356376,\"scoid\":65538,\"t_mono_ns\":295582949767,\"t_guest_ns\":24739942367,\"t_guest_host_ns\":295582801745,\"sim_time_ns\":2623000000,\"via\":\"evring\"}",
+        "{\"src\":\"kicker\",\"event\":\"WDT_ARMED\",\"fault_id\":null,\"tier\":null,\"ok\":true,\"armed\":1,\"stage1_ns\":500000640,\"stage2_ns\":500000640,\"set_errno\":0,\"en_errno\":0,\"status_errno\":0,\"t_mono_ns\":295583889337,\"t_guest_ns\":24740891908,\"t_guest_host_ns\":295583743855,\"sim_time_ns\":2624000000,\"via\":\"evring\"}",
+        "{\"t_mono_ns\":295679860058,\"sim_time_ns\":2720000000,\"src\":\"esc\",\"event\":\"MODE\",\"from\":\"DISARMED\",\"to\":\"GUEST\",\"reason\":\"armed_fresh_cmds\",\"fault_id\":null,\"tier\":null}"
+      ],
+      "esc_GUEST_after_START_ms_host": 96.891,
+      "wdt_boot_cause_from_the_driver": {
+        "t_mono_ns": 22426729534,
+        "src": "wdt-i6300esb",
+        "event": "boot_cause",
+        "boot_cause": "NORMAL",
+        "boot_raw": "0x0000"
+      },
+      "t_ESC_GUEST_host_ns": 295679860058,
+      "hover_window_end_host_ns": 305679860058,
+      "unexpected_records": [],
+      "measured_after_the_run": {
+        "at_the_end_of_the_10_s_pose": {
+          "t_host_ns": 305698866871,
+          "dist_m": 0.026961302463451853,
+          "tilt_deg": 0.0,
+          "z_m": 1.0269613024634519
+        },
+        "first_within_0_10_m_and_5_deg_after_the_ESC_GUEST_s_host": 1.599
+      },
+      "outputs": {
+        "setup_console": "./wdt-i6300esb -v -u 1001 -g 1001 &\n[1] 331778\n# echo @@END@@$?\n@@END@@0\n# {\"t_mono_ns\":22426320496,\"src\":\"wdt-i6300esb\",\"event\":\"start\",\"path\":\"/dev/wdt0\",\"pci\":\"0:5.0\",\"bar0_phys\":\"0xfebd6000\",\"ecam_ok\":1,\"uid\":1001,\"gid\":1001,\"mode\":\"0600\"}\n{\"t_mono_ns\":22426729534,\"src\":\"wdt-i6300esb\",\"event\":\"boot_cause\",\"boot_cause\":\"NORMAL\",\"boot_raw\":\"0x0000\"}\n./devp-ivshmem -v -g 1000 &\n[2] 335890\n# echo @@END@@$?\n@@END@@0\n# {\"t_mono_ns\":22517213157,\"src\":\"devp-ivshmem\",\"event\":\"start\",\"path\":\"/dev/tether0\",\"pci\":\"0:6.0\",\"ivpos\":0,\"bar0_phys\":\"0xfebd7000\",\"bar2_phys\":\"0xfe000000\",\"bar2_len\":69640,\"prio\":50,\"uid\":0,\"gid\":1000,\"mode\":\"0660\"}\n{\"t_mono_ns\":22519052695,\"src\":\"devp-ivshmem\",\"event\":\"host_appeared\",\"host_present\":1,\"frames\":1}\n./ham &\n[3] 339988\n# echo @@END@@$?\n@@END@@0\n# ./kicker -u 1001 -g 1000 -c 1000 > /tmp/kicker-1.out 2>&1 &\n[4] 344086\n[3] - Done                 ./ham \n# echo @@END@@$?\n@@END@@0\n# ls -l /dev/wdt0 /dev/tether0\ncrw-rw----  1 root  qnxuser 0,   1 2026-12-09 18:49 /dev/tether0\ncrw-------  1 user1 user1   0,   1 2026-12-09 18:49 /dev/wdt0\n# echo @@END@@$?\n@@END@@0\n# ",
+        "ls": "-rwxr-xr-x  1 root root  40504 2026-12-01 22:31 /system/lib/libham.so.2\n-rwxr-xr-x  1 root root  41800 2026-12-06 22:24 flightctl\n-rwxr-xr-x  1 root root 116056 2026-12-01 22:31 ham\n-rwxr-xr-x  1 root root  12552 2026-12-01 22:31 hamctrl\n-rwxr-xr-x  1 root root  27872 2026-12-06 22:24 kicker\n-rwxr-xr-x  1 root root  18792 2026-12-06 22:43 seu-inject\n-r-xr-xr-x  1 root root  25824 2026-12-01 13:38 slay\n-rwxr-xr-x  1 root root  18184 2026-12-03 23:42 wdtctl",
+        "devices": "crw-rw----  1 root  qnxuser 0,   1 2026-12-09 18:49 /dev/tether0\ncrw-------  1 user1 user1   0,   1 2026-12-09 18:49 /dev/wdt0",
+        "host_log_records": [
+          {
+            "src": "kicker",
+            "event": "BOOT_CAUSE",
+            "fault_id": null,
+            "tier": null,
+            "cause": "NORMAL",
+            "raw": 0,
+            "t_mono_ns": 294878884671,
+            "t_guest_ns": 24031188229,
+            "t_guest_host_ns": 294879012684,
+            "sim_time_ns": 1919000000,
+            "via": "evring"
+          },
+          {
+            "src": "kicker",
+            "event": "SAFE_REQ_INIT",
+            "fault_id": null,
+            "tier": null,
+            "was": null,
+            "ok": true,
+            "errno": 0,
+            "t_mono_ns": 294878927331,
+            "t_guest_ns": 24031275075,
+            "t_guest_host_ns": 294879099530,
+            "sim_time_ns": 1919000000,
+            "via": "evring"
+          },
+          {
+            "src": "kicker",
+            "event": "LEAST_PRIV",
+            "fault_id": null,
+            "tier": null,
+            "ok": true,
+            "io_errno": 1,
+            "t_mono_ns": 294878937867,
+            "t_guest_ns": 24031354451,
+            "t_guest_host_ns": 294879178906,
+            "sim_time_ns": 1919000000,
+            "via": "evring"
+          },
+          {
+            "src": "kicker",
+            "event": "KICKER_START",
+            "fault_id": null,
+            "tier": null,
+            "pid": 344086,
+            "uid": 1001,
+            "gid": 1000,
+            "stay_root": 0,
+            "prio": 45,
+            "kick_ms": 50,
+            "wdt_ms": 1000,
+            "beat_ms": 300,
+            "grace_ms": 286,
+            "hold_ms": 100,
+            "flag_death_ms": 300,
+            "max_rec": 3,
+            "rec_win_s": 10,
+            "client_uid": 1000,
+            "name": "tether_kicker",
+            "t_mono_ns": 294878947769,
+            "t_guest_ns": 24031411104,
+            "t_guest_host_ns": 294879235559,
+            "sim_time_ns": 1919000000,
+            "via": "evring"
+          },
+          {
+            "src": "flightctl",
+            "event": "HAM_SETUP",
+            "fault_id": null,
+            "tier": null,
+            "ok": true,
+            "attach_errno": 0,
+            "reattached": false,
+            "death_cond": "added",
+            "restart_action": "added",
+            "hb_cond": "added",
+            "kill_action": "added",
+            "errno": 0,
+            "line_len": 45,
+            "t_mono_ns": 295582909856,
+            "t_guest_ns": 24739732821,
+            "t_guest_host_ns": 295582592199,
+            "sim_time_ns": 2623000000,
+            "via": "evring"
+          },
+          {
+            "src": "flightctl",
+            "event": "LEAST_PRIV",
+            "fault_id": null,
+            "tier": null,
+            "io_errno": 1,
+            "wdt_errno": 13,
+            "ok": true,
+            "t_mono_ns": 295582939430,
+            "t_guest_ns": 24739911217,
+            "t_guest_host_ns": 295582770595,
+            "sim_time_ns": 2623000000,
+            "via": "evring"
+          },
+          {
+            "src": "kicker",
+            "event": "CTL_REGISTERED",
+            "fault_id": null,
+            "tier": null,
+            "pid": 356376,
+            "scoid": 65538,
+            "t_mono_ns": 295582949767,
+            "t_guest_ns": 24739942367,
+            "t_guest_host_ns": 295582801745,
+            "sim_time_ns": 2623000000,
+            "via": "evring"
+          },
+          {
+            "src": "flightctl",
+            "event": "KICKER_CONNECTED",
+            "fault_id": null,
+            "tier": null,
+            "hello": true,
+            "t_mono_ns": 295582957675,
+            "t_guest_ns": 24739944516,
+            "t_guest_host_ns": 295582803894,
+            "sim_time_ns": 2623000000,
+            "via": "evring"
+          },
+          {
+            "src": "flightctl",
+            "event": "START",
+            "fault_id": null,
+            "tier": null,
+            "pid": 356376,
+            "uid": 1000,
+            "sched": "sporadic",
+            "prio": 40,
+            "low_prio": 10,
+            "budget_us": 500,
+            "repl_us": 2000,
+            "max_repl": 32,
+            "cpu_win_ms": 1000,
+            "cpu_thr": 500,
+            "ham": 1,
+            "ham_ms": 1000,
+            "hpdl": 1,
+            "hpdh": 2,
+            "ref": [
+              0,
+              0,
+              1
+            ],
+            "yaw_deg": 0,
+            "t_mono_ns": 295582969362,
+            "t_guest_ns": 24739984464,
+            "t_guest_host_ns": 295582843842,
+            "sim_time_ns": 2623000000,
+            "via": "evring"
+          },
+          {
+            "src": "kicker",
+            "event": "WDT_ARMED",
+            "fault_id": null,
+            "tier": null,
+            "ok": true,
+            "armed": 1,
+            "stage1_ns": 500000640,
+            "stage2_ns": 500000640,
+            "set_errno": 0,
+            "en_errno": 0,
+            "status_errno": 0,
+            "t_mono_ns": 295583889337,
+            "t_guest_ns": 24740891908,
+            "t_guest_host_ns": 295583743855,
+            "sim_time_ns": 2624000000,
+            "via": "evring"
+          },
+          {
+            "src": "kicker",
+            "event": "WDT_ARM_REQ",
+            "fault_id": null,
+            "tier": null,
+            "pid": 356376,
+            "t_mono_ns": 295583903001,
+            "t_guest_ns": 24740908887,
+            "t_guest_host_ns": 295583760834,
+            "sim_time_ns": 2624000000,
+            "via": "evring"
+          },
+          {
+            "t_mono_ns": 295679860058,
+            "sim_time_ns": 2720000000,
+            "src": "esc",
+            "event": "MODE",
+            "from": "DISARMED",
+            "to": "GUEST",
+            "reason": "armed_fresh_cmds",
+            "fault_id": null,
+            "tier": null
+          }
+        ]
+      }
+    },
+    "2": {
+      "title": "crash -> HAM restart",
+      "result": "pass",
+      "checks": {
+        "injection_ok_true": true,
+        "kicker_CTL_DIED_tier_1": true,
+        "new_START_with_a_new_pid": true,
+        "new_START_within_2_s_of_CTL_DIED_guest": true,
+        "kicker_RECOVERED": true,
+        "ESC_in_GUEST_5_s_after_the_injection_host": true,
+        "no_QMP_WATCHDOG": true,
+        "FAULT_RX_seen": true,
+        "10_s_after_the_ESC_is_back_in_GUEST_position_within_0.25_m_of_0_0_1": true
+      },
+      "key_lines": [
+        "{\"src\":\"flightctl\",\"event\":\"FAULT_RX\",\"fault_id\":101,\"tier\":null,\"fault\":1,\"arg\":0,\"arg2\":0,\"t_mono_ns\":306397921683,\"t_guest_ns\":35621400011,\"t_guest_host_ns\":306397263024,\"sim_time_ns\":13438000000,\"via\":\"evring\"}",
+        "{\"src\":\"kicker\",\"event\":\"CTL_DIED\",\"fault_id\":null,\"tier\":1,\"pid\":356376,\"scoid\":65538,\"t_mono_ns\":306425927196,\"t_guest_ns\":35649757535,\"t_guest_host_ns\":306425600943,\"sim_time_ns\":13466000000,\"via\":\"evring\"}",
+        "{\"src\":\"flightctl\",\"event\":\"START\",\"fault_id\":null,\"tier\":null,\"pid\":417817,\"uid\":1000,\"sched\":\"sporadic\",\"prio\":40,\"low_prio\":10,\"budget_us\":500,\"repl_us\":2000,\"max_repl\":32,\"cpu_win_ms\":1000,\"cpu_thr\":500,\"ham\":1,\"ham_ms\":1000,\"hpdl\":1,\"hpdh\":2,\"ref\":[0,0,1],\"yaw_deg\":0,\"t_mono_ns\":306430939189,\"t_guest_ns\":35655491020,\"t_guest_host_ns\":306431310708,\"sim_time_ns\":13471000000,\"via\":\"evring\"}",
+        "{\"src\":\"kicker\",\"event\":\"RECOVERED\",\"fault_id\":null,\"tier\":1,\"pid\":417817,\"trigger\":\"death\",\"recovery_ms\":132,\"t_mono_ns\":306556932962,\"t_guest_ns\":35782224521,\"t_guest_host_ns\":306556885048,\"sim_time_ns\":13597000000,\"via\":\"evring\"}"
+      ],
+      "measured": {
+        "CTL_DIED_to_START_s_guest": 0.005732999999999999,
+        "new_pid": 417817,
+        "old_pid": 356376,
+        "ESC_mode_when_the_window_starts": "GUEST",
+        "ESC_modes_seen": []
+      },
+      "reported": {
+        "fault_id": 101,
+        "kind": "crash",
+        "injection_to_detection_ms_host": 28.006,
+        "injection_to_detection_ms_guest": 28.358,
+        "injection_to_RECOVERED_ms_host": 159.011,
+        "injection_to_RECOVERED_ms_guest": 160.825,
+        "injection_to_new_START_ms_host": 33.018,
+        "restart_anchor": "CTL_DIED",
+        "restart_time_anchor_to_new_START_ms_guest": 5.733,
+        "restart_time_anchor_to_new_START_ms_guest_to_host_via_sync": 5.71,
+        "restart_time_anchor_to_new_START_ms_host_read_times": 5.012,
+        "restart_time_anchor_to_RECOVERED_ms_guest": 132.467,
+        "restart_time_anchor_to_RECOVERED_ms_guest_to_host_via_sync": 131.284,
+        "restart_time_anchor_to_RECOVERED_ms_host_read_times": 131.006,
+        "kicker_recovery_ms_reported_by_the_kicker_guest": 132,
+        "beat_age_ms_at_HANG_guest": null,
+        "esc_first_SAFE_reason": null,
+        "ESC_SAFE_ahead_of_the_kicker_SAFE_REQ_SET_ms_host": null,
+        "esc_back_in_GUEST_reason": null,
+        "SAFE_REQ_CLEARED_to_ESC_GUEST_ms_host": null,
+        "kill_to_ESC_GUEST_ms_host": null,
+        "injection_to_ESC_GUEST_ms_host": null,
+        "injection_to_ESC_SAFE_ms_host": null,
+        "t_injection_host_ns": 306397921683,
+        "t_new_START_host_ns": 306430939189,
+        "escalated_to_a_bite": false
+      },
+      "injection": {
+        "t_mono_ns": 35621392635,
+        "src": "seu-inject",
+        "event": "FAULT_SENT",
+        "fault_id": 101,
+        "tier": null,
+        "fault": "crash",
+        "fault_code": 1,
+        "arg": 0,
+        "arg2": 0,
+        "ok": true,
+        "errno": 0
+      },
+      "t_check_host_ns": 316397921683,
+      "measured_after_the_run": {
+        "10_s_after_the_ESC_is_back_in_GUEST_pose": {
+          "t_host_ns": 316398871706,
+          "dist_m": 0.000653469183817479,
+          "tilt_deg": 0.0,
+          "z_m": 0.9993465308161825
+        }
+      },
+      "outputs": {
+        "seu_inject": "$ ./seu-inject once -f crash -i 101\n{\"t_mono_ns\":35621392635,\"src\":\"seu-inject\",\"event\":\"FAULT_SENT\",\"fault_id\":101,\"tier\":null,\"fault\":\"crash\",\"fault_code\":1,\"arg\":0,\"arg2\":0,\"ok\":true,\"errno\":0}\n[exit status 0]\n",
+        "host_log_records": [
+          {
+            "src": "flightctl",
+            "event": "FAULT_RX",
+            "fault_id": 101,
+            "tier": null,
+            "fault": 1,
+            "arg": 0,
+            "arg2": 0,
+            "t_mono_ns": 306397921683,
+            "t_guest_ns": 35621400011,
+            "t_guest_host_ns": 306397263024,
+            "sim_time_ns": 13438000000,
+            "via": "evring"
+          },
+          {
+            "src": "flightctl",
+            "event": "FAULT_CRASH",
+            "fault_id": 101,
+            "tier": 1,
+            "t_mono_ns": 306397968249,
+            "t_guest_ns": 35622055070,
+            "t_guest_host_ns": 306397918083,
+            "sim_time_ns": 13438000000,
+            "via": "evring"
+          },
+          {
+            "src": "kicker",
+            "event": "CTL_DIED",
+            "fault_id": null,
+            "tier": 1,
+            "pid": 356376,
+            "scoid": 65538,
+            "t_mono_ns": 306425927196,
+            "t_guest_ns": 35649757535,
+            "t_guest_host_ns": 306425600943,
+            "sim_time_ns": 13466000000,
+            "via": "evring"
+          },
+          {
+            "src": "flightctl",
+            "event": "HAM_SETUP",
+            "fault_id": null,
+            "tier": null,
+            "ok": true,
+            "attach_errno": 0,
+            "reattached": false,
+            "death_cond": "added",
+            "restart_action": "added",
+            "hb_cond": "added",
+            "kill_action": "added",
+            "errno": 0,
+            "line_len": 45,
+            "t_mono_ns": 306427888951,
+            "t_guest_ns": 35652245269,
+            "t_guest_host_ns": 306428042382,
+            "sim_time_ns": 13468000000,
+            "via": "evring"
+          },
+          {
+            "src": "flightctl",
+            "event": "LEAST_PRIV",
+            "fault_id": null,
+            "tier": null,
+            "io_errno": 1,
+            "wdt_errno": 13,
+            "ok": true,
+            "t_mono_ns": 306429887117,
+            "t_guest_ns": 35653639519,
+            "t_guest_host_ns": 306429436203,
+            "sim_time_ns": 13470000000,
+            "via": "evring"
+          },
+          {
+            "src": "kicker",
+            "event": "CTL_REGISTERED",
+            "fault_id": null,
+            "tier": null,
+            "pid": 417817,
+            "scoid": 65538,
+            "t_mono_ns": 306429927834,
+            "t_guest_ns": 35654528888,
+            "t_guest_host_ns": 306430325572,
+            "sim_time_ns": 13470000000,
+            "via": "evring"
+          },
+          {
+            "src": "flightctl",
+            "event": "KICKER_CONNECTED",
+            "fault_id": null,
+            "tier": null,
+            "hello": true,
+            "t_mono_ns": 306429942364,
+            "t_guest_ns": 35654535594,
+            "t_guest_host_ns": 306430332278,
+            "sim_time_ns": 13470000000,
+            "via": "evring"
+          },
+          {
+            "src": "flightctl",
+            "event": "START",
+            "fault_id": null,
+            "tier": null,
+            "pid": 417817,
+            "uid": 1000,
+            "sched": "sporadic",
+            "prio": 40,
+            "low_prio": 10,
+            "budget_us": 500,
+            "repl_us": 2000,
+            "max_repl": 32,
+            "cpu_win_ms": 1000,
+            "cpu_thr": 500,
+            "ham": 1,
+            "ham_ms": 1000,
+            "hpdl": 1,
+            "hpdh": 2,
+            "ref": [
+              0,
+              0,
+              1
+            ],
+            "yaw_deg": 0,
+            "t_mono_ns": 306430939189,
+            "t_guest_ns": 35655491020,
+            "t_guest_host_ns": 306431310708,
+            "sim_time_ns": 13471000000,
+            "via": "evring"
+          },
+          {
+            "src": "kicker",
+            "event": "RECOVERED",
+            "fault_id": null,
+            "tier": 1,
+            "pid": 417817,
+            "trigger": "death",
+            "recovery_ms": 132,
+            "t_mono_ns": 306556932962,
+            "t_guest_ns": 35782224521,
+            "t_guest_host_ns": 306556885048,
+            "sim_time_ns": 13597000000,
+            "via": "evring"
+          }
+        ]
+      }
+    },
+    "3": {
+      "title": "hang -> kill -> HAM restart",
+      "result": "pass",
+      "checks": {
+        "injection_ok_true": true,
+        "kicker_HANG_tier_2": true,
+        "ESC_SAFE_reason_guest_safe_state_req_or_esc_cmd_stale": true,
+        "kill_CTL_KILL_REQ_ok": true,
+        "new_START_with_a_new_pid": true,
+        "new_START_within_2_s_of_the_kill_guest": true,
+        "kicker_RECOVERED": true,
+        "SAFE_REQ_CLEARED": true,
+        "ESC_back_in_GUEST_within_5_s_of_SAFE_REQ_CLEARED_host": true,
+        "no_QMP_WATCHDOG": true,
+        "FAULT_RX_seen": true,
+        "10_s_after_the_ESC_is_back_in_GUEST_position_within_0.25_m_of_0_0_1": true
+      },
+      "key_lines": [
+        "{\"src\":\"flightctl\",\"event\":\"FAULT_RX\",\"fault_id\":102,\"tier\":null,\"fault\":2,\"arg\":0,\"arg2\":0,\"t_mono_ns\":318005886384,\"t_guest_ns\":47300803860,\"t_guest_host_ns\":318006653476,\"sim_time_ns\":25046000000,\"via\":\"evring\"}",
+        "{\"src\":\"kicker\",\"event\":\"HANG\",\"fault_id\":null,\"tier\":2,\"pid\":417817,\"beat_age_ms\":328,\"t_mono_ns\":318335951375,\"t_guest_ns\":47632335123,\"t_guest_host_ns\":318335909097,\"sim_time_ns\":25376000000,\"via\":\"evring\"}",
+        "{\"src\":\"kicker\",\"event\":\"CTL_KILL_REQ\",\"fault_id\":null,\"tier\":null,\"pid\":417817,\"ok\":true,\"errno\":0,\"t_mono_ns\":318335932178,\"t_guest_ns\":47632243912,\"t_guest_host_ns\":318335817886,\"sim_time_ns\":25376000000,\"via\":\"evring\"}",
+        "{\"src\":\"flightctl\",\"event\":\"START\",\"fault_id\":null,\"tier\":null,\"pid\":487447,\"uid\":1000,\"sched\":\"sporadic\",\"prio\":40,\"low_prio\":10,\"budget_us\":500,\"repl_us\":2000,\"max_repl\":32,\"cpu_win_ms\":1000,\"cpu_thr\":500,\"ham\":1,\"ham_ms\":1000,\"hpdl\":1,\"hpdh\":2,\"ref\":[0,0,1],\"yaw_deg\":0,\"t_mono_ns\":318340895974,\"t_guest_ns\":47637888797,\"t_guest_host_ns\":318341708442,\"sim_time_ns\":25381000000,\"via\":\"evring\"}",
+        "{\"src\":\"kicker\",\"event\":\"RECOVERED\",\"fault_id\":null,\"tier\":2,\"pid\":487447,\"trigger\":\"hang\",\"recovery_ms\":149,\"t_mono_ns\":318484914768,\"t_guest_ns\":47782317581,\"t_guest_host_ns\":318484977878,\"sim_time_ns\":25525000000,\"via\":\"evring\"}",
+        "{\"t_mono_ns\":318309868020,\"sim_time_ns\":25350000000,\"src\":\"esc\",\"event\":\"MODE\",\"from\":\"GUEST\",\"to\":\"SAFE\",\"reason\":\"esc_cmd_stale\",\"fault_id\":null,\"tier\":null,\"last_fresh_sim_ns\":25050000000}",
+        "{\"t_mono_ns\":318684858782,\"sim_time_ns\":25725000000,\"src\":\"esc\",\"event\":\"MODE\",\"from\":\"SAFE\",\"to\":\"GUEST\",\"reason\":\"handback_in_air\",\"fault_id\":null,\"tier\":null}"
+      ],
+      "measured": {
+        "kill_to_START_s_guest": 0.005645,
+        "SAFE_REQ_CLEARED_to_ESC_GUEST_ms_host": 199.977,
+        "ESC_first_SAFE_reason": "esc_cmd_stale",
+        "ESC_back_reason": "handback_in_air",
+        "beat_age_ms_at_HANG_guest": 328,
+        "SAFE_REQ_SET_ok": true,
+        "new_pid": 487447,
+        "old_pid": 417817
+      },
+      "reported": {
+        "fault_id": 102,
+        "kind": "hang",
+        "injection_to_detection_ms_host": 330.065,
+        "injection_to_detection_ms_guest": 331.531,
+        "injection_to_RECOVERED_ms_host": 479.028,
+        "injection_to_RECOVERED_ms_guest": 481.514,
+        "injection_to_new_START_ms_host": 335.01,
+        "restart_anchor": "CTL_KILL_REQ",
+        "restart_time_anchor_to_new_START_ms_guest": 5.645,
+        "restart_time_anchor_to_new_START_ms_guest_to_host_via_sync": 5.891,
+        "restart_time_anchor_to_new_START_ms_host_read_times": 4.964,
+        "restart_time_anchor_to_RECOVERED_ms_guest": 150.074,
+        "restart_time_anchor_to_RECOVERED_ms_guest_to_host_via_sync": 149.16,
+        "restart_time_anchor_to_RECOVERED_ms_host_read_times": 148.983,
+        "kicker_recovery_ms_reported_by_the_kicker_guest": 149,
+        "beat_age_ms_at_HANG_guest": 328,
+        "esc_first_SAFE_reason": "esc_cmd_stale",
+        "ESC_SAFE_ahead_of_the_kicker_SAFE_REQ_SET_ms_host": 26.022,
+        "esc_back_in_GUEST_reason": "handback_in_air",
+        "SAFE_REQ_CLEARED_to_ESC_GUEST_ms_host": 199.977,
+        "kill_to_ESC_GUEST_ms_host": 348.927,
+        "injection_to_ESC_GUEST_ms_host": 678.972,
+        "injection_to_ESC_SAFE_ms_host": 303.982,
+        "t_injection_host_ns": 318005886384,
+        "t_new_START_host_ns": 318340895974,
+        "escalated_to_a_bite": false
+      },
+      "injection": {
+        "t_mono_ns": 47300784179,
+        "src": "seu-inject",
+        "event": "FAULT_SENT",
+        "fault_id": 102,
+        "tier": null,
+        "fault": "hang",
+        "fault_code": 2,
+        "arg": 0,
+        "arg2": 0,
+        "ok": true,
+        "errno": 0
+      },
+      "t_check_host_ns": 328684858782,
+      "measured_after_the_run": {
+        "10_s_after_the_ESC_is_back_in_GUEST_pose": {
+          "t_host_ns": 328698976975,
+          "dist_m": 5.21166028222498e-05,
+          "tilt_deg": 0.0,
+          "z_m": 1.0000521166028222
+        }
+      },
+      "outputs": {
+        "seu_inject": "$ ./seu-inject once -f hang -i 102\n{\"t_mono_ns\":47300803860,\"src\":\"flightctl\",\"event\":\"FAULT_RX\",\"fault_id\":102,\"tier\":null,\"fault\":2,\"arg\":0,\"arg2\":0}\n{\"t_mono_ns\":47300784179,\"src\":\"seu-inject\",\"event\":\"FAULT_SENT\",\"fault_id\":102,\"tier\":null,\"fault\":\"hang\",\"fault_code\":2,\"arg\":0,\"arg2\":0,\"ok\":true,\"errno\":0}\n{\"t_mono_ns\":47304087878,\"src\":\"flightctl\",\"event\":\"FAULT_HANG\",\"fault_id\":102,\"tier\":2}\n[exit status 0]\n",
+        "host_log_records": [
+          {
+            "src": "flightctl",
+            "event": "FAULT_RX",
+            "fault_id": 102,
+            "tier": null,
+            "fault": 2,
+            "arg": 0,
+            "arg2": 0,
+            "t_mono_ns": 318005886384,
+            "t_guest_ns": 47300803860,
+            "t_guest_host_ns": 318006653476,
+            "sim_time_ns": 25046000000,
+            "via": "evring"
+          },
+          {
+            "src": "flightctl",
+            "event": "FAULT_HANG",
+            "fault_id": 102,
+            "tier": 2,
+            "t_mono_ns": 318009881027,
+            "t_guest_ns": 47304087878,
+            "t_guest_host_ns": 318009889193,
+            "sim_time_ns": 25050000000,
+            "via": "evring"
+          },
+          {
+            "t_mono_ns": 318309868020,
+            "sim_time_ns": 25350000000,
+            "src": "esc",
+            "event": "MODE",
+            "from": "GUEST",
+            "to": "SAFE",
+            "reason": "esc_cmd_stale",
+            "fault_id": null,
+            "tier": null,
+            "last_fresh_sim_ns": 25050000000
+          },
+          {
+            "src": "kicker",
+            "event": "SAFE_REQ_SET",
+            "fault_id": null,
+            "tier": null,
+            "ok": true,
+            "errno": 0,
+            "t_mono_ns": 318335890381,
+            "t_guest_ns": 47632181563,
+            "t_guest_host_ns": 318335755537,
+            "sim_time_ns": 25376000000,
+            "via": "evring"
+          },
+          {
+            "src": "kicker",
+            "event": "CTL_KILL_REQ",
+            "fault_id": null,
+            "tier": null,
+            "pid": 417817,
+            "ok": true,
+            "errno": 0,
+            "t_mono_ns": 318335932178,
+            "t_guest_ns": 47632243912,
+            "t_guest_host_ns": 318335817886,
+            "sim_time_ns": 25376000000,
+            "via": "evring"
+          },
+          {
+            "src": "kicker",
+            "event": "HANG",
+            "fault_id": null,
+            "tier": 2,
+            "pid": 417817,
+            "beat_age_ms": 328,
+            "t_mono_ns": 318335951375,
+            "t_guest_ns": 47632335123,
+            "t_guest_host_ns": 318335909097,
+            "sim_time_ns": 25376000000,
+            "via": "evring"
+          },
+          {
+            "src": "flightctl",
+            "event": "HAM_SETUP",
+            "fault_id": null,
+            "tier": null,
+            "ok": true,
+            "attach_errno": 0,
+            "reattached": false,
+            "death_cond": "added",
+            "restart_action": "added",
+            "hb_cond": "added",
+            "kill_action": "added",
+            "errno": 0,
+            "line_len": 45,
+            "t_mono_ns": 318338881271,
+            "t_guest_ns": 47635670893,
+            "t_guest_host_ns": 318339489120,
+            "sim_time_ns": 25379000000,
+            "via": "evring"
+          },
+          {
+            "src": "flightctl",
+            "event": "LEAST_PRIV",
+            "fault_id": null,
+            "tier": null,
+            "io_errno": 1,
+            "wdt_errno": 13,
+            "ok": true,
+            "t_mono_ns": 318339880536,
+            "t_guest_ns": 47636610066,
+            "t_guest_host_ns": 318340452951,
+            "sim_time_ns": 25380000000,
+            "via": "evring"
+          },
+          {
+            "src": "kicker",
+            "event": "CTL_REGISTERED",
+            "fault_id": null,
+            "tier": null,
+            "pid": 487447,
+            "scoid": 65538,
+            "t_mono_ns": 318340871140,
+            "t_guest_ns": 47637316684,
+            "t_guest_host_ns": 318341136329,
+            "sim_time_ns": 25381000000,
+            "via": "evring"
+          },
+          {
+            "src": "flightctl",
+            "event": "KICKER_CONNECTED",
+            "fault_id": null,
+            "tier": null,
+            "hello": true,
+            "t_mono_ns": 318340884221,
+            "t_guest_ns": 47637322433,
+            "t_guest_host_ns": 318341142078,
+            "sim_time_ns": 25381000000,
+            "via": "evring"
+          },
+          {
+            "src": "flightctl",
+            "event": "START",
+            "fault_id": null,
+            "tier": null,
+            "pid": 487447,
+            "uid": 1000,
+            "sched": "sporadic",
+            "prio": 40,
+            "low_prio": 10,
+            "budget_us": 500,
+            "repl_us": 2000,
+            "max_repl": 32,
+            "cpu_win_ms": 1000,
+            "cpu_thr": 500,
+            "ham": 1,
+            "ham_ms": 1000,
+            "hpdl": 1,
+            "hpdh": 2,
+            "ref": [
+              0,
+              0,
+              1
+            ],
+            "yaw_deg": 0,
+            "t_mono_ns": 318340895974,
+            "t_guest_ns": 47637888797,
+            "t_guest_host_ns": 318341708442,
+            "sim_time_ns": 25381000000,
+            "via": "evring"
+          },
+          {
+            "src": "kicker",
+            "event": "SAFE_REQ_CLEARED",
+            "fault_id": null,
+            "tier": null,
+            "ok": true,
+            "errno": 0,
+            "t_mono_ns": 318484881964,
+            "t_guest_ns": 47782255704,
+            "t_guest_host_ns": 318484916001,
+            "sim_time_ns": 25525000000,
+            "via": "evring"
+          },
+          {
+            "src": "kicker",
+            "event": "RECOVERED",
+            "fault_id": null,
+            "tier": 2,
+            "pid": 487447,
+            "trigger": "hang",
+            "recovery_ms": 149,
+            "t_mono_ns": 318484914768,
+            "t_guest_ns": 47782317581,
+            "t_guest_host_ns": 318484977878,
+            "sim_time_ns": 25525000000,
+            "via": "evring"
+          },
+          {
+            "t_mono_ns": 318684858782,
+            "sim_time_ns": 25725000000,
+            "src": "esc",
+            "event": "MODE",
+            "from": "SAFE",
+            "to": "GUEST",
+            "reason": "handback_in_air",
+            "fault_id": null,
+            "tier": null
+          }
+        ]
+      }
+    },
+    "4": {
+      "title": "stall -> bite",
+      "result": "pass",
+      "checks": {
+        "STALL_BEGIN_seen_at_the_host_before_the_WATCHDOG": true,
+        "QMP_WATCHDOG_0_8_to_1_5_s_after_the_stall_command_host": true,
+        "ESC_SAFE_reason_qmp_watchdog_by_entry_or_upgrade_0_to_300_ms_after_the_event_host": true,
+        "QMP_RESET_follows_the_WATCHDOG": true
+      },
+      "key_lines": [
+        "{\"src\":\"seu-inject\",\"event\":\"STALL_BEGIN\",\"fault_id\":103,\"tier\":3,\"duration_ms\":3000,\"prio\":253,\"ncpu\":2,\"t_mono_ns\":330381908893,\"t_guest_ns\":59750173624,\"t_guest_host_ns\":330382034425,\"sim_time_ns\":37422000000,\"via\":\"evring\"}",
+        "{\"t_mono_ns\":331365902851,\"src\":\"qmp\",\"event\":\"WATCHDOG\",\"fault_id\":null,\"tier\":3,\"data\":{\"action\":\"reset\"},\"qemu_ts\":1796842220.049531,\"sim_time_ns\":38406000000}",
+        "{\"t_mono_ns\":331373896599,\"src\":\"qmp\",\"event\":\"RESET\",\"fault_id\":null,\"tier\":null,\"data\":{\"guest\":true,\"reason\":\"guest-reset\"},\"qemu_ts\":1796842220.057767,\"sim_time_ns\":38414000000}",
+        "{\"t_mono_ns\":331365956574,\"sim_time_ns\":38406000000,\"src\":\"esc\",\"event\":\"SAFE_UPGRADED\",\"from_reason\":\"esc_cmd_stale\",\"reason\":\"qmp_watchdog\",\"fault_id\":null,\"tier\":3}"
+      ],
+      "measured": {
+        "stall_command_to_QMP_WATCHDOG_ms_host": 997.46,
+        "stall_command_to_STALL_BEGIN_ms_host_read_time": 13.466,
+        "STALL_BEGIN_to_QMP_WATCHDOG_ms_guest_to_host_via_sync": 983.868,
+        "STALL_BEGIN_to_QMP_WATCHDOG_ms_host_read_times": 983.994,
+        "stall_command_to_first_ESC_SAFE_ms_host": 313.422,
+        "first_ESC_SAFE_reason": "esc_cmd_stale",
+        "qmp_watchdog_reason_came_by": "upgrade",
+        "QMP_WATCHDOG_to_the_ESC_qmp_watchdog_record_ms_host": 0.054,
+        "QMP_WATCHDOG_to_RESET_ms_host": 7.994
+      },
+      "t_stall_command_host_ns": 330368442771,
+      "outputs": {
+        "command": "./seu-inject stall -d 3000 -i 103 > /tmp/stall.out 2>&1 &",
+        "host_log_records": [
+          {
+            "src": "seu-inject",
+            "event": "STALL_BEGIN",
+            "fault_id": 103,
+            "tier": 3,
+            "duration_ms": 3000,
+            "prio": 253,
+            "ncpu": 2,
+            "t_mono_ns": 330381908893,
+            "t_guest_ns": 59750173624,
+            "t_guest_host_ns": 330382034425,
+            "sim_time_ns": 37422000000,
+            "via": "evring"
+          },
+          {
+            "t_mono_ns": 330681864804,
+            "sim_time_ns": 37722000000,
+            "src": "esc",
+            "event": "MODE",
+            "from": "GUEST",
+            "to": "SAFE",
+            "reason": "esc_cmd_stale",
+            "fault_id": null,
+            "tier": null,
+            "last_fresh_sim_ns": 37422000000
+          },
+          {
+            "t_mono_ns": 331365902851,
+            "src": "qmp",
+            "event": "WATCHDOG",
+            "fault_id": null,
+            "tier": 3,
+            "data": {
+              "action": "reset"
+            },
+            "qemu_ts": 1796842220.049531,
+            "sim_time_ns": 38406000000
+          },
+          {
+            "t_mono_ns": 331365956574,
+            "sim_time_ns": 38406000000,
+            "src": "esc",
+            "event": "SAFE_UPGRADED",
+            "from_reason": "esc_cmd_stale",
+            "reason": "qmp_watchdog",
+            "fault_id": null,
+            "tier": 3
+          },
+          {
+            "t_mono_ns": 331373896599,
+            "src": "qmp",
+            "event": "RESET",
+            "fault_id": null,
+            "tier": null,
+            "data": {
+              "guest": true,
+              "reason": "guest-reset"
+            },
+            "qemu_ts": 1796842220.057767,
+            "sim_time_ns": 38414000000
+          },
+          {
+            "t_mono_ns": 331379875772,
+            "src": "qmp",
+            "event": "RESET",
+            "fault_id": null,
+            "tier": null,
+            "data": {
+              "guest": true,
+              "reason": "guest-reset"
+            },
+            "qemu_ts": 1796842220.063756,
+            "sim_time_ns": 38420000000
+          }
+        ]
+      }
+    },
+    "5": {
+      "title": "safe descent",
+      "result": "pass",
+      "checks": {
+        "ESC_LANDED_reason_safe_descent_landed": true,
+        "ESC_LANDED_within_30_s_of_the_bite_host": true,
+        "unsafe_cmds_stays_0": true,
+        "no_hand_back_in_the_air": true,
+        "tilt_below_20_deg_during_the_descent": true
+      },
+      "key_lines": [
+        "{\"t_mono_ns\":334669970530,\"sim_time_ns\":41711000000,\"src\":\"esc\",\"event\":\"MODE\",\"from\":\"SAFE\",\"to\":\"LANDED\",\"reason\":\"safe_descent_landed\",\"fault_id\":null,\"tier\":null}",
+        "{\"t_mono_ns\":334466195649,\"sim_time_ns\":41504000000,\"src\":\"safe-descent\",\"event\":\"TOUCHDOWN\",\"fault_id\":null,\"tier\":null,\"sim_time_s\":41.504,\"vz_mps\":0.140032,\"tilt_deg\":0.0,\"crashed\":false}"
+      ],
+      "measured": {
+        "QMP_WATCHDOG_to_LANDED_s_host": 3.304068,
+        "descent_from_ESC_SAFE_t_host_ns": 330681864804,
+        "LANDED_t_host_ns": 334669970530,
+        "stats_records": 48,
+        "touchdown": {
+          "t_mono_ns": 334466195649,
+          "sim_time_ns": 41504000000,
+          "src": "safe-descent",
+          "event": "TOUCHDOWN",
+          "fault_id": null,
+          "tier": null,
+          "sim_time_s": 41.504,
+          "vz_mps": 0.140032,
+          "tilt_deg": 0.0,
+          "crashed": false
+        }
+      },
+      "measured_after_the_run": {
+        "descent_max_tilt_deg": 1.4787793334710982e-06,
+        "descent_samples": 199
+      },
+      "outputs": {
+        "host_log_records": [
+          {
+            "src": "seu-inject",
+            "event": "STALL_BEGIN",
+            "fault_id": 103,
+            "tier": 3,
+            "duration_ms": 3000,
+            "prio": 253,
+            "ncpu": 2,
+            "t_mono_ns": 330381908893,
+            "t_guest_ns": 59750173624,
+            "t_guest_host_ns": 330382034425,
+            "sim_time_ns": 37422000000,
+            "via": "evring"
+          },
+          {
+            "t_mono_ns": 330681864804,
+            "sim_time_ns": 37722000000,
+            "src": "esc",
+            "event": "MODE",
+            "from": "GUEST",
+            "to": "SAFE",
+            "reason": "esc_cmd_stale",
+            "fault_id": null,
+            "tier": null,
+            "last_fresh_sim_ns": 37422000000
+          },
+          {
+            "t_mono_ns": 331365902851,
+            "src": "qmp",
+            "event": "WATCHDOG",
+            "fault_id": null,
+            "tier": 3,
+            "data": {
+              "action": "reset"
+            },
+            "qemu_ts": 1796842220.049531,
+            "sim_time_ns": 38406000000
+          },
+          {
+            "t_mono_ns": 331365956574,
+            "sim_time_ns": 38406000000,
+            "src": "esc",
+            "event": "SAFE_UPGRADED",
+            "from_reason": "esc_cmd_stale",
+            "reason": "qmp_watchdog",
+            "fault_id": null,
+            "tier": 3
+          },
+          {
+            "t_mono_ns": 331373896599,
+            "src": "qmp",
+            "event": "RESET",
+            "fault_id": null,
+            "tier": null,
+            "data": {
+              "guest": true,
+              "reason": "guest-reset"
+            },
+            "qemu_ts": 1796842220.057767,
+            "sim_time_ns": 38414000000
+          },
+          {
+            "t_mono_ns": 331379875772,
+            "src": "qmp",
+            "event": "RESET",
+            "fault_id": null,
+            "tier": null,
+            "data": {
+              "guest": true,
+              "reason": "guest-reset"
+            },
+            "qemu_ts": 1796842220.063756,
+            "sim_time_ns": 38420000000
+          },
+          {
+            "t_mono_ns": 334466195649,
+            "sim_time_ns": 41504000000,
+            "src": "safe-descent",
+            "event": "TOUCHDOWN",
+            "fault_id": null,
+            "tier": null,
+            "sim_time_s": 41.504,
+            "vz_mps": 0.140032,
+            "tilt_deg": 0.0,
+            "crashed": false
+          },
+          {
+            "t_mono_ns": 334669970530,
+            "sim_time_ns": 41711000000,
+            "src": "esc",
+            "event": "MODE",
+            "from": "SAFE",
+            "to": "LANDED",
+            "reason": "safe_descent_landed",
+            "fault_id": null,
+            "tier": null
+          }
+        ]
+      }
+    },
+    "6": {
+      "title": "reboot, last reset: WATCHDOG",
+      "result": "pass",
+      "checks": {
+        "the_guest_booted_again_after_the_reset": true,
+        "kicker_BOOT_CAUSE_WATCHDOG_raw_0x1200": true,
+        "kicker_SAFE_REQ_INIT_ok": true,
+        "kicker_WDT_ARMED_ok_armed_1": true,
+        "flightctl_HAM_SETUP_ok": true,
+        "flightctl_KICKER_CONNECTED_hello_true": true,
+        "dashboard_reset_banner_shows_WATCHDOG_from_the_event_log": true
+      },
+      "key_lines": [
+        "{\"src\":\"kicker\",\"event\":\"BOOT_CAUSE\",\"fault_id\":null,\"tier\":null,\"cause\":\"WATCHDOG\",\"raw\":4608,\"t_mono_ns\":354431896343,\"t_guest_ns\":22973193606,\"t_guest_host_ns\":354432036721,\"sim_time_ns\":61472000000,\"via\":\"evring\"}",
+        "{\"src\":\"kicker\",\"event\":\"SAFE_REQ_INIT\",\"fault_id\":null,\"tier\":null,\"was\":null,\"ok\":true,\"errno\":0,\"t_mono_ns\":354431965992,\"t_guest_ns\":22973302959,\"t_guest_host_ns\":354432146074,\"sim_time_ns\":61472000000,\"via\":\"evring\"}",
+        "{\"src\":\"kicker\",\"event\":\"WDT_ARMED\",\"fault_id\":null,\"tier\":null,\"ok\":true,\"armed\":1,\"stage1_ns\":500000640,\"stage2_ns\":500000640,\"set_errno\":0,\"en_errno\":0,\"status_errno\":0,\"t_mono_ns\":355132877400,\"t_guest_ns\":23674569158,\"t_guest_host_ns\":355133355987,\"sim_time_ns\":62173000000,\"via\":\"evring\"}",
+        "{\"src\":\"flightctl\",\"event\":\"HAM_SETUP\",\"fault_id\":null,\"tier\":null,\"ok\":true,\"attach_errno\":0,\"reattached\":false,\"death_cond\":\"added\",\"restart_action\":\"added\",\"hb_cond\":\"added\",\"kill_action\":\"added\",\"errno\":0,\"line_len\":45,\"t_mono_ns\":355131899036,\"t_guest_ns\":23673430459,\"t_guest_host_ns\":355132260892,\"sim_time_ns\":62172000000,\"via\":\"evring\"}",
+        "{\"src\":\"flightctl\",\"event\":\"KICKER_CONNECTED\",\"fault_id\":null,\"tier\":null,\"hello\":true,\"t_mono_ns\":355131953993,\"t_guest_ns\":23673608503,\"t_guest_host_ns\":355132438936,\"sim_time_ns\":62172000000,\"via\":\"evring\"}"
+      ],
+      "measured": {
+        "RESET_to_kicker_BOOT_CAUSE_ms_host": 23058.0,
+        "flags_word_in_shm_after_the_ESC_re_armed": 0
+      },
+      "wdt_boot_cause_from_the_driver": {
+        "t_mono_ns": 21367208522,
+        "src": "wdt-i6300esb",
+        "event": "boot_cause",
+        "boot_cause": "WATCHDOG",
+        "boot_raw": "0x1200"
+      },
+      "measured_after_the_run": {
+        "dashboard_reset_banner": {
+          "after_the_QMP_WATCHDOG": {
+            "kind": "WATCHDOG",
+            "src": "qmp",
+            "host_emulation": false,
+            "sim_time_ns": 38406000000,
+            "sim_time_s": 38.406,
+            "tier": 3,
+            "fault_id": null,
+            "data": {
+              "action": "reset"
+            }
+          },
+          "final": {
+            "kind": "BOOT_CAUSE",
+            "src": "kicker",
+            "host_emulation": false,
+            "sim_time_ns": 61472000000,
+            "sim_time_s": 61.472,
+            "tier": null,
+            "fault_id": null,
+            "data": {
+              "fault_id": null,
+              "tier": null,
+              "cause": "WATCHDOG",
+              "raw": 4608,
+              "t_guest_ns": 22973193606,
+              "t_guest_host_ns": 354432036721,
+              "via": "evring"
+            }
+          }
+        }
+      },
+      "outputs": {
+        "setup_console": "./wdt-i6300esb -v -u 1001 -g 1001 &\n[1] 307202\n# echo @@END@@$?\n@@END@@0\n# {\"t_mono_ns\":21366831639,\"src\":\"wdt-i6300esb\",\"event\":\"start\",\"path\":\"/dev/wdt0\",\"pci\":\"0:5.0\",\"bar0_phys\":\"0xfebd6000\",\"ecam_ok\":1,\"uid\":1001,\"gid\":1001,\"mode\":\"0600\"}\n{\"t_mono_ns\":21367208522,\"src\":\"wdt-i6300esb\",\"event\":\"boot_cause\",\"boot_cause\":\"WATCHDOG\",\"boot_raw\":\"0x1200\"}\n./devp-ivshmem -v -g 1000 &\n[2] 311314\n# echo @@END@@$?\n@@END@@0\n# {\"t_mono_ns\":21464405394,\"src\":\"devp-ivshmem\",\"event\":\"start\",\"path\":\"/dev/tether0\",\"pci\":\"0:6.0\",\"ivpos\":0,\"bar0_phys\":\"0xfebd7000\",\"bar2_phys\":\"0xfe000000\",\"bar2_len\":69640,\"prio\":50,\"uid\":0,\"gid\":1000,\"mode\":\"0660\"}\n{\"t_mono_ns\":21466059826,\"src\":\"devp-ivshmem\",\"event\":\"host_appeared\",\"host_present\":1,\"frames\":1}\n./ham &\n[3] 315412\n# echo @@END@@$?\n@@END@@0\n# ./kicker -u 1001 -g 1000 -c 1000 > /tmp/kicker-2.out 2>&1 &\n[4] 319510\n[3] - Done                 ./ham \n# echo @@END@@$?\n@@END@@0\n# ls -l /dev/wdt0 /dev/tether0\ncrw-rw----  1 root  qnxuser 0,   1 2026-12-09 18:50 /dev/tether0\ncrw-------  1 user1 user1   0,   1 2026-12-09 18:50 /dev/wdt0\n# echo @@END@@$?\n@@END@@0\n# ",
+        "host_log_records": [
+          {
+            "src": "kicker",
+            "event": "BOOT_CAUSE",
+            "fault_id": null,
+            "tier": null,
+            "cause": "WATCHDOG",
+            "raw": 4608,
+            "t_mono_ns": 354431896343,
+            "t_guest_ns": 22973193606,
+            "t_guest_host_ns": 354432036721,
+            "sim_time_ns": 61472000000,
+            "via": "evring"
+          },
+          {
+            "src": "kicker",
+            "event": "SAFE_REQ_INIT",
+            "fault_id": null,
+            "tier": null,
+            "was": null,
+            "ok": true,
+            "errno": 0,
+            "t_mono_ns": 354431965992,
+            "t_guest_ns": 22973302959,
+            "t_guest_host_ns": 354432146074,
+            "sim_time_ns": 61472000000,
+            "via": "evring"
+          },
+          {
+            "src": "kicker",
+            "event": "LEAST_PRIV",
+            "fault_id": null,
+            "tier": null,
+            "ok": true,
+            "io_errno": 1,
+            "t_mono_ns": 354431980586,
+            "t_guest_ns": 22973426667,
+            "t_guest_host_ns": 354432269782,
+            "sim_time_ns": 61472000000,
+            "via": "evring"
+          },
+          {
+            "src": "kicker",
+            "event": "KICKER_START",
+            "fault_id": null,
+            "tier": null,
+            "pid": 319510,
+            "uid": 1001,
+            "gid": 1000,
+            "stay_root": 0,
+            "prio": 45,
+            "kick_ms": 50,
+            "wdt_ms": 1000,
+            "beat_ms": 300,
+            "grace_ms": 286,
+            "hold_ms": 100,
+            "flag_death_ms": 300,
+            "max_rec": 3,
+            "rec_win_s": 10,
+            "client_uid": 1000,
+            "name": "tether_kicker",
+            "t_mono_ns": 354431992213,
+            "t_guest_ns": 22973458460,
+            "t_guest_host_ns": 354432301575,
+            "sim_time_ns": 61472000000,
+            "via": "evring"
+          },
+          {
+            "src": "flightctl",
+            "event": "HAM_SETUP",
+            "fault_id": null,
+            "tier": null,
+            "ok": true,
+            "attach_errno": 0,
+            "reattached": false,
+            "death_cond": "added",
+            "restart_action": "added",
+            "hb_cond": "added",
+            "kill_action": "added",
+            "errno": 0,
+            "line_len": 45,
+            "t_mono_ns": 355131899036,
+            "t_guest_ns": 23673430459,
+            "t_guest_host_ns": 355132260892,
+            "sim_time_ns": 62172000000,
+            "via": "evring"
+          },
+          {
+            "src": "flightctl",
+            "event": "LEAST_PRIV",
+            "fault_id": null,
+            "tier": null,
+            "io_errno": 1,
+            "wdt_errno": 13,
+            "ok": true,
+            "t_mono_ns": 355131936021,
+            "t_guest_ns": 23673570576,
+            "t_guest_host_ns": 355132401009,
+            "sim_time_ns": 62172000000,
+            "via": "evring"
+          },
+          {
+            "src": "kicker",
+            "event": "CTL_REGISTERED",
+            "fault_id": null,
+            "tier": null,
+            "pid": 331800,
+            "scoid": 65538,
+            "t_mono_ns": 355131946724,
+            "t_guest_ns": 23673604519,
+            "t_guest_host_ns": 355132434952,
+            "sim_time_ns": 62172000000,
+            "via": "evring"
+          },
+          {
+            "src": "flightctl",
+            "event": "KICKER_CONNECTED",
+            "fault_id": null,
+            "tier": null,
+            "hello": true,
+            "t_mono_ns": 355131953993,
+            "t_guest_ns": 23673608503,
+            "t_guest_host_ns": 355132438936,
+            "sim_time_ns": 62172000000,
+            "via": "evring"
+          },
+          {
+            "src": "flightctl",
+            "event": "START",
+            "fault_id": null,
+            "tier": null,
+            "pid": 331800,
+            "uid": 1000,
+            "sched": "sporadic",
+            "prio": 40,
+            "low_prio": 10,
+            "budget_us": 500,
+            "repl_us": 2000,
+            "max_repl": 32,
+            "cpu_win_ms": 1000,
+            "cpu_thr": 500,
+            "ham": 1,
+            "ham_ms": 1000,
+            "hpdl": 1,
+            "hpdh": 2,
+            "ref": [
+              0,
+              0,
+              1
+            ],
+            "yaw_deg": 0,
+            "t_mono_ns": 355131964987,
+            "t_guest_ns": 23673637577,
+            "t_guest_host_ns": 355132468010,
+            "sim_time_ns": 62172000000,
+            "via": "evring"
+          },
+          {
+            "src": "kicker",
+            "event": "WDT_ARMED",
+            "fault_id": null,
+            "tier": null,
+            "ok": true,
+            "armed": 1,
+            "stage1_ns": 500000640,
+            "stage2_ns": 500000640,
+            "set_errno": 0,
+            "en_errno": 0,
+            "status_errno": 0,
+            "t_mono_ns": 355132877400,
+            "t_guest_ns": 23674569158,
+            "t_guest_host_ns": 355133355987,
+            "sim_time_ns": 62173000000,
+            "via": "evring"
+          },
+          {
+            "src": "kicker",
+            "event": "WDT_ARM_REQ",
+            "fault_id": null,
+            "tier": null,
+            "pid": 331800,
+            "t_mono_ns": 355132894099,
+            "t_guest_ns": 23674585808,
+            "t_guest_host_ns": 355133372637,
+            "sim_time_ns": 62173000000,
+            "via": "evring"
+          },
+          {
+            "t_mono_ns": 355529858809,
+            "sim_time_ns": 62570000000,
+            "src": "esc",
+            "event": "MODE",
+            "from": "LANDED",
+            "to": "GUEST",
+            "reason": "rearmed_fresh_cmds",
+            "fault_id": null,
+            "tier": null
+          }
+        ]
+      }
+    },
+    "7": {
+      "title": "resume",
+      "result": "pass",
+      "checks": {
+        "ESC_re_armed_on_the_ground_rearmed_fresh_cmds": true,
+        "back_within_0_10_m_of_0_0_1_with_tilt_below_5_deg_within_20_s_of_the_re_arm": true
+      },
+      "key_lines": [
+        "{\"t_mono_ns\":355529858809,\"sim_time_ns\":62570000000,\"src\":\"esc\",\"event\":\"MODE\",\"from\":\"LANDED\",\"to\":\"GUEST\",\"reason\":\"rearmed_fresh_cmds\",\"fault_id\":null,\"tier\":null}"
+      ],
+      "t_re_arm_host_ns": 355529858809,
+      "measured_after_the_run": {
+        "re_arm_to_back_at_0_0_1_s_host": 1.569,
+        "pose_20_s_after_the_re_arm": {
+          "t_host_ns": 375538870086,
+          "dist_m": 0.023540751430935456,
+          "tilt_deg": 0.0,
+          "z_m": 1.0235407514309354
+        }
+      },
+      "outputs": {
+        "re_arm_record": {
+          "t_mono_ns": 355529858809,
+          "sim_time_ns": 62570000000,
+          "src": "esc",
+          "event": "MODE",
+          "from": "LANDED",
+          "to": "GUEST",
+          "reason": "rearmed_fresh_cmds",
+          "fault_id": null,
+          "tier": null
+        }
+      }
+    }
+  },
+  "setup": {
+    "setup-1": {
+      "kicker_command": "./kicker -u 1001 -g 1000 -c 1000 > /tmp/kicker-1.out 2>&1 &",
+      "console": "./wdt-i6300esb -v -u 1001 -g 1001 &\n[1] 331778\n# echo @@END@@$?\n@@END@@0\n# {\"t_mono_ns\":22426320496,\"src\":\"wdt-i6300esb\",\"event\":\"start\",\"path\":\"/dev/wdt0\",\"pci\":\"0:5.0\",\"bar0_phys\":\"0xfebd6000\",\"ecam_ok\":1,\"uid\":1001,\"gid\":1001,\"mode\":\"0600\"}\n{\"t_mono_ns\":22426729534,\"src\":\"wdt-i6300esb\",\"event\":\"boot_cause\",\"boot_cause\":\"NORMAL\",\"boot_raw\":\"0x0000\"}\n./devp-ivshmem -v -g 1000 &\n[2] 335890\n# echo @@END@@$?\n@@END@@0\n# {\"t_mono_ns\":22517213157,\"src\":\"devp-ivshmem\",\"event\":\"start\",\"path\":\"/dev/tether0\",\"pci\":\"0:6.0\",\"ivpos\":0,\"bar0_phys\":\"0xfebd7000\",\"bar2_phys\":\"0xfe000000\",\"bar2_len\":69640,\"prio\":50,\"uid\":0,\"gid\":1000,\"mode\":\"0660\"}\n{\"t_mono_ns\":22519052695,\"src\":\"devp-ivshmem\",\"event\":\"host_appeared\",\"host_present\":1,\"frames\":1}\n./ham &\n[3] 339988\n# echo @@END@@$?\n@@END@@0\n# ./kicker -u 1001 -g 1000 -c 1000 > /tmp/kicker-1.out 2>&1 &\n[4] 344086\n[3] - Done                 ./ham \n# echo @@END@@$?\n@@END@@0\n# ls -l /dev/wdt0 /dev/tether0\ncrw-rw----  1 root  qnxuser 0,   1 2026-12-09 18:49 /dev/tether0\ncrw-------  1 user1 user1   0,   1 2026-12-09 18:49 /dev/wdt0\n# echo @@END@@$?\n@@END@@0\n# ",
+      "devices": "crw-rw----  1 root  qnxuser 0,   1 2026-12-09 18:49 /dev/tether0\ncrw-------  1 user1 user1   0,   1 2026-12-09 18:49 /dev/wdt0",
+      "wdt_boot_cause": {
+        "t_mono_ns": 22426729534,
+        "src": "wdt-i6300esb",
+        "event": "boot_cause",
+        "boot_cause": "NORMAL",
+        "boot_raw": "0x0000"
+      }
+    },
+    "setup-2": {
+      "kicker_command": "./kicker -u 1001 -g 1000 -c 1000 > /tmp/kicker-2.out 2>&1 &",
+      "console": "./wdt-i6300esb -v -u 1001 -g 1001 &\n[1] 307202\n# echo @@END@@$?\n@@END@@0\n# {\"t_mono_ns\":21366831639,\"src\":\"wdt-i6300esb\",\"event\":\"start\",\"path\":\"/dev/wdt0\",\"pci\":\"0:5.0\",\"bar0_phys\":\"0xfebd6000\",\"ecam_ok\":1,\"uid\":1001,\"gid\":1001,\"mode\":\"0600\"}\n{\"t_mono_ns\":21367208522,\"src\":\"wdt-i6300esb\",\"event\":\"boot_cause\",\"boot_cause\":\"WATCHDOG\",\"boot_raw\":\"0x1200\"}\n./devp-ivshmem -v -g 1000 &\n[2] 311314\n# echo @@END@@$?\n@@END@@0\n# {\"t_mono_ns\":21464405394,\"src\":\"devp-ivshmem\",\"event\":\"start\",\"path\":\"/dev/tether0\",\"pci\":\"0:6.0\",\"ivpos\":0,\"bar0_phys\":\"0xfebd7000\",\"bar2_phys\":\"0xfe000000\",\"bar2_len\":69640,\"prio\":50,\"uid\":0,\"gid\":1000,\"mode\":\"0660\"}\n{\"t_mono_ns\":21466059826,\"src\":\"devp-ivshmem\",\"event\":\"host_appeared\",\"host_present\":1,\"frames\":1}\n./ham &\n[3] 315412\n# echo @@END@@$?\n@@END@@0\n# ./kicker -u 1001 -g 1000 -c 1000 > /tmp/kicker-2.out 2>&1 &\n[4] 319510\n[3] - Done                 ./ham \n# echo @@END@@$?\n@@END@@0\n# ls -l /dev/wdt0 /dev/tether0\ncrw-rw----  1 root  qnxuser 0,   1 2026-12-09 18:50 /dev/tether0\ncrw-------  1 user1 user1   0,   1 2026-12-09 18:50 /dev/wdt0\n# echo @@END@@$?\n@@END@@0\n# ",
+      "devices": "crw-rw----  1 root  qnxuser 0,   1 2026-12-09 18:50 /dev/tether0\ncrw-------  1 user1 user1   0,   1 2026-12-09 18:50 /dev/wdt0",
+      "wdt_boot_cause": {
+        "t_mono_ns": 21367208522,
+        "src": "wdt-i6300esb",
+        "event": "boot_cause",
+        "boot_cause": "WATCHDOG",
+        "boot_raw": "0x1200"
+      }
+    }
+  },
+  "guest": {
+    "files": "-rwxr-xr-x  1 root root  40504 2026-12-01 22:31 /system/lib/libham.so.2\n-rwxr-xr-x  1 root root  41800 2026-12-06 22:24 flightctl\n-rwxr-xr-x  1 root root 116056 2026-12-01 22:31 ham\n-rwxr-xr-x  1 root root  12552 2026-12-01 22:31 hamctrl\n-rwxr-xr-x  1 root root  27872 2026-12-06 22:24 kicker\n-rwxr-xr-x  1 root root  18792 2026-12-06 22:43 seu-inject\n-r-xr-xr-x  1 root root  25824 2026-12-01 13:38 slay\n-rwxr-xr-x  1 root root  18184 2026-12-03 23:42 wdtctl",
+    "id": "uid=0(root) gid=0(root) groups=0(root)"
+  },
+  "bites": [
+    {
+      "step": "4",
+      "t_watchdog_host_ns": 331365902851,
+      "t_reset_host_ns": 331373896599,
+      "booted_again": true
+    }
+  ],
+  "qmp_events_read_by_the_simulator": [
+    {
+      "event": "WATCHDOG",
+      "t_host_ns": 331365902851,
+      "data": {
+        "action": "reset"
+      }
+    },
+    {
+      "event": "RESET",
+      "t_host_ns": 331373896599,
+      "data": {
+        "guest": true,
+        "reason": "guest-reset"
+      }
+    },
+    {
+      "event": "RESET",
+      "t_host_ns": 331379875772,
+      "data": {
+        "guest": true,
+        "reason": "guest-reset"
+      }
+    }
+  ],
+  "simulator": {
+    "args": [
+      "--shm",
+      "/dev/shm/tether-demo",
+      "--seconds",
+      "3000.0",
+      "--publish-every",
+      "2",
+      "--pace",
+      "realtime",
+      "--qmp",
+      "unix:/tmp/tether-qmp-demo.sock",
+      "--log",
+      "<repo>/results/raw/kh-demo-qemu-3-log.jsonl",
+      "--json",
+      "<repo>/results/raw/kh-demo-qemu-3-summary.json",
+      "--record-traj",
+      "<repo>/results/raw/kh-demo-qemu-3-traj.jsonl",
+      "--record-traj-ms",
+      "20",
+      "--step-trace",
+      "<repo>/results/raw/kh-demo-qemu-3-steps.bin"
+    ],
+    "exit_status": -2,
+    "summary": {},
+    "complete_host_log": "results/raw/kh-demo-qemu-3-log.jsonl",
+    "trajectory": "results/raw/kh-demo-qemu-3-traj.jsonl"
+  },
+  "host": {
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "python": "3.12.3",
+    "cpus": 20
+  },
+  "pass": true
+}
