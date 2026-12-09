@@ -206,9 +206,9 @@ Going around the PCI server deserves a careful argument, so here is the scope:
 
 - **Only two registers.** `0x60` and `0x68` are vendor-specific registers above the standard header. The driver never writes the command register, the BARs or any capability through ECAM. Enumeration, BAR assignment and every config **read** stay with the PCI server.
 - **Only the right page.** The driver maps exactly one 4 KB page, the watchdog's own, and refuses to use it unless the IDs in it match `8086:25ab`.
-- **Only at set-up, before privileges are dropped.** <!-- DRAFT NOTE below -->
+- **Only when the kicker asks, and only the kicker can ask.** The driver writes these two registers only while handling a `WDT_SET_TIMEOUT`, `WDT_ENABLE` or `WDT_DISABLE` request on `/dev/wdt0`. Only the kicker's user can open `/dev/wdt0` (mode 0600). The driver keeps its I/O privilege for its whole life, so the protection is the device node's owner and mode, not a dropped privilege. The flight controller runs as another user and is refused both doors: `EACCES` on `/dev/wdt0` and `EPERM` on the hardware.
 
-> **DRAFT NOTE (not for publication; TETHER `docs/decisions.md` CODELAB-02):** the third bullet is the argument we want to make. The current `wdt-i6300esb` does not fully match it yet: it writes CONFIG and LOCK whenever its `WDT_SET_TIMEOUT`, `WDT_ENABLE` or `WDT_DISABLE` devctl is called, its ECAM write helpers accept any offset in the page, and it keeps the I/O privilege it took at start-up. Either the driver changes (two-offset allow-list; privileges dropped after set-up) or this bullet is reworded to describe the driver as it is.
+A stricter design writes the two registers once at start-up and then drops the I/O privilege. The catch: arming at start-up means nothing may stop the watchdog without a reboot, so the kicker has to be running within one timeout of the driver starting, or every boot ends in a bite.
 
 Negative: Don't generalise this. For any other config register, use the PCI server. The bypass exists for two registers whose emulated device only accepts exact-width writes.
 

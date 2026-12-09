@@ -171,6 +171,11 @@ The codelab draft is written in parallel by the manager session (CODELAB-02).
 - **Consequence, accepted:** arming is a 0x68 write, so the watchdog arms at driver start-up and can't be disarmed without a reboot ("nowayout" in practice, although the LOCK bit is still never set). The timeout (CONFIG at 0x60) is fixed by the start-up options. The test steps that disable or re-time the watchdog are checked and rewritten, and this is documented in the driver README and the codelab.
 - If it doesn't fit by Dec 10, the sentence is reworded to say what the driver does.
 
+**CODELAB-04 (2026-12-09, decided by Maher): CODELAB-03's fallback is taken, so the codelab sentence is reworded and the driver doesn't change.**
+- **The reworded sentence:** the driver writes 0x60/0x68 only while handling `WDT_SET_TIMEOUT` / `WDT_ENABLE` / `WDT_DISABLE`, and only the kicker's user can open `/dev/wdt0` (0600). The driver keeps its I/O privilege. The controller gets EACCES on `/dev/wdt0` and EPERM on the hardware (KH-01).
+- **Why:** Gemini's change (branch `codelab-03-driver`, host tests pass, not built with qcc, not run on QNX) arms the watchdog at driver start-up. Every boot then bites unless the kicker starts within one timeout (about 1 s). Fixing that means a new boot order, every QEMU runner changed, and the driver's 20 runs and the gate's 3 runs repeated. That didn't fit before the Dec 10 cut-off.
+- **Main keeps the driver that passed 20 of 20 and the gate.** The codelab names the stricter design and its catch.
+
 **SCHED-06 (2026-12-06, decided by Maher): the scheduling fix for `flightctl`, time-boxed to 3 h.**
 1. Prove the hypothesis first: show that the drop to priority 10 (FC-02 step 5) coincides with exhausted sporadic replenishments.
 2. Fix: raise `sched_ss_max_repl` and/or tune the replenishment period and budget; rerun all 11 FC-02 steps.
