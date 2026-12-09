@@ -12,7 +12,8 @@
 #include <stdint.h>
 #include "esb_hw.h"
 
-#define FAKE_ESB_LOG_MAX 256
+#define FAKE_ESB_LOG_MAX  256
+#define FAKE_ESB_CFG_SIZE 4096u
 
 struct fake_esb_access {
     char     kind;    /* 'r' or 'w' for MMIO, 'R' or 'W' for config space */
@@ -34,6 +35,9 @@ struct fake_esb {
     uint64_t now_ns, deadline_ns;
     unsigned bites;             /* stage-2 expiries with reboot enabled (each one resets the VM) */
     unsigned stage1_expiries;
+    unsigned cfg_writes[FAKE_ESB_CFG_SIZE]; /* config write count per offset (survives VM reset) */
+    unsigned cfg_writes_total;              /* total config writes across all offsets */
+    unsigned cfg_reads_total;               /* total config reads across all offsets */
     struct fake_esb_access log[FAKE_ESB_LOG_MAX];
     unsigned nlog;
 };

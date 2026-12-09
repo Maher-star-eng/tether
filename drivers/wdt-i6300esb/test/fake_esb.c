@@ -126,6 +126,7 @@ void fake_esb_mmio_write(struct fake_esb *f, unsigned off, unsigned width, uint3
 uint32_t fake_esb_cfg_read(struct fake_esb *f, unsigned off, unsigned width)
 {
     uint32_t v = 0;
+    f->cfg_reads_total++;
     if (off == ESB_CFG_CONFIG && width == 2) {
         v = (f->reboot_enabled ? 0u : ESB_CONFIG_NO_REBOOT) |
             (f->scale_1mhz ? ESB_CONFIG_SCALE_1MHZ : 0u) | f->int_type;
@@ -139,6 +140,10 @@ uint32_t fake_esb_cfg_read(struct fake_esb *f, unsigned off, unsigned width)
 
 void fake_esb_cfg_write(struct fake_esb *f, unsigned off, unsigned width, uint32_t val)
 {
+    f->cfg_writes_total++;
+    if (off < FAKE_ESB_CFG_SIZE) {
+        f->cfg_writes[off]++;
+    }
     log_access(f, 'W', width, off, val);
     if (off == ESB_CFG_CONFIG && width == 2) {
         f->reboot_enabled = (val & ESB_CONFIG_NO_REBOOT) == 0;

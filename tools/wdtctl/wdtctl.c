@@ -237,7 +237,11 @@ static int cmd_run(int argc, char **argv)
         return 1;
     }
 
-    /* Enable if not already armed, so `set` + `run` and `set` + `enable` + `run` both work. */
+    /*
+     * Verify armed (WDT_ENABLE is a no-op when armed at start-up, EPERM if started with -n),
+     * then kick immediately and every kick_ms for dur_s seconds. Because WDT_DISABLE is refused
+     * with EPERM ("nowayout in practice", CODELAB-03), run leaves the watchdog armed on exit.
+     */
     struct wdt_status st;
     memset(&st, 0, sizeof st);
     int err = devctl(fd, WDT_GET_STATUS, &st, sizeof st, NULL);
@@ -258,7 +262,6 @@ static int cmd_run(int argc, char **argv)
     uint64_t end = mono_ns() + dur_s * 1000000000ull;
     uint64_t kicks = 0;
     while (mono_ns() < end) {
-        sleep_ns(kick_ms * 1000000ull);
         err = devctl(fd, WDT_KICK, NULL, 0, NULL);
         if (err != EOK) {
             (void)close(fd);
@@ -266,15 +269,11 @@ static int cmd_run(int argc, char **argv)
             return 1;
         }
         kicks++;
+        sleep_ns(kick_ms * 1000000ull);
     }
 
-    err = devctl(fd, WDT_DISABLE, NULL, 0, NULL);
     (void)close(fd);
-    if (err != EOK) {
-        emit_error("disable", err);
-        return 1;
-    }
-    printf("{\"t_mono_ns\":%" PRIu64 ",\"src\":\"wdtctl\",\"event\":\"disarmed\","
+    printf("{\"t_mono_ns\":%" PRIu64 ",\"src\":\"wdtctl\",\"event\":\"run_done\","
            "\"kicks\":%" PRIu64 ",\"kick_ms\":%" PRIu64 ",\"duration_s\":%" PRIu64 "}\n",
            mono_ns(), kicks, kick_ms, dur_s);
     fflush(stdout);
@@ -287,10 +286,21 @@ static int cmd_bite(void)
     if (fd < 0) {
         return 1;
     }
+    /*
+     * WDT_ENABLE verifies the driver is armed (no-op when armed at start-up; EPERM if started
+     * with -n). One WDT_KICK right before printing "armed" resets stage 1 so the time from the
+     * "armed" line to the QMP WATCHDOG event spans a full stage1 + stage2 window.
+     */
     int err = devctl(fd, WDT_ENABLE, NULL, 0, NULL);
     if (err != EOK) {
         (void)close(fd);
         emit_error("enable", err);
+        return 1;
+    }
+    err = devctl(fd, WDT_KICK, NULL, 0, NULL);
+    if (err != EOK) {
+        (void)close(fd);
+        emit_error("kick", err);
         return 1;
     }
     printf("{\"t_mono_ns\":%" PRIu64 ",\"src\":\"wdtctl\",\"event\":\"armed\"}\n", mono_ns());

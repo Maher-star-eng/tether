@@ -82,6 +82,9 @@ static void test_exact_sequences(void)
     CHECK(f.log[f.nlog - 1].kind == 'W' && f.log[f.nlog - 1].width == 1 &&
           f.log[f.nlog - 1].off == 0x68 && f.log[f.nlog - 1].val == 0x02);
     CHECK(f.enabled && !f.locked);
+    CHECK(f.cfg_writes[ESB_CFG_CONFIG] == 1u);
+    CHECK(f.cfg_writes[ESB_CFG_LOCK] == 1u);
+    CHECK(f.cfg_writes_total == 2u);
 
     t.preload1 = 0;
     CHECK(esb_set_timing(&io, &t) == -EINVAL);

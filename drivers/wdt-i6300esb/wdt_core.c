@@ -9,10 +9,29 @@
 #include <string.h>
 
 int wdt_core_init(struct wdt_core *c, const struct esb_io *io,
+                  const struct wdt_core_cfg *cfg,
                   uint64_t (*now_ns)(void *ctx), void *clk_ctx)
 {
     if (c == NULL || io == NULL || now_ns == NULL) {
         return -EINVAL;
+    }
+
+    int arm = 1;
+    uint64_t s1_us = WDT_DEFAULT_STAGE_US;
+    uint64_t s2_us = WDT_DEFAULT_STAGE_US;
+    if (cfg != NULL) {
+        arm = cfg->arm ? 1 : 0;
+        s1_us = cfg->stage1_us;
+        s2_us = cfg->stage2_us;
+    }
+
+    struct esb_timing tm;
+    memset(&tm, 0, sizeof tm);
+    if (arm) {
+        int rc = esb_compute_timing(s1_us, s2_us, &tm);
+        if (rc != 0) {
+            return rc; /* -EINVAL with zero hardware accesses */
+        }
     }
 
     memset(c, 0, sizeof *c);
@@ -21,18 +40,47 @@ int wdt_core_init(struct wdt_core *c, const struct esb_io *io,
     c->clk_ctx = clk_ctx;
 
     /*
-     * Capture the previous-reboot flag once and clear it in hardware. The flag survives VM
-     * resets (QEMU-WDT-08), so clearing it now keeps the next boot's report honest while
-     * every client of this driver instance sees the cached boot cause.
+     * Capture the previous-reboot flag once via BAR0 MMIO 0x0c and clear it in hardware. The flag
+     * survives VM resets (QEMU-WDT-08), so clearing it now keeps the next boot's report honest
+     * while every client of this driver instance sees the cached boot cause.
      */
     esb_read_boot_cause(io, &c->boot_by_watchdog, &c->boot_raw);
     esb_clear_boot_cause(io);
 
+    if (!arm) {
+        c->armed = 0;
+        c->timing_set = 0;
+        return 0;
+    }
+
     /*
-     * Do not alter hardware enable state at start-up. armed = 0 means "as far as this
-     * instance knows" (a restarted driver reports armed = 0 even if hardware is counting).
+     * Start-up hardware arming sequence (CODELAB-03), before permissions are dropped:
+     *   1. esb_set_timing(): ONE 16-bit config write to 0x60 (clock scale + reboot enabled +
+     *      stage-1 interrupt disabled), then BAR0 MMIO unlock + preload1 (0x00) and unlock +
+     *      preload2 (0x04).
+     *   2. esb_enable(): ONE 8-bit config write to 0x68 setting ONLY ESB_LOCK_ENABLE (bit 1),
+     *      never ESB_LOCK_LOCKED (bit 0) and never ESB_LOCK_FREERUN (bit 2).
+     * No PCI config register is ever touched again after this function returns.
      */
-    c->armed = 0;
+    int rc = esb_set_timing(io, &tm);
+    if (rc != 0) {
+        return rc;
+    }
+    rc = esb_enable(io);
+    if (rc != 0) {
+        return rc;
+    }
+
+    c->timing = tm;
+    c->stage1_us = s1_us;
+    c->stage2_us = s2_us;
+    c->stage1_ns = esb_preload_to_ns(tm.preload1, tm.scale);
+    c->stage2_ns = esb_preload_to_ns(tm.preload2, tm.scale);
+    c->timing_set = 1;
+    c->armed = 1;
+    c->armed_at_ns = c->now_ns(c->clk_ctx);
+    c->last_log_ns = 0u;
+    c->kicks_at_last_log = 0u;
     return 0;
 }
 
@@ -46,25 +94,20 @@ int wdt_core_set_timeout(struct wdt_core *c, uint64_t stage1_us, uint64_t stage2
     struct esb_timing tm;
     int rc = esb_compute_timing(stage1_us, stage2_us, &tm);
     if (rc != 0) {
-        return rc;   /* -EINVAL with no device access */
+        return rc; /* -EINVAL with no device access */
     }
 
-    rc = esb_set_timing(c->io, &tm);
-    if (rc != 0) {
-        return rc;
+    if (!c->armed || !c->timing_set ||
+        stage1_us != c->stage1_us || stage2_us != c->stage2_us) {
+        return -EPERM; /* re-timing after start-up requires a driver restart */
     }
-
-    c->timing = tm;
-    c->stage1_ns = esb_preload_to_ns(tm.preload1, tm.scale);
-    c->stage2_ns = esb_preload_to_ns(tm.preload2, tm.scale);
-    c->timing_set = 1;
 
     if (out != NULL) {
-        out->stage1_us = stage1_us;
-        out->stage2_us = stage2_us;
+        out->stage1_us = c->stage1_us;
+        out->stage2_us = c->stage2_us;
         out->stage1_ns = c->stage1_ns;
         out->stage2_ns = c->stage2_ns;
-        out->scale = (tm.scale == ESB_SCALE_1MHZ) ? WDT_SCALE_1MHZ : WDT_SCALE_1KHZ;
+        out->scale = (c->timing.scale == ESB_SCALE_1MHZ) ? WDT_SCALE_1MHZ : WDT_SCALE_1KHZ;
         out->reserved = 0u;
     }
     return 0;
@@ -72,20 +115,12 @@ int wdt_core_set_timeout(struct wdt_core *c, uint64_t stage1_us, uint64_t stage2
 
 int wdt_core_enable(struct wdt_core *c)
 {
-    if (c == NULL || c->io == NULL || !c->timing_set) {
+    if (c == NULL || c->io == NULL) {
         return -EINVAL;
     }
-
-    int rc = esb_enable(c->io);
-    if (rc != 0) {
-        return rc;
+    if (!c->armed) {
+        return -EPERM;
     }
-
-    c->armed = 1;
-    c->armed_at_ns = c->now_ns(c->clk_ctx);
-    /* Reset the kick-log rate limiter so the first kick after enable is always logged. */
-    c->last_log_ns = 0u;
-    c->kicks_at_last_log = 0u;
     return 0;
 }
 
@@ -94,14 +129,7 @@ int wdt_core_disable(struct wdt_core *c)
     if (c == NULL || c->io == NULL) {
         return -EINVAL;
     }
-
-    int rc = esb_disable(c->io);
-    if (rc != 0) {
-        return rc;
-    }
-
-    c->armed = 0;
-    return 0;
+    return -EPERM;
 }
 
 int wdt_core_kick(struct wdt_core *c, int *log_it)
@@ -110,7 +138,7 @@ int wdt_core_kick(struct wdt_core *c, int *log_it)
         return -EINVAL;
     }
 
-    /* Always kick hardware, even if armed == 0 (harmless when disabled; safe after restart). */
+    /* Always kick hardware via BAR0 MMIO, even if armed == 0 (safe after an unarmed restart). */
     esb_kick(c->io);
 
     uint64_t now = c->now_ns(c->clk_ctx);
@@ -118,8 +146,8 @@ int wdt_core_kick(struct wdt_core *c, int *log_it)
     c->last_kick_ns = now;
 
     /*
-     * kicks_at_last_log == 0u marks "no kick logged since init/enable", which works even when
-     * now == 0 (e.g. at virtual clock origin in host tests). After the first kick, kicks is >= 1.
+     * kicks_at_last_log == 0u marks "no kick logged since init", which works even when now == 0
+     * (e.g. at virtual clock origin in host tests). After the first kick, kicks is >= 1.
      */
     int should_log = 0;
     if (c->kicks_at_last_log == 0u ||
