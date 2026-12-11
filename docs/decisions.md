@@ -171,6 +171,15 @@ The codelab draft is written in parallel by the manager session (CODELAB-02).
 - **Consequence, accepted:** arming is a 0x68 write, so the watchdog arms at driver start-up and can't be disarmed without a reboot ("nowayout" in practice, although the LOCK bit is still never set). The timeout (CONFIG at 0x60) is fixed by the start-up options. The test steps that disable or re-time the watchdog are checked and rewritten, and this is documented in the driver README and the codelab.
 - If it doesn't fit by Dec 10, the sentence is reworded to say what the driver does.
 
+**SOFIE-02 (2026-12-11, decided by Maher): SOFIE is back in scope, and nothing is dropped.** This replaces the Dec 9 no-go in `docs/gates/2026-12-08.md`, which applied the CLAUDE.md §8 "Dec 8" rule to the gate passing on Dec 9. CLAUDE.md §8's own rules still hold:
+- the pre-check comes first: a SOFIE header for a dummy 8→16→1 MLP has no `SOFIE_common.hxx` and compiles with `qcc` for x86_64 QNX against our own `sgemm_`;
+- 4–5 h time-box for the build;
+- kill it, and drop it silently, if the header doesn't build on QNX within 2 h or AUC < 0.7;
+- advisory only: dashboard display, **never actuates**; the watchdog alone decides;
+- report precision, recall and median lead time over the watchdog on a held-out campaign, and inference time from a per-thread CPU clock;
+- training data: the campaign logs (`FEATURES` events, CLAUDE.md §5.8), split by fault, never by time window.
+`tether-latency` and the 30-minute fault-free flight also stay in.
+
 **CAMP-01 (2026-12-11, Claude; Maher: "run the whole without cut"): the fault campaign, CLAUDE.md §8. Rules fixed before the run.**
 - **Runner and results:** `tools/campaign/run_campaign_qemu.py`, reusing the DEMO-01 runner's plumbing; result `results/campaign-1000.json` plus one JSONL per fault. QEMU/KVM nested in WSL2. CLOCK-01, EVID-02 and PAUSE-01 apply.
 - **1,000 faults, 4 classes, 250 each, in a seeded random order** (the seed is recorded):
