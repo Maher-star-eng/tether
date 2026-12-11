@@ -190,6 +190,23 @@ The codelab draft is written in parallel by the manager session (CODELAB-02).
 - **Reported per tier:** n, p50, p99 and max for each endpoint; outcome counts; for each class, the rule-of-three 95 % upper bound on the failure rate (3/n when there are 0 failures, otherwise the exact count); tier-1/2 faults that escalated to a bite (target 0); VM stalls; guest pauses.
 - **A fault "fails"** when its expected outcome isn't met within 30 s (tiers 1–2) or 120 s (tier 3). Failures are counted and kept, never retried or dropped. The campaign stops early only if the guest doesn't come back within 300 s.
 
+**CAMP-01 result (2026-12-11, Claude): 1,000 of 1,000 faults passed.** `results/campaign-1000.json`, seed 42, runner at `11568f4`, one session, 12,340 s from the first fault to the last. QEMU/KVM nested in WSL2: compare these numbers, don't read them as absolute. All times are ms on the host monotonic clock (CAMP-01 endpoints), nearest-rank percentiles.
+
+| Tier (n) | Detection p50 / p99 / max | Reaction p50 / p99 / max | Recovery p50 / p99 / max |
+|---|---|---|---|
+| 1, crash (250) | 32.7 / 41.0 / 43.7 | no SAFE needed (250) | 137.0 / 162.0 / 165.0 |
+| 2, hang and overrun (500) | 393.7 / 1680.8 / 1726.0 | -1.0 / -0.05 / -0.03 | 150.0 / 163.9 / 166.0 |
+| 3, stall (250) | 985.5 / 1035.3 / 1070.6 | 0.02 / 0.05 / 0.07 | 25482 / 26971 / 27376 |
+
+- **Tier 2 by class, detection p50 / max:** hang 334.2 / 393.7; overrun 1210.5 / 1726.0.
+- **Negative reaction** is signed and expected for tier 2: the ESC entered SAFE before the kicker logged the detection.
+- **Failures:** 0 in each class of 250, so the rule-of-three 95 % upper bound on the failure rate is 1.2 % per class.
+- **Tier-1/2 escalations to a bite:** 0 (target 0). Interrupted observations: 0.
+- **VM stalls over 100 ms (EVID-02):** none flagged.
+- **Gaps of 5 host steps or more (PAUSE-01):** 765 `fault_gap`, 252 `bite_reboot`, 186 `guest_pause` (the longest 31 steps).
+- **PC power:** the laptop entered Modern Standby once, from 14:01:52 to 14:01:55 UTC (3.4 s, screen off, no sleep state; Windows System log), with the plugged-in sleep timeout still at 5 minutes. No fault failed and no VM stall was flagged. A keep-awake process was added after it; no further standby event.
+- The per-fault journal (`results/raw/campaign-42.jsonl`) is kept locally and not committed.
+
 **CODELAB-04 (2026-12-09, decided by Maher): CODELAB-03's fallback is taken, so the codelab sentence is reworded and the driver doesn't change.**
 - **The reworded sentence:** the driver writes 0x60/0x68 only while handling `WDT_SET_TIMEOUT` / `WDT_ENABLE` / `WDT_DISABLE`, and only the kicker's user can open `/dev/wdt0` (0600). The driver keeps its I/O privilege. The controller gets EACCES on `/dev/wdt0` and EPERM on the hardware (KH-01).
 - **Why:** Gemini's change (branch `codelab-03-driver`, host tests pass, not built with qcc, not run on QNX) arms the watchdog at driver start-up. Every boot then bites unless the kicker starts within one timeout (about 1 s). Fixing that means a new boot order, every QEMU runner changed, and the driver's 20 runs and the gate's 3 runs repeated. That didn't fit before the Dec 10 cut-off.
