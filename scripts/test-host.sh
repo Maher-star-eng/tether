@@ -55,7 +55,7 @@ K="$REPO/apps/kicker"
 "$OUT/test_kicker_core"
 
 # host/sim, tools/ftti, and tools/video (renderer/e2e) use mujoco when installed; tests skip cleanly without it.
-for d in host/qmp host/bridge host/dashboard tools/killtest host/sim tools/ftti tools/video tools/demo; do
+for d in host/qmp host/bridge host/dashboard tools/killtest host/sim tools/ftti tools/video tools/demo tools/campaign tools/flight30 tools/latency; do
     echo "== Python: $d"
     (cd "$REPO/$d" && "$PY" -m unittest discover -v -s . -p "test_*.py")
 done
