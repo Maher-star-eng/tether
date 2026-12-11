@@ -2,6 +2,8 @@
 # Copyright 2026 The TETHER authors. SPDX-License-Identifier: Apache-2.0
 import json
 import io
+import mmap
+import sys
 import tempfile
 import threading
 import unittest
@@ -393,6 +395,38 @@ class ResultsFiles(unittest.TestCase):
             self.assertEqual(vm.call_count, 2)
             self.assertEqual(versions.call_count, 2)
             self.assertEqual(len((results / "raw/campaign-12.jsonl").read_bytes().splitlines()), 4)
+
+class SimulatorShutdown(unittest.TestCase):
+    def test_bridge_views_are_released_before_the_shared_memory_closes(self):
+        closed = []
+
+        class Bridge:
+            def __init__(self, mm):
+                self.view = memoryview(mm)
+
+            def release(self):
+                self.view.release()
+                closed.append("bridge")
+
+        def open_shm_file(path):
+            f = open(path, "r+b")
+            return f, mmap.mmap(f.fileno(), 0)
+
+        def run(*_args, **_kwargs):
+            raise KeyboardInterrupt
+
+        sb = SimpleNamespace(events=[], cmd_ages=[], steps=0, _trace=[], run=run, close=lambda: None)
+        sim = SimpleNamespace(
+            open_shm_file=open_shm_file, abi=SimpleNamespace(Bridge=Bridge),
+            qmp_watch=SimpleNamespace(QmpClient=lambda s: Mock(), connect=lambda *a, **k: None),
+            plant_mod=SimpleNamespace(QuadPlant=lambda: SimpleNamespace(dt=0.002)),
+            SimBridge=lambda *a, **k: sb, STEP_TRACE_COLUMNS=())
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules, {"sim_bridge": sim}), \
+                patch.object(sys, "path", list(sys.path)):
+            shm = Path(tmp) / "shm"
+            shm.write_bytes(bytes(4096))
+            c.simulate(str(shm), "qmp", Path(tmp) / "events.jsonl", 0)
+        self.assertEqual(closed, ["bridge"])
 
 
 if __name__ == "__main__":

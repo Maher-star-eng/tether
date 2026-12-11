@@ -188,9 +188,11 @@ def simulate(shm: str, qmp: str, log: Path, parent_pid: int) -> None:
         client.handshake(timeout=5)
         stream = stack.enter_context(log.open("x", encoding="utf-8"))
         batch = io.StringIO()
+        bridge = sim.abi.Bridge(mm)
+        stack.callback(bridge.release)  # its views must go before mm.close (callbacks run last-in first)
         plant = sim.plant_mod.QuadPlant()
         period = 2 * round(plant.dt * SEC)
-        sb = sim.SimBridge(plant, sim.abi.Bridge(mm), qmp=client, publish_every=2, esc_cmd_period_ns=period,
+        sb = sim.SimBridge(plant, bridge, qmp=client, publish_every=2, esc_cmd_period_ns=period,
                            esc_arm_gap_ns=3 * period, log_file=batch, traj_file=batch, record_traj_ms=20,
                            step_trace_path=log.with_suffix(".bin"))
         stack.callback(sb.close)
