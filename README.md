@@ -1,31 +1,191 @@
 # TETHER
 
-**A real-time robot that survives its own crash.** Two new QNX 8.0 PCI drivers tie a QNX flight
-controller to a MuJoCo simulation. A hardware watchdog catches the system when the software falls.
+**A real-time robot that survives its own crash.** Two new QNX 8.0 PCI drivers tie a QNX flight controller to a MuJoCo simulation, with a hardware watchdog that catches it when the software falls.
 
-QNX Global Hackathon 2026 entry, category **Low-level Software**.
+QNX Global Hackathon 2026: **Low-level Software** (also aiming at **Best use of QNX-specific Technologies**).
 
-> **Status: work in progress.** The repository skeleton exists. The drivers are not written yet.
-> Build and run instructions will appear here once they have been run for real.
+### What happens in the demo
 
-## Layout
+1. **Fly:** `flightctl` on QNX 8.0 flies a 1.0 kg MuJoCo quadrotor in a 500 Hz closed loop over shared memory (`devp-ivshmem` → `/dev/tether0`).
+2. **Crash (tier 1):** a `SIGSEGV` in the controller; the QNX High Availability Manager (HAM) restarts it in about 12 ms, with no reboot.
+3. **Hang (tier 2):** the controller hangs; it is caught (kicker or host ESC, whichever fires first), killed, restarted by HAM, and gets control back in the air.
+4. **Whole-guest stall (tier 3):** both vCPUs are starved inside QNX (`seu-inject stall`, `STALL-01`), so `kicker` stops kicking `wdt-i6300esb` (`/dev/wdt0`). QEMU's `i6300esb` bites after about 1 s and emits a QMP `WATCHDOG` event.
+5. **Safe descent and reset:** the host ESC model lands the drone at 0.4 m/s while QEMU resets the VM.
+6. **Reboot and resume:** QNX reboots, the driver reads `0x1200` from the reload register (**last reset: WATCHDOG**), the ESC re-arms on the ground after 200 fresh valid commands, and the drone climbs back to `(0, 0, 1)` m.
 
-| Path | What it holds |
-|---|---|
-| `drivers/wdt-i6300esb/` | New QNX driver for the QEMU i6300esb watchdog → `/dev/wdt0` |
-| `drivers/devp-ivshmem/` | New QNX driver for QEMU ivshmem shared memory → `/dev/tether0` |
-| `include/` | Bridge ABI and devctl headers |
-| `apps/` | `flightctl`, `kicker`, `seu-inject` (QNX side) |
-| `ham/` | High Availability Manager configuration |
-| `host/` | MuJoCo plant, bridge, QMP listener, dashboard (Linux host side) |
-| `tools/` | Fault campaign, latency tool, PCI probe |
-| `scripts/` | Image build and QEMU launch |
-| `docs/` | Plan, decisions log with sources, gate reports |
-| `codelab/` | Step-by-step tutorial for the watchdog driver |
-| `results/` | Committed measurement results |
+---
 
-All timing numbers in this project are **QEMU/KVM numbers, not bare-metal QNX**.
+## For judges
 
-## Licence
+Run `./tether judge` on Linux or WSL2 with `gcc` and Python ≥ 3.10 (**no QNX SDP or QEMU needed**). It runs every host test and prints the committed QEMU evidence.
 
-Apache-2.0. See [LICENSE](LICENSE).
+| Claim | Evidence file | How to check |
+|---|---|---|
+| End-to-end scripted demo gate: 7/7 steps in 3 runs in a row (fly → crash → hang → stall → bite → safe descent → reboot `WATCHDOG` → resume) | `results/demo-qemu-1.json`, `-2.json`, `-3.json`, `docs/gates/2026-12-08.md` | `./tether judge` (reads the JSON) or `./tether demo` (live QNX + QEMU) |
+| `kicker` + HAM recovery, restart-storm escalation, kicker-death backstop: 9/9 steps | `results/kh-qemu.json`, `results/kh-qemu-g286.json` (`KH-01`) | `python3 apps/kicker/test/run_kh_qemu.py` |
+| 500 Hz `SCHED_SPORADIC` flight controller, replenishment proof, SEU fail-stop: 11/11 steps | `results/fc-qemu-rerun.json`, `results/fc-sched-proof.json` (`FC-02a`, `SCHED-06`) | `python3 apps/flightctl/test/run_fc_qemu.py` |
+| `wdt-i6300esb` (`/dev/wdt0`) 11-step QEMU suite: 20 of 20 unattended runs | `results/wdt-qemu-x20.json`, `results/wdt-qemu.json` (`WDT-01`, `EVID-01`) | `python3 tools/wdtctl/run_wdt_qemu.py` |
+| `devp-ivshmem` (`/dev/tether0`) 11-step QEMU suite: 20 of 20 unattended runs | `results/devp-qemu-x20.json`, `results/devp-qemu.json` (`DEVP-01`, `EVID-01`) | `python3 tools/tetherctl/run_devp_qemu.py` |
+| Least privilege: `flightctl` gets `EPERM` on `ThreadCtl(_NTO_TCTL_IO)` and `EACCES` on `/dev/wdt0` | `results/fc-qemu-rerun.json` (steps 2–3), `results/kh-qemu.json` (steps 1, 7) | `./tether judge` |
+| Host C and Python tests (1,621 C checks, 88 Python tests; 146 of 146 deliberate breakages caught) | `scripts/test-host.sh`, `docs/reports/progress-6.md` | `./tether judge` |
+| Safety analysis and MuJoCo FTTI budget (`FDTI + FRTI < FTTI`) | `docs/safety.md`, `results/ftti-sim-wind0.json`, `results/ftti-sim-wind1n.json` | `python3 tools/ftti/ftti.py` |
+| 1,000-fault campaign across 4 fault classes (`CAMP-01`) | `results/campaign-1000.json` (**results pending**) | `python3 tools/campaign/run_campaign_qemu.py` |
+| Cyclictest-style guest latency (idle / host stress / guest stress) | `results/tether-latency.json` (**results pending**) | `tools/latency/` |
+
+---
+
+## QNX technologies used
+
+| API / feature | File | Test | Trace / event |
+|---|---|---|---|
+| PCI server API (`pci_device_find`, `pci_device_attach`, `pci_device_read_ba`, `pci_device_cfg_rd*`) + `mmap_device_memory` (BAR0/BAR2 and ECAM) | `drivers/common/pcimap.c`, `drivers/wdt-i6300esb/`, `drivers/devp-ivshmem/`, `tools/probe/` | `results/env-qnx-boot.json`, `results/wdt-qemu-x20.json`, `results/devp-qemu-x20.json` | `start` (`pci`, `bar0_phys`, `bar2_phys`, `ecam_ok`) |
+| Resource managers (`resmgr_attach`, `iofunc_*`, `devctl`, unblock/close waiter cleanup) for `/dev/wdt0` (`0600`) and `/dev/tether0` (`0660`) | `drivers/wdt-i6300esb/`, `drivers/devp-ivshmem/`, `include/tether_bridge.h` | `test_wdt_core`, `test_bridge_core`, `run_wdt_qemu.py`, `run_devp_qemu.py` | `WDT_SET_TIMEOUT`, `WDT_KICK`, `WDT_GET_STATUS`, `WDT_GET_BOOT_CAUSE`; `TETHER_WAIT_FRAME`, `TETHER_PUT_CMD`, `TETHER_SET_FLAGS`, `TETHER_EVENT`, `TETHER_GET_STATS` |
+| High Availability Manager (`ham_connect`, `ham_attach_self`, `ham_condition` `CONDDEATH` / `CONDHBEATMISSEDHIGH`, `ham_action_restart`, `ham_action_execute`, `HREARMAFTERRESTART`, `ham_heartbeat`) | `apps/flightctl/flightctl_qnx.c` (`FC-03`) | `results/kh-qemu.json` (steps 1, 3–5, 8), `results/demo-qemu-1..3.json` | `HAM_SETUP`, `CTL_DIED`, respawned `START` |
+| `SCHED_SPORADIC` (`sched_ss_max_repl=32`, `sched_ss_init_budget`, `sched_ss_repl_period`) + per-thread CPU-time clock | `apps/flightctl/flightctl_qnx.c` (`FC-01`, `SCHED-06`) | `results/fc-sched-proof.json`, `results/fc-qemu-rerun.json` (steps 5, 7) | `START` (`sched:"sporadic"`), `FEATURES` (`passes_at_low_prio`, `cpu_permille`), `BUDGET_BLOWN` |
+| Process manager abilities (`procmgr_ability` deny + lock for `IO`, `MEM_PHYS`, `INTERRUPT`, `SPAWN`, `SETUID`, `SETGID`, `PRIORITY`, `PATHSPACE`; a targeted non-root `PROCMGR_AID_CONNECTION`) | `apps/flightctl/flightctl_qnx.c`, `apps/kicker/kicker_qnx.c` | `results/fc-qemu-rerun.json` (steps 2–3), `results/kh-qemu.json` (steps 1, 7) | `LEAST_PRIV` (`ok:true`, `io_errno:1`, `wdt_errno:13`) |
+| Native message passing and pulses (`name_attach`, `MsgSend`, `MsgSendPulse`, `ConnectClientInfo`, 1 ms `CLOCK_MONOTONIC` timer pulse) | `apps/flightctl/flightctl_qnx.c`, `apps/kicker/kicker_qnx.c`, `apps/seu-inject/seu_inject.c`, `drivers/devp-ivshmem/` | `test_flightctl_core`, `test_kicker_core`, `results/kh-qemu-g286.json` | `KICKER_CONNECTED`, `CTL_REGISTERED`, `FAULT_SENT`, `FAULT_RX` |
+| vCPU pinning (`ThreadCtl` `_NTO_TCTL_RUNMASK` + max-priority `SCHED_FIFO` threads) | `apps/seu-inject/seu_inject.c` (`STALL-01`) | `results/demo-qemu-1..3.json` (step 4) | `STALL_BEGIN` → QMP `WATCHDOG` |
+| System logging and kernel trace markers (`slog2`, `trace_logf`) | `drivers/wdt-i6300esb/`, `drivers/devp-ivshmem/`, `apps/flightctl/flightctl_qnx.c`, `apps/kicker/kicker_qnx.c` | `results/wdt-qemu.json` (step 11), `results/devp-qemu.json` (step 11) | `slog2info` records + `trace_logf()` events lined up with the JSONL log |
+| Security policies (`secpol`) | **Not used** (`CLAUDE.md` §9); isolation uses POSIX UIDs/GIDs, `0600`/`0660` device modes and `procmgr_ability()` | — | — |
+
+---
+
+## Architecture
+
+```mermaid
+graph LR
+  subgraph Host["Linux host (Ubuntu 24.04 on WSL2 + nested KVM)"]
+    PLANT["MuJoCo quadrotor (1 kHz)"]
+    ESC["ESC safe-state model\n(300 ms staleness + safe descent)"]
+    BRIDGE["sim_bridge (500 Hz frames\n+ event-ring reader)"]
+    QMP["QMP listener"]
+    DASH["Read-only dashboard"]
+    ORCH["Fault orchestrator"]
+    PLANT <--> ESC
+    ESC <--> BRIDGE
+    QMP -->|"QMP WATCHDOG"| ESC
+    BRIDGE --> DASH
+  end
+
+  subgraph QEMU["QEMU q35 device models"]
+    SHM[("ivshmem-plain BAR2\n(4 MiB shared memory)")]
+    HWDT["i6300esb watchdog\n(PCI 8086:25ab)"]
+  end
+
+  subgraph Guest["QNX 8.0 guest (x86_64, 2 vCPUs)"]
+    DEVP["devp-ivshmem -> /dev/tether0\n(1 ms poll pulse, 0660)"]
+    FCTL["flightctl (uid 1000)\nSCHED_SPORADIC, 500 Hz"]
+    KICK["kicker (uid 1001)\n50 ms health-gated kicks"]
+    WDTD["wdt-i6300esb -> /dev/wdt0\n(ECAM + BAR0 MMIO, 0600)"]
+    HAMD["HAM (CONDDEATH +\n1 s heartbeat backstop)"]
+    SEU["seu-inject\n(crash / hang / overrun / seu / stall)"]
+
+    DEVP <-->|"WAIT_FRAME / PUT_CMD / EVENT"| FCTL
+    FCTL -->|"health pulse"| KICK
+    KICK -->|"SET_FLAGS (safe_state_req)"| DEVP
+    KICK -->|"SIGKILL on hang/overrun"| FCTL
+    KICK -->|"WDT_KICK / BOOT_CAUSE"| WDTD
+    HAMD -->|"restart / backstop slay"| FCTL
+    SEU -->|"MsgSend / vCPU stall"| FCTL
+  end
+
+  BRIDGE <-->|"seqlock state/cmd + sync + evring"| SHM
+  SHM <--> DEVP
+  WDTD -->|"MMIO unlock + kick"| HWDT
+  HWDT -->|"stage-2 expiry"| QMP
+  HWDT -.->|"VM reset"| Guest
+  ORCH -.->|"serial / QMP"| SEU
+```
+
+### Drivers
+
+- **`wdt-i6300esb` → `/dev/wdt0` (PCI `8086:25ab`, mode `0600`):** maps the 16-byte BAR0 MMIO and the device's 4 KB ECAM page (`drivers/common/pcimap.c`), caches and clears the `0x1200` previous-reboot flag once at start-up, never sets the `LOCK` (nowayout) bit, and never disarms on exit (`WDT-01`).
+- **`devp-ivshmem` → `/dev/tether0` (PCI `1af4:1110`, mode `0660`):** maps the 256-byte BAR0 (reads `IVPOSITION`) and the 4 MiB BAR2, polls `hdr.host_seq` on a 1 ms `CLOCK_MONOTONIC` timer pulse (`GATE-01`), and exposes copy-through `devctl`s so unprivileged clients never map physical memory (`DEVP-01`).
+
+### Three recovery tiers, plus an independent host ESC
+
+- **Tier 1 (process crash / SEU fail-stop):** `flightctl` dies (`SIGSEGV`, or `SIGABRT` on a golden-copy SEU mismatch) → HAM's `CONDDEATH` restarts it in about 12 ms (`KH-01`); the host ESC holds the last valid command meanwhile.
+- **Tier 2 (hang / CPU overrun):** `kicker` sees a heartbeat older than 300 ms, or CPU use over 50 % in 1 s. It sets `safe_state_req`, sends `SIGKILL` to `flightctl`, and keeps kicking for a bounded 286 ms grace window (`HANG-01`, `THRESH-02a`) while HAM restarts `flightctl`. Control is handed back in the air after 100 consecutive fresh valid commands (200 ms) with tilt under 20° (`ESC-04`).
+- **Tier 3 (whole-guest stall / kicker death / more than 3 recoveries in 10 s / grace expiry):** kicks stop → `i6300esb` bites after about 1.0 s → QMP `WATCHDOG` locks the host ESC into a full landing (no hand-back in the air) while QEMU resets the VM → the guest reports `BOOT_CAUSE: WATCHDOG` and resumes after touchdown (`DEMO-01`, `KD-01`).
+- **Independent host ESC layer (`ESC-04`):** whatever QNX is doing, 300 ms of command silence (sim time) puts the host ESC into `SAFE` (`esc_cmd_stale`). This keeps a frozen command from flipping a disturbed quadrotor during the 1 s watchdog window.
+
+---
+
+## Results
+
+> **Timing label (`ENV-02`, `CLOCK-01`):** every guest/VM number below was measured on **QEMU/KVM nested in WSL2** (Ubuntu 24.04 on Windows 11 Hyper-V). Use them for comparison, not as bare-metal claims. Each number uses one named clock (`host`, `guest`, or `guest→host via sync`).
+
+| Metric | Measured value | Clock | Source |
+|---|---|---|---|
+| Crash / kill → HAM respawn (`START`) | p50 10.2 ms, p99 11.8 ms (n = 7); repeat p50 8.0 ms, p99 12.5 ms | guest | `results/kh-qemu.json`, `results/kh-qemu-g286.json` |
+| Crash / kill → `kicker` `RECOVERED` (includes the 100 ms hold) | p50 150.1 ms, p99 156.9 ms (n = 7); repeat p50 150.0 ms, p99 150.1 ms | guest | `results/kh-qemu.json`, `results/kh-qemu-g286.json` |
+| `kicker` post-kill grace window | 286 ms (156.9 ms p99 + 129 ms worst VM pause, rounded up) | guest | `docs/decisions.md` `THRESH-02`, `THRESH-02a` |
+| Crash injection → host detection (gate runs 1–3) | 31.0 ms, 24.0 ms, 28.0 ms | host | `results/demo-qemu-1..3.json` (step 2) |
+| Tier-2 faults that escalated to a watchdog bite | 0 of 5 (first run), 0 of 5 (286 ms grace repeat) | count | `results/kh-qemu.json`, `results/kh-qemu-g286.json` |
+| Watchdog enable → QMP `WATCHDOG` (1.0 s timeout, 20 runs) | 995.6–1009.5 ms (single-run baseline 993.9 ms) | host | `results/wdt-qemu-x20.json`, `results/wdt-qemu.json` |
+| Driver killed (`slay`) → QMP `WATCHDOG` (20 runs) | 993.7–1004.1 ms (single-run baseline 1002.0 ms) | host | `results/wdt-qemu-x20.json`, `results/wdt-qemu.json` |
+| `KICKS_WITHHELD` (more than 3 restarts) → QMP `WATCHDOG` | 978.1 ms | guest→host via sync | `results/kh-qemu.json` (step 6) |
+| Kicker killed (`KD-01`) → QMP `WATCHDOG` / ESC reaction | 1010.1 ms to `WATCHDOG`; 0.05 ms QMP → ESC `SAFE` | host | `results/kh-qemu.json` (step 9) |
+| Whole-guest stall (`STALL-01`) → QMP `WATCHDOG` | inside the 0.8–1.5 s window in 3 of 3 gate runs | host | `results/demo-qemu-1..3.json`, `docs/gates/2026-12-08.md` |
+| `devp-ivshmem` 500 Hz bridge (FIFO 50, 60 s) | 499.8 answers/s, 0.047 % missed, echo p99 2.31 ms (2.17–2.39 ms over 20 runs) | host | `results/devp-qemu.json`, `results/devp-qemu-x20.json` |
+| `SCHED_SPORADIC` low-priority passes (`-M 4` vs `-M 32`) | 10.9 % → 0.0 %; thread CPU p99 9 ‰ | guest | `results/fc-sched-proof.json` (`SCHED-06`) |
+| `flightctl` 45 s hover, lost frames (`FC-02a`, limit ≤ 1 %) | 0.07 % (16 / 22,387) unanswered; 0.03 % (12 / 44,782) ≥ 3 ms old | host | `results/fc-qemu-rerun.json` (step 4) |
+| ESC `missed_frames` (≥ 2 ms old, 1-step jitter, **reported with no limit**) | 2.90 % (1,298 / 44,782) in hover; 3,235 / 83,332, 1,723 / 83,469, 1,851 / 83,071 in gate runs 1–3 | host | `results/fc-qemu-rerun.json`, `results/demo-qemu-1..3.json` (`FC-02a`) |
+| VM stalls over 100 ms (`EVID-02`) | 0 in all counted gate, `FC-02` and `KH-01` runs (up to 129.1 ms during Windows standby in the overnight x20 batch) | host / guest | `results/demo-qemu-1..3.json`, `results/devp-qemu-x20.json` |
+| 1,000-fault campaign (`CAMP-01`) and `tether-latency` | **results pending** | — | `results/campaign-1000.json`, `results/tether-latency.json` |
+
+---
+
+## What we learned
+
+- **HAM's 1 s minimum heartbeat (`QNX-DOC-06`, `HANG-01`):** `HAMHBEATMIN` in SDP 8.0 `ha/ham.h` is 1 s. That is slower than a pushed quadrotor flips (`THRESH-01`) and too close to our 1 s watchdog. So `kicker` catches hangs at 300 ms and kills `flightctl`, and HAM's fast `CONDDEATH` path (11.8 ms p99) restarts it. HAM's heartbeat stays as a backstop.
+- **Sporadic replenishment limit (`SCHED-06`):** every blocking `devctl` (`MsgSend`) in `flightctl` schedules one sporadic replenishment. Two or more blocks per 2 ms cycle used up `sched_ss_max_repl` = 4 and dropped the thread to low priority on 10.9 % of passes, at 0.9 % CPU. Raising it to 32 cut that to 0.0 %.
+- **Exact-width config writes on `i6300esb` (`ENV-06`, `CODELAB-01`):** QEMU's `i6300esb` model only acts on exact-width config writes (16-bit at `0x60` CONFIG, 8-bit at `0x68` LOCK). In our setup the `pci_device_cfg_wr8/16` path delivered them as 4-byte writes (`results/env06-cfg-width.json`), so the watchdog never started. `wdt-i6300esb` maps the device's 4 KB ECAM page and does exact `uint16_t` and `uint8_t` stores.
+- **Virtual-clock watchdog and in-guest stalls (`STALL-01`):** QEMU's `i6300esb` runs on `QEMU_CLOCK_VIRTUAL`, so QMP `stop` pauses the watchdog together with the VM, and a host `SIGSTOP` delays the timer until resume. Whole-system stalls must be made inside QNX: `seu-inject stall` pins a max-priority `SCHED_FIFO` busy loop to every vCPU.
+- **Cross-UID pulses need `PROCMGR_AID_CONNECTION` (`KH-01` rehearsals):** after `flightctl` (uid 1000) and `kicker` (uid 1001) dropped root, `MsgSendPulse` failed with `EPERM`. `flightctl` now keeps `PROCMGR_AID_CONNECTION` (locked) in its non-root domain, while still denying `IO`, `MEM_PHYS`, `INTERRUPT` and `SPAWN`.
+- **Shared-memory flags outlive VM resets (`KH-01` rehearsals):** `ivshmem-plain` BAR2 is backed by a host file, so a `safe_state_req = 1` set before a bite survived the reset and blocked re-arming on the next boot. `kicker` (the flag's only writer) now clears it at start-up (`SAFE_REQ_INIT`); the host ESC still enforces touchdown after `qmp_watchdog` (`ESC-04`).
+- **10–22 ms guest pauses (`PAUSE-01`, cause still open):** host per-step traces show a few 5–22 ms guest pauses per 45 s run, which explain almost all (0.07–0.17 %) unanswered 500 Hz frames. They stay far below the 300 ms kicker and ESC thresholds and are logged as `guest_pause` in every run JSON.
+
+---
+
+## Build and run
+
+### Prerequisites (`VERSIONS.md`)
+
+- **Host only (judge mode):** Linux or WSL2 with `gcc` and Python ≥ 3.10. For the MuJoCo tests, create `.venv` and install `host/requirements.txt`.
+- **Full QEMU + QNX mode:** Ubuntu 24.04 (tested under WSL2 with nested KVM, `/dev/kvm` accessible), `qemu-system-x86_64` 8.2.2, and **QNX SDP 8.0** (8.0.6 plus the High Availability Manager package) under the free QNX Everywhere non-commercial licence.
+  *No QNX SDP files or licence are in this repository.*
+
+### Commands
+
+```bash
+# 1. Judge mode (clean checkout, no QNX SDP or QEMU needed):
+./tether judge
+
+# 2. Build the QNX drivers/apps and the headless x86_64 QEMU image (needs QNX SDP 8.0):
+source ~/qnx800/qnxsdp-env.sh
+./tether build
+
+# 3. Boot the QNX 8.0 guest with i6300esb, ivshmem-plain and QMP:
+./tether run
+
+# 4. Run the 7-step scripted fault-recovery demo once (or: ./tether judge --qemu):
+./tether demo
+```
+
+---
+
+## Limits and honesty
+
+- **VM timings only:** every latency is from QEMU/KVM nested in WSL2, not QNX on real hardware (`ENV-02`).
+- **Not certified:** TETHER is a prototype and makes **no** ISO 26262, ASIL or DO-178C claim (`docs/safety.md`).
+- **Watchdog driver privilege (`CODELAB-04`):** `wdt-i6300esb` keeps its I/O privilege and writes ECAM `0x60`/`0x68` when it handles `WDT_SET_TIMEOUT`, `WDT_ENABLE` or `WDT_DISABLE`. Access control is `/dev/wdt0` (mode `0600`, owned by `kicker`'s user), not one-shot arming at boot.
+- **Run counts:** the driver suites ran 20 times and the demo gate 3 times in a row; `fc-qemu-rerun`, `kh-qemu` and `kh-qemu-g286` are single counted runs. The 1,000-fault campaign (`CAMP-01`) and `tether-latency` results are pending.
+- **Stage-1 interrupt (`QEMU-WDT-09`):** QEMU's `i6300esb` does not deliver a stage-1 interrupt, so tier 3 relies on stage-1 + stage-2 expiry and the QMP `WATCHDOG` event.
+
+---
+
+## Codelab and licence
+
+- **Codelab:** [`codelab/`](codelab/): *"Why your QNX watchdog never fires"*, a QNX 8.0 PCI watchdog tutorial built around the `ENV-06` exact-width config-write finding (`qnx/codelabs` format).
+- **Licence:** Apache-2.0. See [LICENSE](LICENSE).

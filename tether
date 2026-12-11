@@ -5,15 +5,168 @@ set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+find_python() {
+    local v
+    if [ -n "${PYTHON:-}" ]; then
+        printf '%s\n' "$PYTHON"
+        return 0
+    fi
+    for v in "$REPO/.venv/bin/python3" "$REPO/.venv/bin/python" "$REPO/.venv/Scripts/python.exe"; do
+        if [ -x "$v" ]; then
+            printf '%s\n' "$v"
+            return 0
+        fi
+    done
+    command -v python3 || command -v python || true
+}
+
 usage() {
     cat <<'EOF'
 Usage: ./tether <command> [args]
 
-  build   Build the headless QNX 8.0 QEMU image   (scripts/build-image.sh)
-  run     Boot the image with the TETHER devices  (scripts/run-qemu.sh)
-  demo    Scripted demo                           (not implemented yet: Dec 5 milestone)
-  judge   One-command judge mode                  (not implemented yet: Dec 10 milestone)
+  build               Build the headless QNX 8.0 QEMU image (requires QNX SDP 8.0)
+  run [args]          Boot the QNX 8.0 image with i6300esb, ivshmem-plain, and QMP
+  demo [args]         Run the 7-step scripted end-to-end QEMU demo once
+  judge [--qemu ...]  Run host tests + print committed QEMU evidence (no QNX SDP needed;
+                      pass --qemu to also run './tether demo', which requires './tether build')
 EOF
+}
+
+run_demo() {
+    local py
+    py="$(find_python)"
+    [ -n "$py" ] || { echo "tether: python3 not found (set PYTHON)" >&2; exit 1; }
+    exec "$py" "$REPO/tools/demo/run_demo_qemu.py" "$@"
+}
+
+run_judge() {
+    local run_qemu=0
+    if [ "${1:-}" = "--qemu" ]; then
+        run_qemu=1
+        shift
+    elif [ $# -gt 0 ]; then
+        echo "tether judge: unknown option '$1' (expected nothing or --qemu [demo-args])" >&2
+        exit 2
+    fi
+
+    local py
+    py="$(find_python)"
+    [ -n "$py" ] || { echo "tether: python3 not found (set PYTHON)" >&2; exit 1; }
+
+    echo "== [1/3] Environment check"
+    if [ "$run_qemu" -eq 0 ]; then
+        echo "judge: skipping tools/envcheck (qmp_smoke.py and qnx_boot_check.py need QEMU and the QNX image)"
+    else
+        echo "judge: --qemu requested; QEMU + QNX boot is exercised by './tether demo' in step 4 (needs the image from './tether build')"
+    fi
+
+    echo ""
+    echo "== [2/3] Host C and Python test suite (scripts/test-host.sh)"
+    "$REPO/scripts/test-host.sh"
+
+    echo ""
+    echo "== [3/3] Committed evidence summary (results/*.json; no QEMU re-run)"
+    "$py" - "$REPO/results" <<'PYEOF'
+import glob
+import json
+import os
+import sys
+
+results_dir = sys.argv[1]
+paths = sorted(glob.glob(os.path.join(results_dir, "*.json")))
+
+DESCRIPTIONS = {
+    "demo-qemu-1.json": "End-to-end 7-step demo gate (run 1/3)",
+    "demo-qemu-2.json": "End-to-end 7-step demo gate (run 2/3)",
+    "demo-qemu-3.json": "End-to-end 7-step demo gate (run 3/3)",
+    "kh-qemu.json": "Kicker + HAM + flightctl 9-step suite",
+    "kh-qemu-g286.json": "Kicker + HAM + flightctl 9-step suite (286 ms grace)",
+    "fc-qemu-rerun.json": "flightctl 11-step QEMU suite (FC-02a, -M 32)",
+    "fc-qemu.json": "flightctl first QEMU run (before SCHED-06 fix)",
+    "fc-sched-proof.json": "SCHED_SPORADIC replenishment proof (SCHED-06)",
+    "wdt-qemu-x20.json": "wdt-i6300esb 11-step suite (20 unattended runs)",
+    "wdt-qemu.json": "wdt-i6300esb 11-step QEMU baseline",
+    "devp-qemu-x20.json": "devp-ivshmem 11-step suite (20 unattended runs)",
+    "devp-qemu.json": "devp-ivshmem 11-step QEMU baseline",
+    "env-qnx-boot.json": "QNX 8.0 q35 boot + PCI/BAR2 probe",
+    "env-wsl2-smoke.json": "WSL2 nested KVM + QEMU q35 QMP smoke check",
+    "env06-cfg-width.json": "ENV-06 PCI config-write width trace",
+    "killtest-a.json": "Kill test (a): i6300esb bite + QMP + 0x1200",
+    "killtest-b.json": "Kill test (b): 1 kHz exact-period try (superseded by GATE-01)",
+    "killtest-b-500hz.json": "Kill test (b): 500 Hz exact-period try (superseded by GATE-01)",
+    "killtest-b-500hz-data.json": "Kill test (b): 500 Hz data-driven gate (GATE-01)",
+    "ftti-sim-wind0.json": "MuJoCo FTTI sweep (1.0 m hover, 0 N wind)",
+    "ftti-sim-wind1n.json": "MuJoCo FTTI sweep (1.0 m hover, 1.0 N wind)",
+    "campaign-1000.json": "1,000-fault campaign across 4 classes (CAMP-01)",
+    "tether-latency.json": "Guest timer latency benchmark",
+}
+
+def summarize(name, data):
+    if "passed" in data and isinstance(data["passed"], str):
+        return data["passed"]
+    if "result" in data and isinstance(data["result"], str):
+        return data["result"]
+    if "verdict" in data and isinstance(data["verdict"], dict) and "verdict" in data["verdict"]:
+        return str(data["verdict"]["verdict"])
+    if "summary" in data and isinstance(data["summary"], dict):
+        vals = list(data["summary"].values())
+        n_pass = sum(1 for v in vals if v == "pass")
+        return f"{n_pass} of {len(vals)} pass"
+    if "pass" in data and isinstance(data["pass"], bool):
+        return "PASS" if data["pass"] else "FAIL"
+    if "runs" in data and isinstance(data["runs"], dict):
+        runs = data["runs"]
+        deciding = [r for r in runs.values() if isinstance(r, dict) and r.get("decides")]
+        target = deciding if deciding else [r for r in runs.values() if isinstance(r, dict) and "pass" in r]
+        if target:
+            ok = sum(1 for r in target if r.get("pass"))
+            if deciding:
+                return "gate PASS" if ok == len(deciding) else "gate FAIL"
+            return f"{ok}/{len(target)} pass"
+    if "modes" in data and isinstance(data["modes"], dict):
+        parts = []
+        for m, info in data["modes"].items():
+            rec = info.get("recovery", {}) if isinstance(info, dict) else {}
+            if "ftti_s" in rec:
+                prefix = ">=" if rec.get("first_failing_delay_s") is None else ""
+                parts.append(f"{m}:{prefix}{rec['ftti_s']}s")
+        if parts:
+            return ", ".join(parts)
+    if "conclusion" in data:
+        return "traced"
+    return "recorded"
+
+if not paths:
+    print(f"No JSON files found in {results_dir}")
+    sys.exit(1)
+
+rows = []
+for p in paths:
+    name = os.path.basename(p)
+    with open(p, "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    desc = DESCRIPTIONS.get(name) or str(data.get("suite") or data.get("tool") or data.get("transport") or "results JSON")[:48]
+    rows.append((f"results/{name}", desc, summarize(name, data)))
+
+w0 = max(len("File"), *(len(r[0]) for r in rows))
+w1 = max(len("What it is"), *(len(r[1]) for r in rows))
+w2 = max(len("Result / Summary"), *(len(r[2]) for r in rows))
+
+sep = f"+-{'-' * w0}-+-{'-' * w1}-+-{'-' * w2}-+"
+print(sep)
+print(f"| {'File'.ljust(w0)} | {'What it is'.ljust(w1)} | {'Result / Summary'.ljust(w2)} |")
+print(sep)
+for r0, r1, r2 in rows:
+    print(f"| {r0.ljust(w0)} | {r1.ljust(w1)} | {r2.ljust(w2)} |")
+print(sep)
+print("All timings: QEMU/KVM nested in WSL2, for comparison only.")
+PYEOF
+
+    if [ "$run_qemu" -eq 1 ]; then
+        echo ""
+        echo "== [4/4] Live QEMU end-to-end demo (needs the QNX image built by './tether build')"
+        run_demo "$@"
+    fi
 }
 
 cmd="${1:-}"
@@ -21,9 +174,8 @@ cmd="${1:-}"
 case "$cmd" in
     build) exec "$REPO/scripts/build-image.sh" "$@" ;;
     run)   exec "$REPO/scripts/run-qemu.sh" "$@" ;;
-    demo|judge)
-        echo "tether: '$cmd' is not implemented yet (see docs/TETHER_PLAN.md Part D)." >&2
-        exit 2 ;;
+    demo)  run_demo "$@" ;;
+    judge) run_judge "$@" ;;
     ""|-h|--help|help) usage ;;
-    *)  echo "tether: unknown command '$cmd'" >&2; usage >&2; exit 2 ;;
+    *) echo "tether: unknown command '$cmd'" >&2; usage >&2; exit 2 ;;
 esac
