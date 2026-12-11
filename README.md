@@ -29,7 +29,7 @@ Run `./tether judge` on Linux or WSL2 with `gcc` and Python ≥ 3.10 (**no QNX S
 | Least privilege: `flightctl` gets `EPERM` on `ThreadCtl(_NTO_TCTL_IO)` and `EACCES` on `/dev/wdt0` | `results/fc-qemu-rerun.json` (steps 2–3), `results/kh-qemu.json` (steps 1, 7) | `./tether judge` |
 | Host C and Python tests (1,621 C checks, 88 Python tests; 146 of 146 deliberate breakages caught) | `scripts/test-host.sh`, `docs/reports/progress-6.md` | `./tether judge` |
 | Safety analysis and MuJoCo FTTI budget (`FDTI + FRTI < FTTI`) | `docs/safety.md`, `results/ftti-sim-wind0.json`, `results/ftti-sim-wind1n.json` | `python3 tools/ftti/ftti.py` |
-| 1,000-fault campaign across 4 fault classes (`CAMP-01`) | `results/campaign-1000.json` (**results pending**) | `python3 tools/campaign/run_campaign_qemu.py` |
+| 1,000-fault campaign, 4 classes × 250: **1,000 of 1,000 passed**, 0 tier-1/2 faults escalated to a bite (`CAMP-01`) | `results/campaign-1000.json` | `python3 tools/campaign/run_campaign_qemu.py` |
 | Cyclictest-style guest latency (idle / host stress / guest stress) | `results/tether-latency.json` (**results pending**) | `tools/latency/` |
 
 ---
@@ -132,7 +132,10 @@ graph LR
 | `flightctl` 45 s hover, lost frames (`FC-02a`, limit ≤ 1 %) | 0.07 % (16 / 22,387) unanswered; 0.03 % (12 / 44,782) ≥ 3 ms old | host | `results/fc-qemu-rerun.json` (step 4) |
 | ESC `missed_frames` (≥ 2 ms old, 1-step jitter, **reported with no limit**) | 2.90 % (1,298 / 44,782) in hover; 3,235 / 83,332, 1,723 / 83,469, 1,851 / 83,071 in gate runs 1–3 | host | `results/fc-qemu-rerun.json`, `results/demo-qemu-1..3.json` (`FC-02a`) |
 | VM stalls over 100 ms (`EVID-02`) | 0 in all counted gate, `FC-02` and `KH-01` runs (up to 129.1 ms during Windows standby in the overnight x20 batch) | host / guest | `results/demo-qemu-1..3.json`, `results/devp-qemu-x20.json` |
-| 1,000-fault campaign (`CAMP-01`) and `tether-latency` | **results pending** | — | `results/campaign-1000.json`, `results/tether-latency.json` |
+| Campaign (`CAMP-01`, seed 42): fault → detection, p50 / p99 / max | crash 32.7 / 41.0 / 43.7 ms; hang 334 / 367 / 394 ms; overrun 1,210 / 1,701 / 1,726 ms (1 s CPU window); stall → `WATCHDOG` 986 / 1,035 / 1,071 ms | host | `results/campaign-1000.json` |
+| Campaign: detection → recovered, p50 / p99 / max | crash 137 / 162 / 165 ms; hang 150 / 163 / 166 ms; overrun 150 / 164 / 165 ms; stall (bite → landing → reboot → back in hover) 25.5 / 27.0 / 27.4 s | host | `results/campaign-1000.json` |
+| Campaign failures | 0 of 250 per class; 95 % upper bound 1.2 % per class (rule of three); no VM stall over 100 ms | count | `results/campaign-1000.json` |
+| `tether-latency` | **results pending** | — | `results/tether-latency.json` |
 
 ---
 
@@ -180,7 +183,7 @@ source ~/qnx800/qnxsdp-env.sh
 - **VM timings only:** every latency is from QEMU/KVM nested in WSL2, not QNX on real hardware (`ENV-02`).
 - **Not certified:** TETHER is a prototype and makes **no** ISO 26262, ASIL or DO-178C claim (`docs/safety.md`).
 - **Watchdog driver privilege (`CODELAB-04`):** `wdt-i6300esb` keeps its I/O privilege and writes ECAM `0x60`/`0x68` when it handles `WDT_SET_TIMEOUT`, `WDT_ENABLE` or `WDT_DISABLE`. Access control is `/dev/wdt0` (mode `0600`, owned by `kicker`'s user), not one-shot arming at boot.
-- **Run counts:** the driver suites ran 20 times and the demo gate 3 times in a row; `fc-qemu-rerun`, `kh-qemu` and `kh-qemu-g286` are single counted runs. The 1,000-fault campaign (`CAMP-01`) and `tether-latency` results are pending.
+- **Run counts:** the driver suites ran 20 times and the demo gate 3 times in a row; `fc-qemu-rerun`, `kh-qemu` and `kh-qemu-g286` are single counted runs. The 1,000-fault campaign (`CAMP-01`) ran once (seed 42); `tether-latency` results are pending.
 - **Stage-1 interrupt (`QEMU-WDT-09`):** QEMU's `i6300esb` does not deliver a stage-1 interrupt, so tier 3 relies on stage-1 + stage-2 expiry and the QMP `WATCHDOG` event.
 
 ---
