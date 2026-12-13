@@ -27,12 +27,12 @@ Run `./tether judge` on Linux or WSL2 with `gcc` and Python ≥ 3.10 (**no QNX S
 | `wdt-i6300esb` (`/dev/wdt0`) 11-step QEMU suite: 20 of 20 unattended runs | `results/wdt-qemu-x20.json`, `results/wdt-qemu.json` (`WDT-01`, `EVID-01`) | `python3 tools/wdtctl/run_wdt_qemu.py` |
 | `devp-ivshmem` (`/dev/tether0`) 11-step QEMU suite: 20 of 20 unattended runs | `results/devp-qemu-x20.json`, `results/devp-qemu.json` (`DEVP-01`, `EVID-01`) | `python3 tools/tetherctl/run_devp_qemu.py` |
 | Least privilege: `flightctl` gets `EPERM` on `ThreadCtl(_NTO_TCTL_IO)` and `EACCES` on `/dev/wdt0` | `results/fc-qemu-rerun.json` (steps 2–3), `results/kh-qemu.json` (steps 1, 7) | `./tether judge` |
-| Host C and Python tests (1,621 C checks, 202 Python tests; 146 of 146 deliberate breakages caught when last counted, progress report 6) | `scripts/test-host.sh`, `docs/reports/progress-6.md` | `./tether judge` |
+| Host C and Python tests (1,649 C checks, 206 Python tests, plus 12 numpy predictor tests; 146 of 146 deliberate breakages caught when last counted, progress report 6) | `scripts/test-host.sh`, `tools/sofie/predictor/`, `docs/reports/progress-6.md` | `./tether judge` |
 | Safety analysis and MuJoCo FTTI budget (`FDTI + FRTI < FTTI`) | `docs/safety.md`, `results/ftti-sim-wind0.json`, `results/ftti-sim-wind1n.json` | `python3 tools/ftti/ftti.py` |
 | 1,000-fault campaign, 4 classes × 250: **1,000 of 1,000 passed**, 0 tier-1/2 faults escalated to a bite (`CAMP-01`) | `results/campaign-1000.json` | `python3 tools/campaign/run_campaign_qemu.py` |
 | 30-minute fault-free hover: 0 false recoveries, 0 restarts, 0 watchdog events, 0 ESC mode changes (`FLIGHT-01`) | `results/flight30-qemu.json` | `python3 tools/flight30/run_flight30_qemu.py` |
 | Cyclictest-style guest wake-up latency, 6 conditions × 60,000 samples (`LAT-01`) | `results/tether-latency.json` | `python3 tools/latency/run_latency_qemu.py` |
-| Optional AI warning, **advisory only, never actuates**: a SOFIE model in `flightctl-ai` that matches a simple CPU threshold (`SOFIE-03`) | `results/sofie-predictor.json` | `tools/sofie/predictor/README.md` |
+| Optional AI warning, **advisory only, never actuates**: SOFIE models in `flightctl-ai` evaluated against simple CPU and CPU-slope baselines (`SOFIE-03`, `SOFIE-04`) | `results/sofie-predictor.json`, `results/sofie-predictor-04.json` | `tools/sofie/predictor/README.md` |
 
 ---
 
@@ -144,12 +144,15 @@ graph LR
 
 ## AI warning (advisory only, never actuates)
 
-`flightctl-ai` is an optional build of `flightctl` that runs a 12→16→1 network, exported with ROOT's SOFIE (`kNoWeightFile`), on each 10 ms feature window. Its output goes into the event log and a dashboard chip. It never changes control, heartbeats or kicks; the hardware watchdog alone decides.
+`flightctl-ai` is an optional build of `flightctl` that runs a small MLP, exported with ROOT's SOFIE (`kNoWeightFile`, no `SOFIE_common.hxx`), on each 10 ms feature window. Its output goes into the event log and a dashboard chip. It never changes control, heartbeats or kicks; the hardware watchdog alone decides.
 
-- **It matches a simple CPU threshold; it does not beat it.** Held-out window AUC 0.995 for both (100 new faults).
-- It warned on 25 of 25 overruns, 1.15 s (median) before the kicker's own `OVERRUN`, and so did the threshold.
-- It warned on no hang and no stall: a hung or stalled controller produces almost no feature windows. So it gives **no lead over a watchdog bite**.
-- Inference: 205–223 ns of CPU time in the QNX guest (QEMU/KVM nested in WSL2). Rules and numbers: `docs/decisions.md` `SOFIE-03`.
+- **Step faults (`SOFIE-03`, 12→16→1, `results/sofie-predictor.json`):** **matches a simple CPU threshold; does not beat it.** Held-out window AUC is **0.995** for both (`results/campaign-100.json`, 100 faults; trained on 400 faults in `results/campaign-400.json`). Both warned on 25 of 25 step overruns a median **1.15 s** before the kicker's `OVERRUN`, and on **0 of 25** sudden hangs and **0 of 25** sudden stalls (no lead over a sudden watchdog bite). Guest inference CPU time: **205–223 ns** (QEMU/KVM nested in WSL2).
+- **Gradual + step faults (`SOFIE-04`, 24→16→1 adding 5-window slopes, `results/sofie-predictor-04.json`):** tested by adding 2–6 s linear-ramp `creep-overrun` and `creep-stall` classes (`seu-inject`; training `seed 13` 398/400 passed in `results/campaign-mix-400-13.json`; held-out `seed 17` **200/200 passed** in `results/campaign-mix-200-17.json`).
+  - **Under the fixed `SOFIE-04` rule (`mlp_better_than_both_baselines: false`), it matches/trades off between the two simple baselines rather than beating both at once.**
+  - Held-out window AUC: **0.876** (MLP) vs **0.719** (`cpu_permille ≥ 226`) vs **0.653** (5-window CPU slope `≥ 5.5`).
+  - On gradual faults, the 24-input MLP warned on **50 of 50 `creep-overrun`** faults (median **3.49 s** before kicker `OVERRUN`, vs **2.44 s** for the CPU threshold) and **50 of 50 `creep-stall`** faults a median **2.94 s** before QMP `WATCHDOG` (**2.17 s** before the kicker on the 14/50 the kicker caught first), whereas the CPU threshold caught **0 of 50 `creep-stall`** faults (controller CPU stays low while external vCPU load rises).
+  - Trade-off and limits: the MLP emitted **654 false warnings/h** in normal flight (182 in 0.278 h, precision 0.630) vs **0/h** for the CPU threshold (precision 1.000) and **25,090/h** for the noisy CPU-slope trigger (precision 0.396, pooled creep lead 4.03 s vs 3.23 s). Sudden hangs (1/25) and sudden stalls (0/25) still give almost no warning.
+  - Guest inference CPU time (`flightctl-ai`, 24 inputs): **412–426 ns** across 4 starts (QEMU/KVM nested in WSL2). Rules and per-class tables: `docs/decisions.md` `SOFIE-03`, `SOFIE-04`.
 
 ---
 
@@ -197,7 +200,7 @@ source ~/qnx800/qnxsdp-env.sh
 - **VM timings only:** every latency is from QEMU/KVM nested in WSL2, not QNX on real hardware (`ENV-02`).
 - **Not certified:** TETHER is a prototype and makes **no** ISO 26262, ASIL or DO-178C claim (`docs/safety.md`).
 - **Watchdog driver privilege (`CODELAB-04`):** `wdt-i6300esb` keeps its I/O privilege and writes ECAM `0x60`/`0x68` when it handles `WDT_SET_TIMEOUT`, `WDT_ENABLE` or `WDT_DISABLE`. Access control is `/dev/wdt0` (mode `0600`, owned by `kicker`'s user), not one-shot arming at boot.
-- **Run counts:** the driver suites ran 20 times and the demo gate 3 times in a row; `fc-qemu-rerun`, `kh-qemu` and `kh-qemu-g286` are single counted runs. The 1,000-fault campaign (`CAMP-01`) ran once (seed 42); `FLIGHT-01` and `LAT-01` are single runs.
+- **Run counts:** the driver suites ran 20 times and the demo gate 3 times in a row; `fc-qemu-rerun`, `kh-qemu` and `kh-qemu-g286` are single counted runs. The 1,000-fault campaign (`CAMP-01`) ran once (seed 42); `FLIGHT-01`, `LAT-01`, and the `SOFIE-03`/`SOFIE-04` feature campaigns (`campaign-400`, `campaign-100`, `campaign-mix-400-13`, `campaign-mix-200-17`) are single seeded runs.
 - **Stage-1 interrupt (`QEMU-WDT-09`):** QEMU's `i6300esb` does not deliver a stage-1 interrupt, so tier 3 relies on stage-1 + stage-2 expiry and the QMP `WATCHDOG` event.
 
 ---

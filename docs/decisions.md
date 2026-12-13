@@ -840,3 +840,25 @@ No layout change; ABI version stays 1.
 - **Warning:** a run of windows at or above the threshold (SOFIE-03's grouping). True if it starts between a fault's onset and its detection, false otherwise. Normal flight is the windows outside faults, 10 ms each.
 - **Lead:** detection (kicker for the creep overrun, QMP `WATCHDOG` for the creep stall) minus the first warning at or after onset; a fault without a warning counts as 0. In the smoke run the kicker reported `HANG` in one of two creep stalls before the watchdog bit, so the lead over the kicker's detection is reported for those as well (not part of "better").
 - **"Better":** on the held-out creep faults pooled, a longer median lead than both baselines and no more false warnings than either.
+
+**SOFIE-04 result (2026-12-14, Gemini): held-out window AUC 0.876, warns on 50/50 `creep-stall` (median 2.94 s before QMP `WATCHDOG`), `mlp_better_than_both_baselines: false`.** `results/sofie-predictor-04.json`, `results/campaign-mix-400-13.json`, `results/campaign-mix-200-17.json`, `tools/sofie/predictor/model-sofie04.json`. QEMU/KVM nested in WSL2, comparisons only. `results/campaign-1000.json` and all SOFIE-03 files stay untouched.
+- **Campaigns (`--features`):**
+  - Training (`seed 13`, 400 faults: 100 `creep-overrun`, 100 `creep-stall`, 50 each of `crash`, `hang`, `overrun`, `stall`): **398 of 400 passed**, 0 tier-1/2 escalations to a bite, 0 VM stalls over 100 ms. Both counted failures recovered and stayed in the data: fault 240 (`creep-stall`, ramp 5,439 ms) bit at 7,042.1 ms (103 ms past `ramp + 1.5 s`), then reset, landed and re-armed; fault 316 (`crash`) crossed the 300 ms host ESC staleness timeout (209.3 ms detection, 124.4 ms recovery) and handed back in the air. Model and thresholds were committed (`9b39194`) before `seed 17` ran.
+  - Held-out (`seed 17`, 200 faults: 50 `creep-overrun`, 50 `creep-stall`, 25 each of `crash`, `hang`, `overrun`, `stall`): **200 of 200 passed**, 0 tier-1/2 escalations to a bite, 0 VM stalls over 100 ms.
+- **Held-out scores (`seed 17`, 133,995 windows used, 33,816 positive, 0.278 h = 1,001.8 s of normal flight outside faults):**
+
+| Held-out metric (`seed 17`) | 24→16→1 MLP (`p ≥ 0.656`) | `cpu_permille` (`≥ 226`) | 5-window CPU slope (`≥ 5.5`) |
+|---|---|---|---|
+| Overall window AUC | **0.876** | 0.719 | 0.653 |
+| True warnings / total warnings (precision) | 310 / 492 (0.630) | **166 / 166 (1.000)** | 4,572 / 11,554 (0.396) |
+| False warnings (per hour of normal flight) | 182 (654 / h) | **0 (0 / h)** | 6,982 (25,090 / h) |
+| Pooled creep median lead (100 creep faults) | 3,231.5 ms (3.23 s) | 848.5 ms (0.85 s) | 4,034.5 ms (4.03 s) |
+| `creep-overrun` (50): AUC / recall / median lead over kicker `OVERRUN` | 0.990 / 50 of 50 (1.00) / **3.49 s** | 0.995 / 50 of 50 (1.00) / 2.44 s | 0.827 / 50 of 50 (1.00) / 3.54 s |
+| `creep-stall` (50): AUC / recall / median lead over QMP `WATCHDOG` | **0.734** / **50 of 50 (1.00)** / **2.94 s** | 0.376 / 0 of 50 (0.00) / 0.0 s | 0.494 / 50 of 50 (1.00) / 4.75 s |
+| `creep-stall`, the 14/50 caught by kicker first (median 1.15 s before `WATCHDOG`): median lead over kicker | **2.17 s** | 0.0 s | 4.43 s |
+| `overrun` (25): AUC / recall / median lead over kicker `OVERRUN` | 0.997 / 25 of 25 (1.00) / 1.25 s | 0.997 / 25 of 25 (1.00) / 1.25 s | 0.523 / 25 of 25 (1.00) / 1.25 s |
+| `hang` (25): AUC / recall / median lead over kicker `HANG` | 0.443 / 1 of 25 (0.04) / 0.0 s | 0.564 / 0 of 25 (0.00) / 0.0 s | 0.570 / 3 of 25 (0.12) / 0.0 s |
+| `stall` (25): AUC / recall / median lead over QMP `WATCHDOG` | 0.524 / 0 of 25 (0.00) / 0.0 s | 0.158 / 0 of 25 (0.00) / 0.0 s | 0.207 / 0 of 25 (0.00) / 0.0 s |
+
+- **Verdict under the fixed rule (`mlp_better_than_both_baselines: false`):** the MLP is **not** called better than both baselines. Against `cpu_permille ≥ 226`, using all 24 timing/scheduling/slope features lets the MLP warn on 50 of 50 gradual guest stalls a median 2.94 s before QMP `WATCHDOG` (where `flightctl`'s own CPU stays low, so the CPU threshold warns on 0 of 50), at the cost of 182 false warnings (654/h) vs 0. Against the 5-window CPU-slope rule (`≥ 5.5` permille), the MLP cuts false warnings by 38× (654/h vs 25,090/h, AUC 0.876 vs 0.653), while the noisy slope trigger's near-constant firing gives a larger raw lead number (4.03 s vs 3.23 s). Sudden hangs (1/25) and sudden stalls (0/25) still give effectively no warning.
+- **On QNX (`flightctl-ai -F`):** 24→16→1 SOFIE header (`kNoWeightFile`, no `SOFIE_common.hxx`) built with `qcc -Werror` and `q++`; host C++ vs Python parity differed by 0 permille across 60 windows and 2 starts; mean guest inference time **412–426 ns** (`CLOCK_THREAD_CPUTIME_ID`, 10,000 calls at each of 4 starts including HAM restarts and watchdog reboot); 3 of 3 live smoke faults (2 `creep-overrun`, 1 `creep-stall`) warned and passed. Advisory only; never actuates.
