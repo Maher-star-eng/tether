@@ -92,6 +92,10 @@ class Sofie04(unittest.TestCase):
         self.assertEqual(r["per_class"]["creep-overrun"]["median_lead_ms"], 2000.0)
         self.assertEqual(r["per_class"]["creep-stall"]["median_lead_ms"], 0.0)
         self.assertEqual(r["creep_median_lead_ms"], 1000.0)
+        faults[0]["kicker"] = 4 * S
+        r = sofie04.warning_scores(t, np.array([1.0, 1.0, 1.0]), 0.5, faults, 360_000)
+        self.assertEqual(r["per_class"]["creep-overrun"]["median_lead_over_kicker_ms"], 1000.0)
+        self.assertNotIn("median_lead_over_kicker_ms", r["per_class"]["creep-stall"])
 
     def test_better_needs_more_lead_and_no_more_false_warnings_than_both(self):
         def res(mlp_lead, mlp_false):

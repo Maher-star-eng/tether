@@ -838,5 +838,5 @@ No layout change; ABI version stays 1.
 - **Slopes:** each of the 12 values minus its value 5 windows earlier, within one controller process (its first window while it has fewer). `FEATURES` is unchanged: the host computes the slopes from the logged windows for training and scoring, and `flightctl-ai` computes the same ones itself.
 - **Baselines:** CPU ≥ 226 permille (SOFIE-03's level); CPU slope ≥ the level with the best window F1 on the training data.
 - **Warning:** a run of windows at or above the threshold (SOFIE-03's grouping). True if it starts between a fault's onset and its detection, false otherwise. Normal flight is the windows outside faults, 10 ms each.
-- **Lead:** detection (kicker for the creep overrun, QMP `WATCHDOG` for the creep stall) minus the first warning at or after onset; a fault without a warning counts as 0.
+- **Lead:** detection (kicker for the creep overrun, QMP `WATCHDOG` for the creep stall) minus the first warning at or after onset; a fault without a warning counts as 0. In the smoke run the kicker reported `HANG` in one of two creep stalls before the watchdog bit, so the lead over the kicker's detection is reported for those as well (not part of "better").
 - **"Better":** on the held-out creep faults pooled, a longer median lead than both baselines and no more false warnings than either.

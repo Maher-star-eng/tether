@@ -59,14 +59,22 @@ def warning_scores(t: np.ndarray, p: np.ndarray, threshold: float, faults: list[
     runs = score.warnings(t, p, threshold)
     true = [r for r in runs if any(f["onset"] <= r[0] < f["detection"] for f in faults)]
     per_class: dict[str, dict[str, Any]] = {}
+    over_kicker: dict[str, list[float]] = {}
     for f in faults:
         c = per_class.setdefault(f["kind"], {"faults": 0, "warned": 0, "lead": []})
         inside = [r for r in runs if r[1] >= f["onset"] and r[0] < f["detection"]]
         c["faults"] += 1
         c["warned"] += int(bool(inside))
         c["lead"].append((f["detection"] - max(inside[0][0], f["onset"])) / 1e6 if inside else 0.0)
+        if f.get("kicker") is not None:  # creep stalls: the kicker may see it before the watchdog does
+            first = max(inside[0][0], f["onset"]) if inside else None
+            over_kicker.setdefault(f["kind"], []).append(
+                (f["kicker"] - first) / 1e6 if first is not None and first < f["kicker"] else 0.0)
     pooled = [ms for k in NEW_CLASSES for ms in per_class.get(k, {}).get("lead", [])]
-    for c in per_class.values():
+    for kind, c in per_class.items():
+        if kind in over_kicker:
+            c["faults_the_kicker_saw_first"] = len(over_kicker[kind])
+            c["median_lead_over_kicker_ms"] = float(np.median(over_kicker[kind]))
         lead = c.pop("lead")
         warned = [ms for ms in lead if ms > 0]
         c["recall"] = c["warned"] / c["faults"]
@@ -92,6 +100,11 @@ def evaluate(records: list[dict[str, Any]], model: dict) -> dict[str, Any]:
     use, y, t = d["use"], d["y"], d["t"]
     v = values(d["x"], model)
     normal = int((use & (y == 0)).sum())
+    # the kicker's own verdict during a creep stall, if it gave one before the watchdog did
+    kicks = sorted(r["t_mono_ns"] for r in records if r.get("src") == "kicker" and r.get("event") in ("HANG", "OVERRUN"))
+    stalls = [f for f in d["faults"] if f["kind"] == "creep-stall"]
+    for f in stalls:
+        f["kicker"] = next((k for k in kicks if f["onset"] <= k < f["detection"]), None)
     out: dict[str, Any] = {"windows_used": int(use.sum()), "positive_windows": int(y[use].sum())}
     for m in METHODS:
         threshold = model["thresholds"][m]
@@ -105,11 +118,7 @@ def evaluate(records: list[dict[str, Any]], model: dict) -> dict[str, Any]:
             pick = use & (mask | (y == 0))
             auc = score.auc(y[pick], v[m][pick])
             c["window_auc"] = None if auc != auc else auc
-    # the kicker's own verdict during a creep stall, if it gave one before the watchdog did
-    kicks = [r["t_mono_ns"] for r in records if r.get("src") == "kicker" and r.get("event") in ("HANG", "OVERRUN")]
-    stalls = [f for f in d["faults"] if f["kind"] == "creep-stall"]
-    firsts = [(f["detection"] - k) / 1e6 for f in stalls
-              for k in [next((k for k in sorted(kicks) if f["onset"] <= k < f["detection"]), None)] if k is not None]
+    firsts = [(f["detection"] - f["kicker"]) / 1e6 for f in stalls if f["kicker"] is not None]
     out["creep_stall_kicker"] = {"faults": len(stalls), "detected_by_the_kicker_first": len(firsts),
                                  "median_ms_before_watchdog": float(np.median(firsts)) if firsts else None}
     out["mlp_better_than_both_baselines"] = better(out)
