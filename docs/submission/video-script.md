@@ -22,7 +22,7 @@
 
 1. **Setup:** `.venv` with `host/requirements.txt` and `host/requirements-video.txt` (or `ffmpeg` on `PATH`); Chrome, Chromium or Edge for `tools/video/cdp.py`.
 2. **Capture order:**
-   1. Run the live demo with trajectory recording, then `python3 tools/video/record_demo.py --fps 30` for `drone.mp4`, `dashboard.mp4`, `combined.mp4` and `manifest.json` (mode-change timestamps).
+   1. Run the live demo (`python3 tools/demo/run_demo_qemu.py`), then `python3 tools/video/record_demo.py --from-run <its kh-*-log.jsonl> <its kh-*-traj.jsonl>` (see `tools/video/README.md`) for `drone.mp4`, `dashboard.mp4`, `combined.mp4` and `manifest.json` (mode-change timestamps).
    2. Terminal recordings at 1920×1080, large monospace font, dark theme: the QNX serial console (`HAM_SETUP`, `CTL_DIED`, `BOOT_CAUSE: WATCHDOG`), the QMP `WATCHDOG` log, and `./tether judge`.
    3. High-DPI PNGs: the Mermaid diagram, the QNX-technologies table, the FTTI table, `drivers/common/pcimap.c`.
    4. Voice-over at 48 kHz mono; cut to the `manifest.json` timestamps so reboot-and-resume ends before 1:15; export 1920×1080, 30 fps, H.264/AAC, under 2:55.

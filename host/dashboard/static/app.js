@@ -512,10 +512,11 @@
 
     // 2. Red LAST RESET banner
     const rst = d.last_reset;
-    if (rst) {
+    // a normal boot reports its cause too; only a watchdog reset is worth the red banner
+    const cause = rst && rst.kind === "BOOT_CAUSE" ? String((rst.data && rst.data.cause) || "UNKNOWN") : "WATCHDOG";
+    if (rst && cause !== "NORMAL") {
       el.resetBanner.classList.remove("hidden");
-      el.resetTitle.textContent =
-        rst.kind === "BOOT_CAUSE" ? "LAST RESET: BOOT_CAUSE" : "LAST RESET: WATCHDOG";
+      el.resetTitle.textContent = `LAST RESET: ${cause}`;
       const tPart = rst.sim_time_s != null ? `${Number(rst.sim_time_s).toFixed(3)} s` : "—";
       el.resetMeta.textContent = `src: ${rst.src || "unknown"} · sim t = ${tPart}`;
       if (rst.host_emulation || rst.src === "fake-wdt") {
@@ -524,7 +525,8 @@
         el.resetEmuBadge.classList.add("hidden");
       }
       if (rst.kind === "BOOT_CAUSE" && rst.data) {
-        el.resetExtra.textContent = JSON.stringify(rst.data);
+        const raw = rst.data.raw != null ? ` · register 0x0c = 0x${Number(rst.data.raw).toString(16)}` : "";
+        el.resetExtra.textContent = `read back by the guest after reboot${raw}`;
       } else if (rst.data && rst.data.action) {
         el.resetExtra.textContent = `action=${rst.data.action}`;
       } else {

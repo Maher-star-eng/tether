@@ -30,6 +30,7 @@ if str(_HERE) not in sys.path:
 
 import cdp  # noqa: E402
 import record_demo  # noqa: E402
+import replay_run  # noqa: E402
 import render_drone  # noqa: E402
 
 try:
@@ -376,6 +377,36 @@ class TestVideoTools(unittest.TestCase):
             self.assertIsNone(render_drone.find_ffmpeg())
             with self.assertRaises(RuntimeError):
                 render_drone.require_ffmpeg()
+
+    def test_replay_steps_window_and_reclocking(self) -> None:
+        def ev(t, src, event, **kw):
+            return {"t_mono_ns": t * replay_run.SEC, "src": src, "event": event, **kw}
+
+        events = [ev(1, "flightctl", "START"), ev(10, "esc", "MODE", to="GUEST"),
+                  ev(20, "flightctl", "FAULT_RX", fault=1), ev(30, "flightctl", "FAULT_RX", fault=2),
+                  ev(40, "seu-inject", "STALL_BEGIN"), ev(41, "qmp", "WATCHDOG"),
+                  ev(60, "kicker", "BOOT_CAUSE"), ev(70, "esc", "MODE", to="GUEST"),
+                  ev(90, "sim", "STATS", label="x")]
+        self.assertEqual([(n, r["t_mono_ns"] // replay_run.SEC) for n, _, r in replay_run.key_events(events)],
+                         [(1, 10), (2, 20), (3, 30), (4, 40), (5, 41), (6, 60), (7, 70)])
+        self.assertEqual([n for n, _, _ in replay_run.key_events(events[:3])], [1, 2])
+        traj = [{"t_mono_ns": t * replay_run.SEC, "sim_time_ns": t * replay_run.SEC,
+                 "qpos": [t, 0, 1, 1, 0, 0, 0]} for t in range(2, 100)]
+        start, end = replay_run.window(events, traj)
+        self.assertEqual((start, end), (6 * replay_run.SEC, 76 * replay_run.SEC))
+        items = replay_run.timeline(events, traj, start, end)
+        self.assertEqual([x[0] for x in items], sorted(x[0] for x in items))
+        self.assertEqual((items[0][0], items[0][2]["event"]), (0, "START"))  # earlier events are not lost
+        self.assertNotIn("STATS", [x[2].get("event") for x in items])  # after the window
+        self.assertEqual(sum(x[1] == "traj" for x in items), 71)
+        out = replay_run.relabel(events[-1], 5)
+        self.assertEqual((out["t_mono_ns"], out["t_run_ns"], out["label"]), (5, 90 * replay_run.SEC, replay_run.LABEL))
+        state = replay_run.state_of(traj[1], traj[0])
+        self.assertEqual((state.pos, state.vel), ((3, 0, 1), (1.0, 0.0, 0.0)))
+
+    def test_cli_needs_an_explicit_source(self) -> None:
+        with self.assertRaises(SystemExit):
+            record_demo.main([])
 
     def test_6_end_to_end_record_demo(self) -> None:
         if mujoco is None or np is None:

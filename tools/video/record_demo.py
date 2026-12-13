@@ -36,6 +36,9 @@ if str(_HERE) not in sys.path:
 
 import cdp  # noqa: E402
 import render_drone  # noqa: E402
+import replay_run  # noqa: E402
+
+REPLAY_SCRIPT: Path = _HERE / "replay_run.py"
 
 
 def _pick_free_port() -> int:
@@ -373,6 +376,23 @@ def _extract_mode_changes(
     return changes
 
 
+def stamp_label(mp4: Path, text: str, ffmpeg_bin: str) -> None:
+    """Write `text` along the bottom of the clip (the dashboard shows the same words itself)."""
+    font = next((f for f in (Path("C:/Windows/Fonts/arial.ttf"),
+                             Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")) if f.is_file()), None)
+    if font is None:
+        raise RuntimeError("no font found for the on-screen label")
+    escaped_font = font.as_posix().replace(":", "\\:")
+    escaped = text.replace("\\", "").replace(":", "\\:").replace("'", "")
+    draw = (f"drawtext=fontfile='{escaped_font}':text='{escaped}':fontsize=34:fontcolor=white:"
+            "box=1:boxcolor=black@0.6:boxborderw=12:x=(w-text_w)/2:y=h-text_h-30")
+    tmp = mp4.with_name(f"_{mp4.stem}_labelled.mp4")
+    subprocess.run([ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(mp4), "-vf", draw,
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-preset", "medium",
+                    "-movflags", "+faststart", str(tmp)], check=True)
+    os.replace(tmp, mp4)
+
+
 def record_demo(
     *,
     out_dir: Path,
@@ -386,12 +406,18 @@ def record_demo(
     browser_path: str | None = None,
     keep_frames: bool = False,
     diagnostics_out: dict[str, Any] | None = None,
+    replay_events: Path | None = None,
+    replay_traj: Path | None = None,
 ) -> dict[str, Any]:
     """Run one synchronized stall-and-recover capture and write all 3 MP4s + manifest.json."""
     # Step 1: Discover ffmpeg and browser early before starting anything.
     ffmpeg_bin = render_drone.require_ffmpeg()
     browser_bin = cdp.require_browser(browser_path)
     ffmpeg_ver = render_drone.ffmpeg_version_line(ffmpeg_bin)
+
+    if (replay_events is None) != (replay_traj is None):
+        raise ValueError("replay_events and replay_traj go together")
+    replaying = replay_events is not None
 
     out_dir = Path(out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -484,6 +510,14 @@ def record_demo(
         ]
         if guest_args:
             sim_cmd.extend(["--guest-args", guest_args])
+        if replaying:
+            # A recorded QNX-in-QEMU run instead of the host emulation (replay_run.py).
+            sim_cmd = [
+                sys.executable, str(REPLAY_SCRIPT),
+                "--events", str(Path(replay_events).resolve()), "--traj", str(Path(replay_traj).resolve()),
+                "--shm", str(shm_path), "--dashboard", str(dash_port), "--log", str(events_path),
+                "--record-traj", str(traj_path), "--json", str(metrics_path), "--lead-in", str(guest_delay),
+            ]
 
         sim_proc = subprocess.Popen(
             sim_cmd,
@@ -589,6 +623,8 @@ def record_demo(
             camera_preset="wide",
             ffmpeg_bin=ffmpeg_bin,
         )
+        if replaying:
+            stamp_label(drone_mp4, replay_run.LABEL, ffmpeg_bin)
         encode_dashboard_mp4(
             jpegs_1920,
             dashboard_mp4,
@@ -638,6 +674,11 @@ def record_demo(
                 "browser": browser_version,
             },
             "scenario": {
+                "source": "replay of a recorded QNX-in-QEMU run",
+                "replayed_s": metrics.get("replayed_s"),
+                "fps": fps,
+            } if replaying else {
+                "source": "host emulation (fake guest, no QEMU)",
                 "seconds": seconds,
                 "stall_at": stall_at,
                 "stall_for": stall_for,
@@ -673,6 +714,15 @@ def record_demo(
             },
             "trajectory_samples": len(traj_samples),
             "mode_changes": mode_changes,
+            "demo_steps": [
+                {
+                    "step": n,
+                    "name": name,
+                    "video_offset_s": round((rec["t_mono_ns"] - t_start_ns) / 1e9, 3),
+                    "video_timecode": _format_timecode((rec["t_mono_ns"] - t_start_ns) / 1e9),
+                }
+                for n, name, rec in (replay_run.key_events(replay_run.read_jsonl(events_path)) if replaying else [])
+            ],
             "outputs": {
                 "drone_mp4": drone_mp4.relative_to(out_dir).as_posix(),
                 "dashboard_mp4": dashboard_mp4.relative_to(out_dir).as_posix(),
@@ -701,6 +751,15 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=default_out,
         help="output directory (default: build/video/<YYYYmmdd-HHMMSS>)",
+    )
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument(
+        "--from-run", nargs=2, type=Path, metavar=("EVENTS", "TRAJ"),
+        help="render a recorded QNX-in-QEMU run: the sim's event log and trajectory (results/raw/kh-*-{log,traj}.jsonl)",
+    )
+    source.add_argument(
+        "--emulation", action="store_true",
+        help="host emulation with a fake guest, no QEMU; for testing this tool, not for the submission video",
     )
     parser.add_argument("--seconds", type=float, default=30.0, help="flight scenario duration in s")
     parser.add_argument("--stall-at", type=float, default=8.0, help="guest stall start time in s")
@@ -734,6 +793,8 @@ def main(argv: list[str] | None = None) -> int:
             port=int(args.port),
             browser_path=args.browser,
             keep_frames=bool(args.keep_frames),
+            replay_events=None if args.from_run is None else args.from_run[0],
+            replay_traj=None if args.from_run is None else args.from_run[1],
         )
     except KeyboardInterrupt:
         print("record_demo: interrupted", file=sys.stderr)

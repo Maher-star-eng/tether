@@ -19,14 +19,25 @@ No desktop screen capture is used:
 
 ## Usage
 
+The submission video shows the real system: run the scripted demo, then render that run.
+
 ```bash
-python3 tools/video/record_demo.py
+python3 tools/demo/run_demo_qemu.py          # QNX in QEMU; keeps results/raw/kh-<tag>-{log,traj}.jsonl
+python3 tools/video/record_demo.py --from-run results/raw/kh-demo-qemu-N-log.jsonl results/raw/kh-demo-qemu-N-traj.jsonl
+```
+
+`--from-run` replays the recorded plant states and events into the dashboard in real time (`replay_run.py`; nothing is simulated again), labels the clips "QNX 8.0 in QEMU/KVM nested in WSL2 (replay of a recorded run)" and writes the 7 steps' video offsets into `manifest.json` (`demo_steps`). The dashboard is a re-rendering of the recorded run, not a screen capture made while it ran.
+
+`--emulation` runs a host-only fake guest (no QEMU) to test this tool. Its clips are not footage of the system.
+
+```bash
+python3 tools/video/record_demo.py --emulation
 ```
 
 Custom run:
 
 ```bash
-python3 tools/video/record_demo.py \
+python3 tools/video/record_demo.py --emulation \
     --out build/video/demo \
     --seconds 30 --stall-at 8 --stall-for 7 --fake-wdt-ms 300 --guest-delay 4 \
     --fps 30
