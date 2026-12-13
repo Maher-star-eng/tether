@@ -25,9 +25,12 @@ import run_demo_qemu as demo
 
 kh = demo.kh
 Record = dict[str, Any]
-TIERS = {"crash": 1, "hang": 2, "overrun": 2, "stall": 3}
+OLD_KINDS = ("crash", "hang", "overrun", "stall")  # CAMP-01, the default equal mix
+TIERS = {"crash": 1, "hang": 2, "overrun": 2, "stall": 3, "creep-overrun": 2, "creep-stall": 3}
+STALLS = ("stall", "creep-stall")
+RAMP_MS = (2000, 6000)  # SOFIE-04: a creep fault's ramp, drawn per fault
 ENDPOINTS = ("detection", "reaction", "recovery")
-FAULT_CODES = {"crash": 1, "hang": 2, "overrun": 3}
+FAULT_CODES = {"crash": 1, "hang": 2, "overrun": 3, "creep-overrun": 5}
 LABEL = "QEMU/KVM nested in WSL2"
 SEC = 1_000_000_000
 MS = 1_000_000
@@ -36,15 +39,41 @@ RETURN_LIMIT = 300 * SEC
 GUEST_TIMEOUT = "guest did not return within 300 s (host)"
 
 
-def schedule(n: int, seed: int) -> list[str]:
-    if n <= 0 or n % len(TIERS):
-        raise ValueError("-n must be a positive multiple of four")
-    kinds = list(TIERS) * (n // len(TIERS))
+def parse_mix(text: str) -> dict[str, int]:
+    """"crash=50,creep-stall=100" to counts, in the class order of TIERS."""
+    counts: dict[str, int] = {}
+    for part in text.split(","):
+        kind, sep, count = part.strip().partition("=")
+        if not sep or kind not in TIERS or kind in counts or not count.isdigit() or int(count) <= 0:
+            raise ValueError("--mix takes class=count pairs, each class once: " + ", ".join(TIERS))
+        counts[kind] = int(count)
+    return {k: counts[k] for k in TIERS if k in counts}
+
+
+def schedule(n: int, seed: int, mix: dict[str, int] | None = None) -> list[str]:
+    if mix:
+        if n != sum(mix.values()):
+            raise ValueError("-n disagrees with --mix")
+        kinds = [k for k, count in mix.items() for _ in range(count)]
+    else:
+        if n <= 0 or n % len(OLD_KINDS):
+            raise ValueError("-n must be a positive multiple of four")
+        kinds = list(OLD_KINDS) * (n // len(OLD_KINDS))
     random.Random(seed).shuffle(kinds)
     return kinds
 
 
-def fault_command(kind: str, fid: int) -> str:
+def ramp_ms(kind: str, seed: int, fid: int) -> int:
+    """The ramp of fault fid in the campaign with this seed; 0 for the classes without one."""
+    return random.Random(f"ramp:{seed}:{fid}").randint(*RAMP_MS) if kind.startswith("creep") else 0
+
+
+def fault_command(kind: str, fid: int, ramp: int = 0) -> str:
+    if kind == "creep-stall":
+        return (f"./seu-inject creep-stall -r {ramp} -d {demo.STALL_DURATION_MS} -i {fid}"
+                " > /tmp/stall.out 2>&1 &")
+    if kind == "creep-overrun":
+        return f"./seu-inject once -f creep-overrun -a {ramp} -b 1500 -i {fid}"
     if kind == "stall":
         return f"./seu-inject stall -d {demo.STALL_DURATION_MS} -i {fid} > /tmp/stall.out 2>&1 &"
     args = " -a 3000 -b 1500" if kind == "overrun" else ""
@@ -52,7 +81,7 @@ def fault_command(kind: str, fid: int) -> str:
 
 
 def timeout_ns(kind: str) -> int:
-    return (120 if kind == "stall" else 30) * SEC
+    return (120 if kind in STALLS else 30) * SEC
 
 
 def pose_sample(row: Record) -> Record:
@@ -62,7 +91,7 @@ def pose_sample(row: Record) -> Record:
 
 
 def classify(kind: str, fid: int, command_ns: int, old_pid: int | None,
-             events: list[Record], poses: list[Record]) -> Record:
+             events: list[Record], poses: list[Record], ramp: int = 0) -> Record:
     """Events are in simulator log order. Use only host monotonic read times for endpoints."""
     deadline = command_ns + timeout_ns(kind)
     window = demo.window_between(events, command_ns, deadline)
@@ -71,7 +100,7 @@ def classify(kind: str, fid: int, command_ns: int, old_pid: int | None,
     recovery: Record = {}
     safe: Record = {}
     reaction_status = "missing"
-    if kind == "stall":
+    if kind in STALLS:
         # A second bite starts a different recovery sequence.
         if len(bites) > 1 and bites[1] in window:
             window = window[:window.index(bites[1])]
@@ -90,7 +119,10 @@ def classify(kind: str, fid: int, command_ns: int, old_pid: int | None,
         checks["reset_after_bite"] = bool(reset)
         safe = demo.qmp_safe_record(after_bite)
         # Apply limits before rounding milliseconds for display.
-        checks["bite_window_ns"] = bool(det) and 800 * MS <= det["t_mono_ns"] - command_ns <= 1500 * MS
+        # A creep stall bites after its ramp; the ramp's last part can already starve the kicker.
+        low = 500 if kind == "creep-stall" else 800
+        checks["bite_window_ns"] = bool(det) and (
+            (ramp + low) * MS <= det["t_mono_ns"] - command_ns <= (ramp + 1500) * MS)
         checks["watchdog_safe_window_ns"] = bool(det and safe) and (
             0 <= safe["t_mono_ns"] - det["t_mono_ns"] <= 300 * MS)
         checks["watchdog_boot_cause"] = boot.get("cause") == "WATCHDOG"
@@ -102,7 +134,7 @@ def classify(kind: str, fid: int, command_ns: int, old_pid: int | None,
                              and p["mode"] == "GUEST" and p["dist_m"] <= demo.HOVER_DIST_M), {})
         checks["back_at_target"] = bool(recovery)
     else:
-        f = kh.follow(window, fid, kind)
+        f = kh.follow(window, fid, "overrun" if kind == "creep-overrun" else kind)
         det, kill, start, rec = (f[k] for k in ("detect", "kill", "start", "recovered"))
         checks["fault_received"] = f["rx"].get("fault") == FAULT_CODES[kind]
         if not checks["fault_received"] or det.get("tier") != TIERS[kind] or det.get("pid") != old_pid:
@@ -136,7 +168,7 @@ def classify(kind: str, fid: int, command_ns: int, old_pid: int | None,
         "reaction_status": reaction_status, "esc_safe_reason": safe.get("reason"),
         "t_recovery_host_ns": recovery.get("t_mono_ns"),
         "recovery_pose": recovery if kind == "stall" and recovery else None,
-        "escalated_to_a_bite": kind != "stall" and bool(bites),
+        "escalated_to_a_bite": kind not in STALLS and bool(bites),
     }
 
 
@@ -304,6 +336,8 @@ def aggregate(rows: list[Record]) -> Record:
 def summarize(rows: list[Record], n: int, seed: int, versions: Record, aborted: str | None) -> Record:
     by_class = {}
     for kind in TIERS:
+        if kind not in OLD_KINDS and not any(r["class"] == kind for r in rows):
+            continue
         group = aggregate([r for r in rows if r["class"] == kind])
         group["failure_rate"] = failure_bound(group["n"], group["outcomes"]["fail"])
         by_class[kind] = group
@@ -474,7 +508,8 @@ def replay_pending(directory: Path, intent: Record) -> Record:
                     poses.append(pose_sample(record))
                 else:
                     events.append(record)
-        observed = classify(intent["class"], intent["fault_id"], t, intent["old_pid"], events, poses)
+        observed = classify(intent["class"], intent["fault_id"], t, intent["old_pid"], events, poses,
+                            intent.get("ramp_ms", 0))
         observed["checks"]["uninterrupted_observation"] = False
         row.update(observed, **diagnostics(events, t, t + RETURN_LIMIT), events=evidence(events), outcome="fail")
     row["t_command_host_ns"] = t
@@ -618,7 +653,10 @@ class Campaign:
         old_pid = self.pid
         intent = journal.begin(self.session, versions, old_pid, self.log._pos - len(self.log._partial))
         fid, kind = intent["fault_id"], intent["class"]
-        command = fault_command(kind, fid)
+        ramp = ramp_ms(kind, intent["seed"], fid)
+        if ramp:
+            intent["ramp_ms"] = ramp
+        command = fault_command(kind, fid, ramp)
         self.hover = Hover()
         error = None
         command_ns = time.monotonic_ns()
@@ -627,11 +665,11 @@ class Campaign:
             intent["t_command_host_ns"] = command_ns
             atomic_json(journal.pending, intent)
             self.start_window(command_ns)
-            deadline = command_ns + timeout_ns(kind)
+            deadline = command_ns + timeout_ns(kind) + ramp * MS
             while True:
                 self.poll()
                 now = time.monotonic_ns()
-                result = classify(kind, fid, command_ns, old_pid, self.records, self.poses)
+                result = classify(kind, fid, command_ns, old_pid, self.records, self.poses, ramp)
                 settled = result["outcome"] == "pass" or now >= deadline
                 after = result["t_recovery_host_ns"] or command_ns
                 if now >= self.console.deadline:
@@ -641,7 +679,7 @@ class Campaign:
                 time.sleep(0.05)
         except (GuestUnavailable, KeyboardInterrupt, OSError, RuntimeError) as exc:
             error = exc
-            result = classify(kind, fid, command_ns, old_pid, self.records, self.poses)
+            result = classify(kind, fid, command_ns, old_pid, self.records, self.poses, ramp)
             if not isinstance(exc, GuestUnavailable):
                 result["checks"]["uninterrupted_observation"] = False
                 result["outcome"] = "fail"
@@ -745,10 +783,11 @@ def campaign_lock(raw: Path):
 
 
 def execute(args: argparse.Namespace, results: Path) -> int:
-    kinds = schedule(args.n, args.seed)
+    mix = parse_mix(args.mix) if getattr(args, "mix", None) else None
+    kinds = schedule(args.n, args.seed, mix)
     raw = results / "raw"
     raw.mkdir(parents=True, exist_ok=True)
-    summary = results / f"campaign-{args.n}.json"
+    summary = results / (f"campaign-mix-{args.n}-{args.seed}.json" if mix else f"campaign-{args.n}.json")
     with campaign_lock(raw):
         if summary.exists() and (not args.resume or json.loads(summary.read_bytes()).get("seed") != args.seed):
             raise ValueError(f"{summary.name} already belongs to a recorded run")
@@ -773,6 +812,8 @@ def execute(args: argparse.Namespace, results: Path) -> int:
         result = summarize(journal.rows, args.n, args.seed, versions, aborted)
         if getattr(args, "features", False):
             result["flightctl_extra_args"] = "-F"
+        if mix:
+            result["mix"], result["ramp_ms_range"] = mix, list(RAMP_MS)
         atomic_json(summary, result)
         print(f"{summary.name}  {len(journal.rows)}/{args.n}  {result['outcomes']}", flush=True)
         if aborted:
@@ -782,13 +823,16 @@ def execute(args: argparse.Namespace, results: Path) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("-n", type=int, default=1000, help="total faults, a positive multiple of four")
+    ap.add_argument("-n", type=int, help="total faults: a positive multiple of four (default 1000), or the sum of --mix")
+    ap.add_argument("--mix", help="class=count,... (SOFIE-04), for example creep-overrun=100,crash=50")
     ap.add_argument("--seed", type=int, default=1, help="shuffle seed (default 1)")
     ap.add_argument("--resume", action="store_true", help="continue the journal for this seed and count")
     ap.add_argument("--sdp-version", default="8.0.6", help="SDP version used to build the image")
     ap.add_argument("--features", action="store_true", help="start flightctl with -F (10 ms FEATURES events)")
     args = ap.parse_args(argv)
     try:
+        if args.n is None:
+            args.n = sum(parse_mix(args.mix).values()) if args.mix else 1000
         return execute(args, REPO / "results")
     except ValueError as exc:
         ap.exit(2, f"campaign: {exc}\n")

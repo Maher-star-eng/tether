@@ -17,13 +17,15 @@
 #define TETHER_FAULT_HANG        2u
 #define TETHER_FAULT_OVERRUN     3u
 #define TETHER_FAULT_SEU         4u
+#define TETHER_FAULT_CREEP       5u /* an overrun that ramps up (SOFIE-04), then holds for TETHER_CREEP_HOLD_MS */
+#define TETHER_CREEP_HOLD_MS     3000u
 
 struct tether_fault_msg {
     uint16_t type;      /* TETHER_FAULT_MSG_TYPE */
     uint16_t version;   /* TETHER_FAULT_MSG_VERSION = 1 */
     uint32_t fault;     /* TETHER_FAULT_CRASH/HANG/OVERRUN/SEU */
-    uint32_t arg;       /* OVERRUN: duration ms (1..10000); SEU: bit index in the SEU block; CRASH/HANG: 0 */
-    uint32_t arg2;      /* OVERRUN: extra CPU per pass in us (1..10000); others 0 */
+    uint32_t arg;       /* OVERRUN: duration ms (1..10000); CREEP: ramp ms (100..10000); SEU: bit index in the SEU block; CRASH/HANG: 0 */
+    uint32_t arg2;      /* OVERRUN and CREEP (its peak): extra CPU per pass in us (1..10000); others 0 */
     uint64_t fault_id;  /* carried into every event this fault causes; 0 is not allowed */
 };
 

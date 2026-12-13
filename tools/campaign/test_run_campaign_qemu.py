@@ -56,7 +56,7 @@ def classify(kind, rows, poses=()):
 class Schedule(unittest.TestCase):
     def test_balanced_reproducible_shuffle(self):
         kinds = c.schedule(1000, 42)
-        self.assertEqual(Counter(kinds), dict.fromkeys(c.TIERS, 250))
+        self.assertEqual(Counter(kinds), dict.fromkeys(c.OLD_KINDS, 250))
         self.assertEqual(kinds, c.schedule(1000, 42))
         self.assertNotEqual(kinds, c.schedule(1000, 43))
         for n in (0, -4, 1, 6, 999):
@@ -66,6 +66,58 @@ class Schedule(unittest.TestCase):
     def test_commands(self):
         self.assertEqual(c.fault_command("overrun", 8), "./seu-inject once -f overrun -a 3000 -b 1500 -i 8")
         self.assertIn("seu-inject stall -d 3000 -i 99", c.fault_command("stall", 99))
+
+
+class Creep(unittest.TestCase):
+    MIX = "creep-stall=3,creep-overrun=4,crash=2"
+
+    def test_mix(self):
+        mix = c.parse_mix(self.MIX)
+        self.assertEqual(list(mix.items()), [("crash", 2), ("creep-overrun", 4), ("creep-stall", 3)])
+        kinds = c.schedule(9, 5, mix)
+        self.assertEqual(Counter(kinds), mix)
+        self.assertEqual(kinds, c.schedule(9, 5, c.parse_mix(self.MIX)))
+        for bad in ("", "crash", "crash=0", "crash=1,crash=1", "boom=1", "crash=-1"):
+            with self.assertRaises(ValueError):
+                c.parse_mix(bad)
+        with self.assertRaises(ValueError):
+            c.schedule(8, 5, mix)
+
+    def test_ramp_and_commands(self):
+        ramps = [c.ramp_ms("creep-stall", 13, fid) for fid in range(1, 201)]
+        self.assertTrue(all(2000 <= r <= 6000 for r in ramps))
+        self.assertLess(min(ramps), 2500)
+        self.assertGreater(max(ramps), 5500)
+        self.assertEqual(ramps, [c.ramp_ms("creep-stall", 13, fid) for fid in range(1, 201)])
+        self.assertNotEqual(ramps, [c.ramp_ms("creep-stall", 17, fid) for fid in range(1, 201)])
+        self.assertEqual([c.ramp_ms(k, 13, 1) for k in c.OLD_KINDS], [0, 0, 0, 0])
+        self.assertEqual(c.fault_command("creep-overrun", 8, 2500),
+                         "./seu-inject once -f creep-overrun -a 2500 -b 1500 -i 8")
+        self.assertIn("seu-inject creep-stall -r 2500 -d 3000 -i 9 ", c.fault_command("creep-stall", 9, 2500))
+
+    def test_creep_overrun_is_judged_as_an_overrun(self):
+        rows = [event("flightctl", "FAULT_RX", MS, fault_id=1, fault=5),
+                event("esc", "MODE", 9 * MS, to="SAFE", reason="esc_cmd_stale"),
+                event("kicker", "CTL_KILL_REQ", 10 * MS, ok=True, pid=4),
+                event("kicker", "OVERRUN", 11 * MS, pid=4, tier=2),
+                event("flightctl", "START", 12 * MS, pid=5), event("kicker", "RECOVERED", 120 * MS, pid=5)]
+        r = classify("creep-overrun", rows)
+        self.assertEqual(r["outcome"], "pass", r["checks"])
+        self.assertFalse(r["escalated_to_a_bite"])
+
+    def test_creep_stall_bites_after_its_ramp(self):
+        ramp = 4000
+        rows = stall()
+        for row in rows[2:]:
+            row["t_mono_ns"] += ramp * MS
+        poses = [pose(36 * S)]
+        r = c.classify("creep-stall", 1, T, 4, rows, poses, ramp)
+        self.assertEqual(r["outcome"], "pass", r["checks"])
+        self.assertFalse(r["escalated_to_a_bite"])
+        for ms, wanted in [(4499, "fail"), (4500, "pass"), (5500, "pass"), (5501, "fail")]:
+            rows[2]["t_mono_ns"] = T + ms * MS
+            rows[3]["t_mono_ns"] = T + ms * MS + MS
+            self.assertEqual(c.classify("creep-stall", 1, T, 4, rows, poses, ramp)["outcome"], wanted, ms)
 
 
 class ProcessFaults(unittest.TestCase):

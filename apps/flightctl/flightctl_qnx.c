@@ -1061,6 +1061,8 @@ int main(int argc, char **argv)
     uint64_t overrun_fault_id = 0u;
     uint64_t overrun_end_ns = 0u;
     uint32_t overrun_extra_us = 0u;
+    uint64_t overrun_start_ns = 0u;
+    uint64_t overrun_ramp_ns = 0u; /* 0: the full extra load at once */
 
 #ifdef TETHER_PREDICTOR
     {
@@ -1116,11 +1118,25 @@ int main(int argc, char **argv)
                 overrun_active = 1;
                 overrun_fault_id = freq.fault_id;
                 overrun_extra_us = freq.arg2;
+                overrun_ramp_ns = 0u;
                 overrun_end_ns = mono_ns() + (uint64_t)freq.arg * FC_NS_PER_MS;
                 char ex[96];
                 snprintf(ex, sizeof ex,
                          "\"dur_ms\":%" PRIu32 ",\"cpu_us\":%" PRIu32,
                          freq.arg, freq.arg2);
+                emit_event("FAULT_OVERRUN_BEGIN", freq.fault_id, 2, ex);
+                break;
+            }
+
+            case TETHER_FAULT_CREEP: {
+                overrun_active = 1;
+                overrun_fault_id = freq.fault_id;
+                overrun_extra_us = freq.arg2;
+                overrun_start_ns = mono_ns();
+                overrun_ramp_ns = (uint64_t)freq.arg * FC_NS_PER_MS;
+                overrun_end_ns = overrun_start_ns + overrun_ramp_ns + (uint64_t)TETHER_CREEP_HOLD_MS * FC_NS_PER_MS;
+                char ex[128];
+                snprintf(ex, sizeof ex, "\"ramp_ms\":%" PRIu32 ",\"cpu_us\":%" PRIu32, freq.arg, freq.arg2);
                 emit_event("FAULT_OVERRUN_BEGIN", freq.fault_id, 2, ex);
                 break;
             }
@@ -1155,7 +1171,10 @@ int main(int argc, char **argv)
                 overrun_active = 0;
                 emit_event("FAULT_OVERRUN_END", overrun_fault_id, 2, NULL);
             } else {
-                uint64_t target_cpu = thread_cpu_ns() + (uint64_t)overrun_extra_us * FC_NS_PER_US;
+                uint32_t extra_us = overrun_ramp_ns == 0u
+                    ? overrun_extra_us
+                    : fc_creep_extra_us(now_ov - overrun_start_ns, overrun_ramp_ns, overrun_extra_us);
+                uint64_t target_cpu = thread_cpu_ns() + (uint64_t)extra_us * FC_NS_PER_US;
                 while (!g_stop && thread_cpu_ns() < target_cpu) {
                     /* intentional CPU burn */
                 }

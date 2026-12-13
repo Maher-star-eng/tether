@@ -49,3 +49,7 @@ python -m unittest discover -s tools/campaign -p "test_*.py"
 ```
 
 The tests use synthetic events, recorded DEMO/KH evidence, temporary journals and a simulated host clock.
+
+## Creep faults and a class mix (SOFIE-04)
+
+`--mix class=count,...` replaces the equal four-class mix, and may also use `creep-overrun` and `creep-stall` (see `apps/seu-inject`). Each creep fault's ramp is drawn uniformly from 2 to 6 s from the seed and the fault number, and recorded as `ramp_ms`. A mix run writes `results/campaign-mix-<n>-<seed>.json`. A creep stall passes when the bite comes between ramp + 0.5 s and ramp + 1.5 s after the command; its other rules are those of a stall, and a creep overrun is judged as an overrun.

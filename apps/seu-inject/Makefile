@@ -6,7 +6,7 @@ CFLAGS := -V$(TARGET) -std=gnu11 -O2 -Wall -Wextra -Werror -I../../include
 
 all: seu-inject
 
-seu-inject: seu_inject.c ../../include/tether_fault.h ../../include/tether_health.h \
+seu-inject: seu_inject.c seu_ramp.h ../../include/tether_fault.h ../../include/tether_health.h \
             ../../include/tether_devctl.h ../../include/tether_bridge.h
 	$(CC) $(CFLAGS) -o $@ seu_inject.c
 

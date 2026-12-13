@@ -12,6 +12,8 @@
  * Usage:
  *   seu-inject once -f crash|hang|overrun|seu -i FAULT_ID [-a ARG] [-b ARG2] [-n NAME]
  *   seu-inject stall -d MS [-i FAULT_ID] [-p PRIO] [-c NCPU] [-e PATH]
+ *   seu-inject creep-stall -r RAMP_MS -d HOLD_MS [-i FAULT_ID] [-p PRIO_BELOW] [-c NCPU] [-e PATH]
+ *   (once -f creep-overrun: -a RAMP_MS -b PEAK_US)
  */
 #include <devctl.h>
 #include <errno.h>
@@ -33,6 +35,7 @@
 #include "tether_devctl.h"
 #include "tether_fault.h"
 #include "tether_health.h"
+#include "seu_ramp.h"
 
 static uint64_t mono_ns(void)
 {
@@ -75,6 +78,11 @@ static int parse_fault(const char *s, uint32_t *code_out, const char **name_out)
         *name_out = "overrun";
         return 0;
     }
+    if (strcmp(s, "creep-overrun") == 0) {
+        *code_out = TETHER_FAULT_CREEP;
+        *name_out = "creep-overrun";
+        return 0;
+    }
     if (strcmp(s, "seu") == 0) {
         *code_out = TETHER_FAULT_SEU;
         *name_out = "seu";
@@ -86,10 +94,11 @@ static int parse_fault(const char *s, uint32_t *code_out, const char **name_out)
 static void usage(const char *argv0)
 {
     fprintf(stderr,
-            "usage: %s once -f crash|hang|overrun|seu -i FAULT_ID "
+            "usage: %s once -f crash|hang|overrun|creep-overrun|seu -i FAULT_ID "
             "[-a ARG] [-b ARG2] [-n NAME]\n"
-            "       %s stall -d MS [-i FAULT_ID] [-p PRIO] [-c NCPU] [-e PATH]\n",
-            argv0, argv0);
+            "       %s stall -d MS [-i FAULT_ID] [-p PRIO] [-c NCPU] [-e PATH]\n"
+            "       %s creep-stall -r RAMP_MS -d HOLD_MS [-i FAULT_ID] [-p PRIO_BELOW] [-c NCPU] [-e PATH]\n",
+            argv0, argv0, argv0);
 }
 
 static void emit_result(uint64_t t_mono_ns, uint64_t fault_id,
@@ -466,6 +475,209 @@ static int cmd_stall(int argc, char **argv)
     return all_spun ? 0 : 1;
 }
 
+#define CREEP_PERIOD_NS UINT64_C(10000000)
+/* flightctl runs at 40 by default, so 39 is the highest priority that leaves it alone. */
+#define CREEP_PRIO_BELOW 39u
+
+struct creep_worker {
+    uint32_t cpu;
+    uint64_t start_ns;
+    uint64_t ramp_ns;
+    uint64_t end_ns;
+    int      prio_max;
+    uint64_t spun_ms;
+    int      spun;
+    int      err;
+};
+
+static void *creep_worker(void *arg)
+{
+    struct creep_worker *w = (struct creep_worker *)arg;
+
+    if (w->cpu >= 32u) {
+        w->err = EINVAL;
+        return NULL;
+    }
+    uint32_t mask = (uint32_t)1u << w->cpu;
+    errno = 0;
+    if (ThreadCtl(_NTO_TCTL_RUNMASK, (void *)(uintptr_t)mask) == -1) {
+        w->err = (errno != 0) ? errno : EIO;
+        return NULL;
+    }
+
+    int raised = 0;
+    for (;;) {
+        uint64_t now = mono_ns();
+        if (now >= w->end_ns) {
+            break;
+        }
+        uint64_t t = now - w->start_ns;
+        if (!raised && seu_ramp_at_max(t, w->ramp_ns)) {
+            int rc = pthread_setschedprio(pthread_self(), w->prio_max);
+            if (rc != 0) {
+                w->err = rc;
+                return NULL;
+            }
+            raised = 1;
+        }
+        uint64_t period_start = w->start_ns + (t / CREEP_PERIOD_NS) * CREEP_PERIOD_NS;
+        uint64_t busy = seu_ramp_busy_ns(t, w->ramp_ns, CREEP_PERIOD_NS);
+        uint64_t busy_until = period_start + busy;
+        if (busy_until > w->end_ns) {
+            busy_until = w->end_ns;
+        }
+        while (mono_ns() < busy_until) {
+            /* intentional CPU burn */
+        }
+        if (busy < CREEP_PERIOD_NS) {
+            uint64_t next = period_start + CREEP_PERIOD_NS;
+            struct timespec ts;
+            ts.tv_sec = (time_t)(next / UINT64_C(1000000000));
+            ts.tv_nsec = (long)(next % UINT64_C(1000000000));
+            (void)clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
+        }
+    }
+
+    w->spun_ms = (mono_ns() - w->start_ns) / UINT64_C(1000000);
+    w->spun = 1;
+    return NULL;
+}
+
+/*
+ * SOFIE-04: a whole-guest stall that builds up. One pinned SCHED_FIFO thread per CPU is busy for a share of
+ * every 10 ms that rises from 0 to all of it over RAMP_MS, below the controller up to one half and at the
+ * maximum priority from then on; then it spins for HOLD_MS, as `stall` does, and the watchdog bites.
+ */
+static int cmd_creep_stall(int argc, char **argv)
+{
+    int prio_max = sched_get_priority_max(SCHED_FIFO);
+    if (geteuid() != 0 || prio_max < 1) {
+        fprintf(stderr, "%s creep-stall: must run as root\n", argv[0]);
+        return 2;
+    }
+    uint32_t max_cpu = (_syspage_ptr != NULL && _syspage_ptr->num_cpu > 0u)
+                           ? (uint32_t)_syspage_ptr->num_cpu
+                           : 1u;
+    uint64_t ramp_ms = 0u, hold_ms = 0u, fault_id = 0u;
+    uint64_t prio = CREEP_PRIO_BELOW;
+    uint32_t ncpu = max_cpu;
+    const char *event_path = TETHER_DEV_PATH;
+
+    int opt;
+    while ((opt = getopt(argc - 1, argv + 1, "r:d:i:p:c:e:")) != -1) {
+        uint64_t v = 0u;
+        int ok = 1;
+        switch (opt) {
+        case 'r': ok = parse_u64(optarg, 100u, 10000u, &ramp_ms) == 0; break;
+        case 'd': ok = parse_u64(optarg, 1u, 10000u, &hold_ms) == 0; break;
+        case 'i': ok = parse_u64(optarg, 0u, UINT64_MAX, &fault_id) == 0; break;
+        case 'p': ok = parse_u64(optarg, 1u, (uint64_t)prio_max, &prio) == 0; break;
+        case 'c':
+            ok = parse_u64(optarg, 1u, (uint64_t)max_cpu, &v) == 0;
+            ncpu = (uint32_t)v;
+            break;
+        case 'e': event_path = optarg; ok = optarg[0] != '\0'; break;
+        default:  ok = 0; break;
+        }
+        if (!ok) {
+            usage(argv[0]);
+            return 2;
+        }
+    }
+    if (ramp_ms == 0u || hold_ms == 0u || optind != argc - 1) {
+        usage(argv[0]);
+        return 2;
+    }
+
+    int tether_fd = open(event_path, O_RDWR);
+    char fid_buf[32];
+    if (fault_id == 0u) {
+        snprintf(fid_buf, sizeof fid_buf, "null");
+    } else {
+        snprintf(fid_buf, sizeof fid_buf, "%" PRIu64, fault_id);
+    }
+
+    uint64_t start_ns = mono_ns();
+    {
+        char line[TETHER_EVENT_MAX_BYTES];
+        int len = snprintf(line, sizeof line,
+                           "{\"t_mono_ns\":%" PRIu64 ",\"src\":\"seu-inject\","
+                           "\"event\":\"STALL_BEGIN\",\"fault_id\":%s,\"tier\":3,"
+                           "\"ramp_ms\":%" PRIu64 ",\"duration_ms\":%" PRIu64
+                           ",\"prio\":%" PRIu64 ",\"ncpu\":%" PRIu32 "}",
+                           start_ns, fid_buf, ramp_ms, hold_ms, prio, ncpu);
+        emit_stall_line(tether_fd, line, len);
+    }
+
+    struct creep_worker *workers = calloc((size_t)ncpu, sizeof *workers);
+    pthread_t *tids = calloc((size_t)ncpu, sizeof *tids);
+    int first_err = 0;
+    uint32_t created = 0u;
+    pthread_attr_t attr;
+    if (workers == NULL || tids == NULL) {
+        first_err = ENOMEM;
+    } else if ((first_err = pthread_attr_init(&attr)) == 0) {
+        struct sched_param sp;
+        memset(&sp, 0, sizeof sp);
+        sp.sched_priority = (int)prio;
+        first_err = pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
+        if (first_err == 0) {
+            first_err = pthread_attr_setschedpolicy(&attr, SCHED_FIFO);
+        }
+        if (first_err == 0) {
+            first_err = pthread_attr_setschedparam(&attr, &sp);
+        }
+        for (uint32_t i = 0u; first_err == 0 && i < ncpu; i++) {
+            workers[i].cpu = i;
+            workers[i].start_ns = start_ns;
+            workers[i].ramp_ns = ramp_ms * UINT64_C(1000000);
+            workers[i].end_ns = start_ns + (ramp_ms + hold_ms) * UINT64_C(1000000);
+            workers[i].prio_max = prio_max;
+            first_err = pthread_create(&tids[i], &attr, creep_worker, &workers[i]);
+            if (first_err == 0) {
+                created++;
+            }
+        }
+        (void)pthread_attr_destroy(&attr);
+    }
+
+    uint64_t max_spun_ms = 0u;
+    int all_spun = (created == ncpu) ? 1 : 0;
+    for (uint32_t i = 0u; i < created; i++) {
+        int jrc = pthread_join(tids[i], NULL);
+        if (jrc != 0 && first_err == 0) {
+            first_err = jrc;
+        }
+        if (workers[i].spun_ms > max_spun_ms) {
+            max_spun_ms = workers[i].spun_ms;
+        }
+        if (!workers[i].spun) {
+            all_spun = 0;
+        }
+        if (workers[i].err != 0 && first_err == 0) {
+            first_err = workers[i].err;
+        }
+    }
+
+    {
+        char line[TETHER_EVENT_MAX_BYTES];
+        int len = snprintf(line, sizeof line,
+                           "{\"t_mono_ns\":%" PRIu64 ",\"src\":\"seu-inject\","
+                           "\"event\":\"STALL_END\",\"fault_id\":%s,\"tier\":3,"
+                           "\"spun_ms\":%" PRIu64 ",\"ok\":%s,\"errno\":%d}",
+                           mono_ns(), fid_buf, max_spun_ms,
+                           (all_spun && first_err == 0) ? "true" : "false", first_err);
+        emit_stall_line(tether_fd, line, len);
+    }
+
+    free(tids);
+    free(workers);
+    if (tether_fd >= 0) {
+        (void)close(tether_fd);
+    }
+    return (all_spun && first_err == 0) ? 0 : 1;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2) {
@@ -477,6 +689,9 @@ int main(int argc, char **argv)
     }
     if (strcmp(argv[1], "stall") == 0) {
         return cmd_stall(argc, argv);
+    }
+    if (strcmp(argv[1], "creep-stall") == 0) {
+        return cmd_creep_stall(argc, argv);
     }
     usage(argv[0]);
     return 2;

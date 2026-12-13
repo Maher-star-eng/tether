@@ -89,7 +89,7 @@ All events are single-line JSON objects (`<= 511` bytes, `src: "flightctl"`, `t_
 - `FAULT_RX` (`fault`, `arg`, `arg2`, `fault_id`)
 - `FAULT_CRASH` (`fault_id`, `tier: 1`)
 - `FAULT_HANG` (`fault_id`, `tier: 2`)
-- `FAULT_OVERRUN_BEGIN` (`fault_id`, `tier: 2`, `dur_ms`, `cpu_us`) / `FAULT_OVERRUN_END` (`fault_id`, `tier: 2`)
+- `FAULT_OVERRUN_BEGIN` (`fault_id`, `tier: 2`, `dur_ms` or, for a creep, `ramp_ms`, and `cpu_us`) / `FAULT_OVERRUN_END` (`fault_id`, `tier: 2`)
 - `SEU_FLIP` (`fault_id`, `bit`) / `SEU_DETECTED` (`fault_id`, `tier: 1`, `check`)
 - `FEATURES` (every 10 ms when `-F`: `cpu_permille`, `passes`, `passes_at_low_prio`, `frames`, `timeouts`, `max_interarrival_us`, `seu_detected`)
 - `EXIT` (`frames`, `timeouts`, `stale_episodes`, `budget_blown_windows`, `events_dropped`)
@@ -102,9 +102,9 @@ Defined in `include/tether_fault.h` (24 bytes, sent with `MsgSend` to `name_open
 struct tether_fault_msg {
     uint16_t type;      /* TETHER_FAULT_MSG_TYPE = 0x0300 */
     uint16_t version;   /* TETHER_FAULT_MSG_VERSION = 1 */
-    uint32_t fault;     /* 1=CRASH, 2=HANG, 3=OVERRUN, 4=SEU */
-    uint32_t arg;       /* OVERRUN: dur ms (1..10000); SEU: bit index; CRASH/HANG: 0 */
-    uint32_t arg2;      /* OVERRUN: extra CPU us/pass (1..10000); others: 0 */
+    uint32_t fault;     /* 1=CRASH, 2=HANG, 3=OVERRUN, 4=SEU, 5=CREEP (an overrun that ramps up) */
+    uint32_t arg;       /* OVERRUN: dur ms (1..10000); CREEP: ramp ms (100..10000); SEU: bit index; CRASH/HANG: 0 */
+    uint32_t arg2;      /* OVERRUN and CREEP (peak): extra CPU us/pass (1..10000); others: 0 */
     uint64_t fault_id;  /* non-zero; carried into events caused by this fault */
 };
 ```

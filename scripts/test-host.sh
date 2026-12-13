@@ -48,6 +48,11 @@ F="$REPO/apps/flightctl"
     -o "$OUT/test_flightctl_core" "$F/test/test_flightctl_core.c" "$F/flightctl_core.c" "$F/hover_ctl.c" -lm
 "$OUT/test_flightctl_core"
 
+echo "== C: seu-inject load ramp"
+S="$REPO/apps/seu-inject"
+"$CC" -std=c11 -O2 -Wall -Wextra -Werror -Wconversion -I"$S" -o "$OUT/test_seu_ramp" "$S/test/test_seu_ramp.c"
+"$OUT/test_seu_ramp"
+
 echo "== C: kicker core"
 K="$REPO/apps/kicker"
 "$CC" -std=c11 -O2 -Wall -Wextra -Werror -Wconversion -I"$K" -I"$REPO/include" \

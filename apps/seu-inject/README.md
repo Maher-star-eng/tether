@@ -11,15 +11,15 @@ In `once` mode, `seu-inject` opens the `flightctl` QNX name endpoint (`name_open
 ### Usage
 
 ```
-seu-inject once -f crash|hang|overrun|seu -i FAULT_ID [-a ARG] [-b ARG2] [-n NAME]
+seu-inject once -f crash|hang|overrun|creep-overrun|seu -i FAULT_ID [-a ARG] [-b ARG2] [-n NAME]
 ```
 
 | Option | Default | Meaning |
 |---|---|---|
-| `-f KIND` | required | Fault kind: `crash` (1), `hang` (2), `overrun` (3), or `seu` (4). |
+| `-f KIND` | required | Fault kind: `crash` (1), `hang` (2), `overrun` (3), `seu` (4), or `creep-overrun` (5). |
 | `-i FAULT_ID` | required | Non-zero decimal `uint64` fault identifier carried into `flightctl` events. |
-| `-a ARG` | `0` | Decimal `uint32` primary argument (`overrun`: duration in ms; `seu`: bit index; `crash`/`hang`: `0`). |
-| `-b ARG2` | `0` | Decimal `uint32` secondary argument (`overrun`: extra CPU µs per pass; others: `0`). |
+| `-a ARG` | `0` | Decimal `uint32` primary argument (`overrun`: duration in ms; `creep-overrun`: ramp time in ms, `100..10000`; `seu`: bit index; `crash`/`hang`: `0`). |
+| `-b ARG2` | `0` | Decimal `uint32` secondary argument (`overrun`: extra CPU µs per pass; `creep-overrun`: its peak; others: `0`). |
 | `-n NAME` | `tether_flightctl` | QNX `name_open` endpoint name. |
 
 ### Output line
@@ -85,6 +85,13 @@ Each event is written via `devctl(TETHER_EVENT)` to `PATH` (when open) and print
 - `0`: every worker thread pinned and spun to completion (`"ok":true`; only reached if the watchdog did not bite first).
 - `1`: thread setup, `pthread_create`, CPU pinning, or `clock_gettime` failed (`STALL_END` printed with `"ok":false`), or `sched_get_priority_max(SCHED_FIFO)` failed.
 - `2`: not running as root (`geteuid() != 0`), or missing/invalid command-line options (usage printed to `stderr`, no JSON lines).
+
+## Creep faults (SOFIE-04): faults that build up
+
+The other fault classes start in one step, so nothing can warn of them. These two degrade first.
+
+- `once -f creep-overrun -a RAMP_MS -b PEAK_US`: the controller's extra CPU work per pass rises linearly from 0 to `PEAK_US` over `RAMP_MS`, stays there for 3 s (`TETHER_CREEP_HOLD_MS`), then stops.
+- `creep-stall -r RAMP_MS -d HOLD_MS [-i FAULT_ID] [-p PRIO_BELOW] [-c NCPU] [-e PATH]`: one pinned thread per CPU is busy for a share of every 10 ms that rises from 0 to all of it over `RAMP_MS`. It runs at `PRIO_BELOW` (default 39, just under `flightctl`) until that share reaches one half and at the maximum priority from then on, then spins for `HOLD_MS` as `stall` does, so the watchdog bites. It writes the same `STALL_BEGIN` (plus `ramp_ms`) and `STALL_END` lines.
 
 ## Build
 

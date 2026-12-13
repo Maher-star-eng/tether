@@ -470,6 +470,45 @@ static void test_seu(void)
     CHECK(fc_seu_check(&b, &gp, &gr) == FC_SEU_INTEG);
 }
 
+static void test_creep(void)
+{
+    puts("creep");
+    const uint64_t ms = 1000000u, ramp = 4000u * ms;
+    CHECK(fc_creep_extra_us(0u, ramp, 1500u) == 0u);
+    uint32_t q = fc_creep_extra_us(1000u * ms, ramp, 1500u);
+    CHECK(q >= 374u && q <= 375u);
+    uint32_t h = fc_creep_extra_us(2000u * ms, ramp, 1500u);
+    CHECK(h >= 749u && h <= 750u);
+    CHECK(fc_creep_extra_us(ramp - 1u, ramp, 1500u) <= 1500u);
+    CHECK(fc_creep_extra_us(ramp - 1u, ramp, 1500u) >= 1499u);
+    CHECK(fc_creep_extra_us(ramp, ramp, 1500u) == 1500u);
+    CHECK(fc_creep_extra_us(ramp + 3000u * ms, ramp, 1500u) == 1500u);
+    CHECK(fc_creep_extra_us(5u, 0u, 1500u) == 1500u);
+    CHECK(fc_creep_extra_us(10000u * ms - 1u, 10000u * ms, 10000u) <= 10000u);
+
+    const uint32_t seu_bits = (uint32_t)(8u * sizeof(struct fc_seu_block));
+    struct tether_fault_msg m;
+    memset(&m, 0, sizeof m);
+    m.type = TETHER_FAULT_MSG_TYPE;
+    m.version = TETHER_FAULT_MSG_VERSION;
+    m.fault = TETHER_FAULT_CREEP;
+    m.fault_id = 1u;
+    m.arg = 2000u;
+    m.arg2 = 1500u;
+    CHECK(fc_fault_validate(&m, seu_bits) == 0);
+    m.arg = FC_CREEP_RAMP_MS_MIN;
+    CHECK(fc_fault_validate(&m, seu_bits) == 0);
+    m.arg = FC_CREEP_RAMP_MS_MIN - 1u;
+    CHECK(fc_fault_validate(&m, seu_bits) == -EINVAL);
+    m.arg = FC_OVERRUN_MS_MAX + 1u;
+    CHECK(fc_fault_validate(&m, seu_bits) == -EINVAL);
+    m.arg = 2000u;
+    m.arg2 = 0u;
+    CHECK(fc_fault_validate(&m, seu_bits) == -EINVAL);
+    m.arg2 = FC_OVERRUN_US_MAX + 1u;
+    CHECK(fc_fault_validate(&m, seu_bits) == -EINVAL);
+}
+
 static void test_fault_validate(void)
 {
     puts("fault_validate");
@@ -724,6 +763,7 @@ int main(void)
     test_stale();
     test_fmt_event();
     test_seu();
+    test_creep();
     test_fault_validate();
     test_beat_pack_unpack();
     test_build_restart_cmd();

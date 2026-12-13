@@ -49,6 +49,8 @@
 #define FC_OVERRUN_MS_MAX 10000u
 #define FC_OVERRUN_US_MIN 1u
 #define FC_OVERRUN_US_MAX 10000u
+/* Shortest ramp of a CREEP fault; the longest is FC_OVERRUN_MS_MAX. */
+#define FC_CREEP_RAMP_MS_MIN 100u
 
 /* Tumbling CPU utilization window for the control thread. */
 struct fc_cpu_window {
@@ -102,6 +104,9 @@ int fc_seu_flip(struct fc_seu_block *b, uint32_t bit);
 /* Sanity-check SEU block against start-up golden copies; returns FC_SEU_OK/PARAMS/REF/INTEG. */
 int fc_seu_check(const struct fc_seu_block *b, const struct hover_params *golden_p,
                  const struct hover_ref *golden_ref);
+
+/* A CREEP fault's extra CPU per pass: rises linearly from 0 to peak_us over ramp_ns, then stays. */
+uint32_t fc_creep_extra_us(uint64_t elapsed_ns, uint64_t ramp_ns, uint32_t peak_us);
 
 /* Validate a received tether_fault_msg; returns 0 if valid, else -EINVAL. */
 int fc_fault_validate(const struct tether_fault_msg *m, uint32_t seu_bits);

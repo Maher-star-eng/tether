@@ -259,6 +259,14 @@ int fc_seu_check(const struct fc_seu_block *b, const struct hover_params *golden
     return FC_SEU_OK;
 }
 
+uint32_t fc_creep_extra_us(uint64_t elapsed_ns, uint64_t ramp_ns, uint32_t peak_us)
+{
+    if (ramp_ns == 0u || elapsed_ns >= ramp_ns) {
+        return peak_us;
+    }
+    return (uint32_t)((uint64_t)peak_us * (elapsed_ns / 1000u) / (ramp_ns / 1000u + 1u));
+}
+
 int fc_fault_validate(const struct tether_fault_msg *m, uint32_t seu_bits)
 {
     if (m == NULL) {
@@ -280,6 +288,13 @@ int fc_fault_validate(const struct tether_fault_msg *m, uint32_t seu_bits)
 
     case TETHER_FAULT_OVERRUN:
         if (m->arg < FC_OVERRUN_MS_MIN || m->arg > FC_OVERRUN_MS_MAX ||
+            m->arg2 < FC_OVERRUN_US_MIN || m->arg2 > FC_OVERRUN_US_MAX) {
+            return -EINVAL;
+        }
+        return 0;
+
+    case TETHER_FAULT_CREEP:
+        if (m->arg < FC_CREEP_RAMP_MS_MIN || m->arg > FC_OVERRUN_MS_MAX ||
             m->arg2 < FC_OVERRUN_US_MIN || m->arg2 > FC_OVERRUN_US_MAX) {
             return -EINVAL;
         }
