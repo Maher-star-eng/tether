@@ -1,0 +1,211 @@
+{
+  "label": "QEMU/KVM nested in WSL2",
+  "rules": "docs/decisions.md SOFIE-04",
+  "train": {
+    "windows_used": 278602,
+    "positive": 69357,
+    "faults": 350,
+    "window_auc": {
+      "mlp": 0.8771818661164162,
+      "baseline_cpu_threshold": 0.721194705026731,
+      "baseline_cpu_slope": 0.658824529307219
+    }
+  },
+  "test": {
+    "windows_used": 133995,
+    "positive_windows": 33816,
+    "mlp": {
+      "threshold": 0.6564761400222778,
+      "window_auc": 0.8762030902878785,
+      "warnings": 492,
+      "true_warnings": 310,
+      "precision": 0.6300813008130082,
+      "false_warnings": 182,
+      "normal_flight_hours": 0.278275,
+      "false_warnings_per_hour": 654.0292875752403,
+      "creep_median_lead_ms": 3231.500559,
+      "per_class": {
+        "hang": {
+          "faults": 25,
+          "warned": 1,
+          "recall": 0.04,
+          "median_lead_ms": 0.0,
+          "median_lead_ms_of_the_warned": 278.032167,
+          "window_auc": 0.44302822946925
+        },
+        "creep-stall": {
+          "faults": 50,
+          "warned": 50,
+          "faults_the_kicker_saw_first": 14,
+          "median_lead_over_kicker_ms": 2173.0329035,
+          "recall": 1.0,
+          "median_lead_ms": 2939.9859214999997,
+          "median_lead_ms_of_the_warned": 2939.9859214999997,
+          "window_auc": 0.7339611816684019
+        },
+        "creep-overrun": {
+          "faults": 50,
+          "warned": 50,
+          "recall": 1.0,
+          "median_lead_ms": 3486.0189174999996,
+          "median_lead_ms_of_the_warned": 3486.0189174999996,
+          "window_auc": 0.9904055664315727
+        },
+        "overrun": {
+          "faults": 25,
+          "warned": 25,
+          "recall": 1.0,
+          "median_lead_ms": 1248.020564,
+          "median_lead_ms_of_the_warned": 1248.020564,
+          "window_auc": 0.9966232946541864
+        },
+        "stall": {
+          "faults": 25,
+          "warned": 0,
+          "recall": 0.0,
+          "median_lead_ms": 0.0,
+          "median_lead_ms_of_the_warned": null,
+          "window_auc": 0.5244761876241527
+        }
+      }
+    },
+    "baseline_cpu_threshold": {
+      "threshold": 226.0,
+      "window_auc": 0.7185215639012082,
+      "warnings": 166,
+      "true_warnings": 166,
+      "precision": 1.0,
+      "false_warnings": 0,
+      "normal_flight_hours": 0.278275,
+      "false_warnings_per_hour": 0.0,
+      "creep_median_lead_ms": 848.496153,
+      "per_class": {
+        "hang": {
+          "faults": 25,
+          "warned": 0,
+          "recall": 0.0,
+          "median_lead_ms": 0.0,
+          "median_lead_ms_of_the_warned": null,
+          "window_auc": 0.564290336963502
+        },
+        "creep-stall": {
+          "faults": 50,
+          "warned": 0,
+          "faults_the_kicker_saw_first": 14,
+          "median_lead_over_kicker_ms": 0.0,
+          "recall": 0.0,
+          "median_lead_ms": 0.0,
+          "median_lead_ms_of_the_warned": null,
+          "window_auc": 0.37576203791583684
+        },
+        "creep-overrun": {
+          "faults": 50,
+          "warned": 50,
+          "recall": 1.0,
+          "median_lead_ms": 2441.5260565,
+          "median_lead_ms_of_the_warned": 2441.5260565,
+          "window_auc": 0.9950603055753103
+        },
+        "overrun": {
+          "faults": 25,
+          "warned": 25,
+          "recall": 1.0,
+          "median_lead_ms": 1248.020564,
+          "median_lead_ms_of_the_warned": 1248.020564,
+          "window_auc": 0.9972382662881544
+        },
+        "stall": {
+          "faults": 25,
+          "warned": 0,
+          "recall": 0.0,
+          "median_lead_ms": 0.0,
+          "median_lead_ms_of_the_warned": null,
+          "window_auc": 0.15784745305902434
+        }
+      }
+    },
+    "baseline_cpu_slope": {
+      "threshold": 5.5,
+      "window_auc": 0.6525775044654927,
+      "warnings": 11554,
+      "true_warnings": 4572,
+      "precision": 0.3957071144192487,
+      "false_warnings": 6982,
+      "normal_flight_hours": 0.278275,
+      "false_warnings_per_hour": 25090.28838379301,
+      "creep_median_lead_ms": 4034.4806005,
+      "per_class": {
+        "hang": {
+          "faults": 25,
+          "warned": 3,
+          "recall": 0.12,
+          "median_lead_ms": 0.0,
+          "median_lead_ms_of_the_warned": 310.038829,
+          "window_auc": 0.5696074859335123
+        },
+        "creep-stall": {
+          "faults": 50,
+          "warned": 50,
+          "faults_the_kicker_saw_first": 14,
+          "median_lead_over_kicker_ms": 4426.0636005,
+          "recall": 1.0,
+          "median_lead_ms": 4751.0697985,
+          "median_lead_ms_of_the_warned": 4751.0697985,
+          "window_auc": 0.4940785056276519
+        },
+        "creep-overrun": {
+          "faults": 50,
+          "warned": 50,
+          "recall": 1.0,
+          "median_lead_ms": 3535.0234545000003,
+          "median_lead_ms_of_the_warned": 3535.0234545000003,
+          "window_auc": 0.8268590058652191
+        },
+        "overrun": {
+          "faults": 25,
+          "warned": 25,
+          "recall": 1.0,
+          "median_lead_ms": 1248.020564,
+          "median_lead_ms_of_the_warned": 1248.020564,
+          "window_auc": 0.522877161694912
+        },
+        "stall": {
+          "faults": 25,
+          "warned": 0,
+          "recall": 0.0,
+          "median_lead_ms": 0.0,
+          "median_lead_ms_of_the_warned": null,
+          "window_auc": 0.20731141257149702
+        }
+      }
+    },
+    "creep_stall_kicker": {
+      "faults": 50,
+      "detected_by_the_kicker_first": 14,
+      "median_ms_before_watchdog": 1150.989606
+    },
+    "mlp_better_than_both_baselines": false
+  },
+  "inference_on_qnx": {
+    "label": "QEMU/KVM nested in WSL2",
+    "program": "flightctl-ai -F",
+    "model_inputs": 24,
+    "clock": "guest CLOCK_THREAD_CPUTIME_ID",
+    "inferences_per_start": 10000,
+    "mean_cpu_ns_per_start": [
+      413,
+      419,
+      412,
+      426
+    ],
+    "smoke": {
+      "injected_creep_overruns": 2,
+      "injected_creep_stalls": 1,
+      "faults_passed": 3,
+      "faults_with_warning": 3,
+      "dashboard_warnings": 5,
+      "warning_windows": 701,
+      "feature_windows": 3200
+    }
+  }
+}
