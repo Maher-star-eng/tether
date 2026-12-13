@@ -9,6 +9,7 @@ import numpy as np
 
 import dataset
 import score
+import sofie04
 
 S = dataset.SEC
 MS = 1_000_000
@@ -59,6 +60,47 @@ class Features(unittest.TestCase):
         self.assertEqual(x[11, mean_cpu], sum(range(3, 13)) / 10)
         self.assertEqual(x[12, mean_cpu], 500)
         self.assertEqual(x.shape, (13, 12))
+
+
+class Sofie04(unittest.TestCase):
+    def test_slopes_are_the_change_over_five_windows_of_one_process(self):
+        records = [feat(i * MS, cpu=10 * i) for i in range(1, 9)]
+        records += [ev("flightctl", "START", 9 * MS), feat(10 * MS, cpu=500), feat(11 * MS, cpu=530)]
+        x = dataset.build(records, slopes=True)["x"]
+        i = dataset.SLOPE_NAMES.index("slope5_cpu_permille")
+        self.assertEqual(x.shape, (10, 24))
+        self.assertEqual([x[n, i] for n in (0, 1, 5, 7, 8, 9)], [0, 10, 50, 50, 0, 30])
+        m = dataset.SLOPE_NAMES.index("slope5_mean10_cpu_permille")
+        self.assertEqual(x[7, m], 45 - 20)
+        self.assertEqual(dataset.build(records)["x"].tolist(), x[:, :12].tolist())
+
+    def test_creep_faults_and_their_detectors(self):
+        records = [ev("flightctl", "FAULT_RX", S, fault=5, fault_id=1), ev("kicker", "OVERRUN", 5 * S),
+                   ev("seu-inject", "STALL_BEGIN", 6 * S, fault_id=2, ramp_ms=3000),
+                   ev("kicker", "HANG", 8 * S), ev("qmp", "WATCHDOG", 10 * S)]
+        got = dataset.deadline_faults(records)
+        self.assertEqual([(f["kind"], f["detection"]) for f in got],
+                         [("creep-overrun", 5 * S), ("creep-stall", 10 * S)])
+
+    def test_true_and_false_warnings_and_lead_with_unwarned_faults_as_zero(self):
+        faults = [{"kind": "creep-overrun", "onset": S, "detection": 5 * S},
+                  {"kind": "creep-stall", "onset": 10 * S, "detection": 15 * S}]
+        t = np.array([500 * MS, 3 * S, 4 * S])
+        r = sofie04.warning_scores(t, np.array([1.0, 1.0, 1.0]), 0.5, faults, 360_000)
+        self.assertEqual((r["warnings"], r["true_warnings"], r["false_warnings"]), (3, 2, 1))
+        self.assertEqual(r["false_warnings_per_hour"], 1.0)
+        self.assertEqual(r["per_class"]["creep-overrun"]["median_lead_ms"], 2000.0)
+        self.assertEqual(r["per_class"]["creep-stall"]["median_lead_ms"], 0.0)
+        self.assertEqual(r["creep_median_lead_ms"], 1000.0)
+
+    def test_better_needs_more_lead_and_no_more_false_warnings_than_both(self):
+        def res(mlp_lead, mlp_false):
+            base = {"creep_median_lead_ms": 1000.0, "false_warnings": 5}
+            return {"mlp": {"creep_median_lead_ms": mlp_lead, "false_warnings": mlp_false},
+                    "baseline_cpu_threshold": base, "baseline_cpu_slope": base}
+        self.assertTrue(sofie04.better(res(1001.0, 5)))
+        self.assertFalse(sofie04.better(res(1000.0, 0)))
+        self.assertFalse(sofie04.better(res(2000.0, 6)))
 
 
 class Scores(unittest.TestCase):

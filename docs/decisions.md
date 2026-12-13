@@ -831,3 +831,12 @@ No layout change; ABI version stays 1.
 - **DECISION (driver register access):** `wdt-i6300esb` uses 8-bit config writes for LOCK, 16-bit config writes for CONFIG, 32-bit MMIO writes for preloads, 16-bit MMIO writes for kick and flag clear, and a 16-bit MMIO read for boot cause (QEMU-WDT-03, -04, -07, -08). **Amended 2026-12-02 (ENV-06): the two config writes must go through the device's ECAM page as real 1- and 2-byte stores; `pci_device_cfg_wr8/16` arrive as 32-bit writes and do nothing in the model.**
 - **DECISION (stage-1 interrupt type):** set CONFIG bits 0–1 to 3 (disabled), because stage 1 has no guest-visible effect in QEMU anyway (QEMU-WDT-09). Whether to keep type 0 for the stderr marker is in `docs/future-work.md`.
 - **DECISION (never set LOCK bit 0 in development):** once locked, the watchdog cannot be disabled until VM reset (QEMU-WDT-04).
+
+### SOFIE-04 definitions (fixed Dec 13, before any training or held-out data)
+
+- **Campaigns:** `run_campaign_qemu.py --mix ... --features`. Training seed 13, held-out seed 17, smoke runs other seeds (not used as data). The ramp is drawn from the seed and the fault number. The creep overrun peaks at 1500 µs of extra CPU per pass (as the step overrun) and holds 3 s. A creep stall passes if the watchdog bites between ramp + 0.5 s and ramp + 1.5 s.
+- **Slopes:** each of the 12 values minus its value 5 windows earlier, within one controller process (its first window while it has fewer). `FEATURES` is unchanged: the host computes the slopes from the logged windows for training and scoring, and `flightctl-ai` computes the same ones itself.
+- **Baselines:** CPU ≥ 226 permille (SOFIE-03's level); CPU slope ≥ the level with the best window F1 on the training data.
+- **Warning:** a run of windows at or above the threshold (SOFIE-03's grouping). True if it starts between a fault's onset and its detection, false otherwise. Normal flight is the windows outside faults, 10 ms each.
+- **Lead:** detection (kicker for the creep overrun, QMP `WATCHDOG` for the creep stall) minus the first warning at or after onset; a fault without a warning counts as 0.
+- **"Better":** on the held-out creep faults pooled, a longer median lead than both baselines and no more false warnings than either.
