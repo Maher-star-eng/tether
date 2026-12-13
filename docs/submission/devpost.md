@@ -24,7 +24,7 @@ We wrote two QNX 8.0 PCI resource managers from scratch and built on QNX-native 
 
 ## Accomplishments we're proud of
 - **1,000-fault campaign (`results/campaign-1000.json`):** 1,000 of 1,000 injected faults (250 each of crash, hang, overrun and stall) recovered, and **no** crash, hang or overrun ever escalated to a watchdog bite.
-- **Driver reliability:** 20 of 20 unattended runs for both drivers, 3 of 3 end-to-end demo runs in a row (`results/demo-qemu-1..3.json`), and 1,621 host C checks + 88 Python tests that caught 146 of 146 deliberate breakages.
+- **Driver reliability:** 20 of 20 unattended runs for both drivers, 3 of 3 end-to-end demo runs in a row (`results/demo-qemu-1..3.json`), and 1,621 host C checks + 202 Python tests, and 146 of 146 deliberate breakages caught when last counted.
 - **30-minute fault-free hover** with 0 false recoveries, restarts or watchdog events (`results/flight30-qemu.json`), and a 1 kHz wake-up latency study over 6 load conditions (`results/tether-latency.json`).
 - **AI warns, hardware decides:** an optional SOFIE network (`flightctl-ai`) exported from ROOT runs inside QNX in about 0.2 µs per window. On 100 held-out faults it warned on 25 of 25 CPU overruns, a median 1.15 s before the kicker, with AUC 0.995. Honestly reported: it matches a simple CPU threshold rather than beating it, and it cannot foresee sudden hangs or stalls, which is exactly why the kicker and the hardware watchdog exist. It is advisory only and never actuates (`results/sofie-predictor.json`).
 - **Easy to verify:** judges can run `./tether judge` on Linux or WSL2 without the QNX SDP or QEMU.

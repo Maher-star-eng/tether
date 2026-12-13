@@ -27,7 +27,7 @@ Run `./tether judge` on Linux or WSL2 with `gcc` and Python ≥ 3.10 (**no QNX S
 | `wdt-i6300esb` (`/dev/wdt0`) 11-step QEMU suite: 20 of 20 unattended runs | `results/wdt-qemu-x20.json`, `results/wdt-qemu.json` (`WDT-01`, `EVID-01`) | `python3 tools/wdtctl/run_wdt_qemu.py` |
 | `devp-ivshmem` (`/dev/tether0`) 11-step QEMU suite: 20 of 20 unattended runs | `results/devp-qemu-x20.json`, `results/devp-qemu.json` (`DEVP-01`, `EVID-01`) | `python3 tools/tetherctl/run_devp_qemu.py` |
 | Least privilege: `flightctl` gets `EPERM` on `ThreadCtl(_NTO_TCTL_IO)` and `EACCES` on `/dev/wdt0` | `results/fc-qemu-rerun.json` (steps 2–3), `results/kh-qemu.json` (steps 1, 7) | `./tether judge` |
-| Host C and Python tests (1,621 C checks, 88 Python tests; 146 of 146 deliberate breakages caught) | `scripts/test-host.sh`, `docs/reports/progress-6.md` | `./tether judge` |
+| Host C and Python tests (1,621 C checks, 202 Python tests; 146 of 146 deliberate breakages caught when last counted, progress report 6) | `scripts/test-host.sh`, `docs/reports/progress-6.md` | `./tether judge` |
 | Safety analysis and MuJoCo FTTI budget (`FDTI + FRTI < FTTI`) | `docs/safety.md`, `results/ftti-sim-wind0.json`, `results/ftti-sim-wind1n.json` | `python3 tools/ftti/ftti.py` |
 | 1,000-fault campaign, 4 classes × 250: **1,000 of 1,000 passed**, 0 tier-1/2 faults escalated to a bite (`CAMP-01`) | `results/campaign-1000.json` | `python3 tools/campaign/run_campaign_qemu.py` |
 | 30-minute fault-free hover: 0 false recoveries, 0 restarts, 0 watchdog events, 0 ESC mode changes (`FLIGHT-01`) | `results/flight30-qemu.json` | `python3 tools/flight30/run_flight30_qemu.py` |
