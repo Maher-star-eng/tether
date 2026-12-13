@@ -252,6 +252,21 @@ Typical error sits within the 1 ms clock tick. Host stress lengthens the tail (p
 - **Baseline:** the same scores for a single threshold on `cpu_permille` (best F1 on training). The MLP is only worth mentioning as far as it beats that.
 - **Advisory only:** a separate binary, `flightctl-ai`, adds the model's output to its `FEATURES` events; the dashboard shows it. It never changes control, heartbeats or kicks. The tested `flightctl` stays as it is.
 
+**SOFIE-03 result (2026-12-13, Claude): kept (held-out AUC 0.995 ≥ 0.7). It matches a simple CPU threshold.** `results/sofie-predictor.json`, QEMU/KVM nested in WSL2. Training 400 of 400 and test 100 of 100 campaign faults passed.
+
+| Held-out (seed 11, 25 faults per class) | MLP | `cpu_permille` threshold |
+|---|---|---|
+| Window AUC | 0.995 | 0.995 |
+| Warnings followed by a detection | 26 of 26 | 26 of 27 |
+| Overrun: faults warned / median lead over kicker `OVERRUN` | 25 of 25 / 1.15 s | 25 of 25 / 1.15 s |
+| Hang: faults warned | 0 of 25 | 0 of 25 |
+| Stall: faults warned | 0 of 25 | 0 of 25 |
+
+- **The MLP warns no earlier than the threshold.** On this data the information is in `cpu_permille`.
+- **The lead is over the kicker's detection**, which waits on a CPU window by design; an overrun is recovered by HAM and never reaches the watchdog. Stalls are the faults that end in a watchdog bite, and they get no warning, so there is **no lead over the watchdog**.
+- **Hangs and stalls leave almost nothing to warn from:** 13 of 25 hangs and 23 of 25 stalls emit no `FEATURES` window before detection (12 and 2 windows in total). Their per-class AUCs rest on that handful and are not claimed.
+- **On QNX:** `flightctl-ai` built by `q++`; mean inference 205–223 ns of guest thread CPU time (10,000 calls at each of 4 starts, including HAM restarts); 3 injected overruns gave 3 dashboard warnings.
+
 **CODELAB-04 (2026-12-09, decided by Maher): CODELAB-03's fallback is taken, so the codelab sentence is reworded and the driver doesn't change.**
 - **The reworded sentence:** the driver writes 0x60/0x68 only while handling `WDT_SET_TIMEOUT` / `WDT_ENABLE` / `WDT_DISABLE`, and only the kicker's user can open `/dev/wdt0` (0600). The driver keeps its I/O privilege. The controller gets EACCES on `/dev/wdt0` and EPERM on the hardware (KH-01).
 - **Why:** Gemini's change (branch `codelab-03-driver`, host tests pass, not built with qcc, not run on QNX) arms the watchdog at driver start-up. Every boot then bites unless the kicker starts within one timeout (about 1 s). Fixing that means a new boot order, every QEMU runner changed, and the driver's 20 runs and the gate's 3 runs repeated. That didn't fit before the Dec 10 cut-off.

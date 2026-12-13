@@ -99,5 +99,22 @@
       }
     },
     "keep": true
+  },
+  "inference_on_qnx": {
+    "label": "QEMU/KVM nested in WSL2",
+    "program": "flightctl-ai -F",
+    "clock": "guest CLOCK_THREAD_CPUTIME_ID",
+    "inferences_per_start": 10000,
+    "mean_cpu_ns_per_start": [
+      205,
+      212,
+      221,
+      223
+    ],
+    "smoke": {
+      "injected_overruns": 3,
+      "dashboard_warnings": 3,
+      "feature_windows": 6788
+    }
   }
 }

@@ -32,6 +32,7 @@ Run `./tether judge` on Linux or WSL2 with `gcc` and Python ≥ 3.10 (**no QNX S
 | 1,000-fault campaign, 4 classes × 250: **1,000 of 1,000 passed**, 0 tier-1/2 faults escalated to a bite (`CAMP-01`) | `results/campaign-1000.json` | `python3 tools/campaign/run_campaign_qemu.py` |
 | 30-minute fault-free hover: 0 false recoveries, 0 restarts, 0 watchdog events, 0 ESC mode changes (`FLIGHT-01`) | `results/flight30-qemu.json` | `python3 tools/flight30/run_flight30_qemu.py` |
 | Cyclictest-style guest wake-up latency, 6 conditions × 60,000 samples (`LAT-01`) | `results/tether-latency.json` | `python3 tools/latency/run_latency_qemu.py` |
+| Optional AI warning, **advisory only, never actuates**: a SOFIE model in `flightctl-ai` that matches a simple CPU threshold (`SOFIE-03`) | `results/sofie-predictor.json` | `tools/sofie/predictor/README.md` |
 
 ---
 
@@ -138,6 +139,17 @@ graph LR
 | Campaign failures | 0 of 250 per class; 95 % upper bound 1.2 % per class (rule of three); no VM stall over 100 ms | count | `results/campaign-1000.json` |
 | 30-minute fault-free hover (`FLIGHT-01`) | 0 false recoveries, restarts, watchdog events or ESC mode changes; max drift 0.031 m; no VM stall over 100 ms | host | `results/flight30-qemu.json` |
 | `tether-latency`, 1 kHz wake-up lateness, p50 / p99 / max (`LAT-01`; QNX clock tick is 1 ms, so up to ~1 ms late is expected) | idle 374 µs / 1.07 ms / 15.0 ms; host stress 491 µs / 1.00 ms / 23.7 ms; guest stress 498 µs / 0.82 ms / 3.6 ms; guest stress pinned to CPU 1: 238 µs / 0.53 ms / 1.15 ms | guest | `results/tether-latency.json` |
+
+---
+
+## AI warning (advisory only, never actuates)
+
+`flightctl-ai` is an optional build of `flightctl` that runs a 12→16→1 network, exported with ROOT's SOFIE (`kNoWeightFile`), on each 10 ms feature window. Its output goes into the event log and a dashboard chip. It never changes control, heartbeats or kicks; the hardware watchdog alone decides.
+
+- **It matches a simple CPU threshold; it does not beat it.** Held-out window AUC 0.995 for both (100 new faults).
+- It warned on 25 of 25 overruns, 1.15 s (median) before the kicker's own `OVERRUN`, and so did the threshold.
+- It warned on no hang and no stall: a hung or stalled controller produces almost no feature windows. So it gives **no lead over a watchdog bite**.
+- Inference: 205–223 ns of CPU time in the QNX guest (QEMU/KVM nested in WSL2). Rules and numbers: `docs/decisions.md` `SOFIE-03`.
 
 ---
 
