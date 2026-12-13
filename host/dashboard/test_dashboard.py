@@ -546,6 +546,18 @@ class TestDashboard(unittest.TestCase):
                 mm_rw.close()
                 f_rw.close()
 
+    def test_features_keep_only_the_advisory_warning(self) -> None:
+        tracker = dashboard.EventStateTracker()
+        base = {"src": "flightctl", "event": "FEATURES", "via": "evring", "cpu_permille": 5}
+        tracker.apply(dict(base))  # plain flightctl -F: no warning fields, nothing to show
+        self.assertIsNone(tracker.snapshot_derived()["ai"])
+        for warn in (0, 1, 1, 0, 1):
+            tracker.apply({**base, "warn": warn, "warn_p_permille": 900 * warn})
+        derived = tracker.snapshot_derived()
+        self.assertEqual(derived["ai"], {"warn": True, "p_permille": 900, "warnings": 2})
+        self.assertEqual(derived["guest_events"], [])
+        self.assertEqual(derived["mode"], "DISARMED")
+
     def test_7_guest_events_via_evring_capped_at_20_newest_last(self) -> None:
         # 1. EventStateTracker keeps only via=="evring", capped at 20, newest last.
         tracker = dashboard.EventStateTracker()

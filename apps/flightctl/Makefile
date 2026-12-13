@@ -16,7 +16,18 @@ all: flightctl
 flightctl: $(SRCS) $(HDRS)
 	$(CC) $(CFLAGS) -o $@ $(SRCS) $(LDLIBS)
 
+# Optional, not part of "all": flightctl with the advisory SOFIE predictor (SOFIE-03).
+# gen/ is written by tools/sofie/predictor/build_header.sh; obj-ai/ holds the object files.
+ai: flightctl-ai
+
+flightctl-ai: $(SRCS) $(HDRS) predictor.cpp predictor.h gen/predictor_model.hxx gen/predictor_config.h
+	mkdir -p obj-ai
+	set -e; for f in $(SRCS); do $(CC) $(CFLAGS) -DTETHER_PREDICTOR -c -o obj-ai/$${f%.c}.o $$f; done
+	$(CC) -V$(TARGET) -std=gnu11 -O2 -c -o obj-ai/sgemm.o ../../tools/sofie/precheck/sgemm.c
+	q++ -V$(TARGET) -std=gnu++17 -O2 -Wall -I. -Igen -c -o obj-ai/predictor.o predictor.cpp
+	q++ -V$(TARGET) -o $@ obj-ai/*.o $(LDLIBS)
+
 clean:
 	rm -f flightctl
 
-.PHONY: all clean
+.PHONY: all ai clean

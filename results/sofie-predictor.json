@@ -1,0 +1,103 @@
+{
+  "label": "QEMU/KVM nested in WSL2",
+  "rules": "docs/decisions.md SOFIE-03",
+  "train": {
+    "windows_used": 202915,
+    "positive": 11166,
+    "auc": 0.9960614603338203,
+    "baseline_auc": 0.9954778274359236
+  },
+  "test": {
+    "windows_used": 50768,
+    "positive_windows": 2624,
+    "mlp": {
+      "window_auc": 0.9951899533551277,
+      "threshold": 0.8842599093914032,
+      "warnings": 26,
+      "warnings_followed_by_a_detection": 26,
+      "precision": 1.0,
+      "deadline_miss_faults": 75,
+      "faults_warned": 25,
+      "recall": 0.3333333333333333,
+      "median_lead_ms": 1151.036578,
+      "per_class": {
+        "overrun": {
+          "faults": 25,
+          "warned": 25,
+          "median_lead_ms": 1151.036578,
+          "recall": 1.0
+        },
+        "stall": {
+          "faults": 25,
+          "warned": 0,
+          "median_lead_ms": null,
+          "recall": 0.0
+        },
+        "hang": {
+          "faults": 25,
+          "warned": 0,
+          "median_lead_ms": null,
+          "recall": 0.0
+        }
+      }
+    },
+    "baseline_cpu_threshold": {
+      "window_auc": 0.9954436463538754,
+      "threshold": 226.0,
+      "warnings": 27,
+      "warnings_followed_by_a_detection": 26,
+      "precision": 0.9629629629629629,
+      "deadline_miss_faults": 75,
+      "faults_warned": 25,
+      "recall": 0.3333333333333333,
+      "median_lead_ms": 1151.036578,
+      "per_class": {
+        "overrun": {
+          "faults": 25,
+          "warned": 25,
+          "median_lead_ms": 1151.036578,
+          "recall": 1.0
+        },
+        "stall": {
+          "faults": 25,
+          "warned": 0,
+          "median_lead_ms": null,
+          "recall": 0.0
+        },
+        "hang": {
+          "faults": 25,
+          "warned": 0,
+          "median_lead_ms": null,
+          "recall": 0.0
+        }
+      }
+    },
+    "by_class": {
+      "overrun": {
+        "faults": 25,
+        "faults_with_no_window": 0,
+        "windows": 2610,
+        "median_onset_to_detection_ms": 1158.999488,
+        "mlp_window_auc": 0.9968808572685519,
+        "baseline_window_auc": 0.998065286897927
+      },
+      "stall": {
+        "faults": 25,
+        "faults_with_no_window": 23,
+        "windows": 2,
+        "median_onset_to_detection_ms": 979.028735,
+        "mlp_window_auc": 0.7521705716184779,
+        "baseline_window_auc": 0.6496655865736125
+      },
+      "hang": {
+        "faults": 25,
+        "faults_with_no_window": 13,
+        "windows": 12,
+        "median_onset_to_detection_ms": 335.021762,
+        "mlp_window_auc": 0.6679215824747978,
+        "baseline_window_auc": 0.48286650465270853
+      }
+    },
+    "keep": true
+  }
+}

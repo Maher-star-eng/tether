@@ -31,6 +31,9 @@
 #include <sys/trace.h>
 
 #include "flightctl_core.h"
+#ifdef TETHER_PREDICTOR
+#include "predictor.h"
+#endif
 #include "hover_ctl.h"
 #include "tether_bridge.h"
 #include "tether_devctl.h"
@@ -1059,6 +1062,14 @@ int main(int argc, char **argv)
     uint64_t overrun_end_ns = 0u;
     uint32_t overrun_extra_us = 0u;
 
+#ifdef TETHER_PREDICTOR
+    {
+        /* the Session is built here, once, before the loop */
+        char ex[96];
+        snprintf(ex, sizeof ex, "\"infer_cpu_ns_mean\":%" PRIu64 ",\"inferences\":10000", predictor_init());
+        emit_event("PREDICTOR", 0u, -1, ex);
+    }
+#endif
     /* -F 10 ms feature window state. */
     uint64_t feat_t0_ns = start_ns;
     uint64_t feat_cpu0_ns = thread_cpu_ns();
@@ -1349,7 +1360,7 @@ int main(int argc, char **argv)
                 uint64_t fdt_ns = now_ns - feat_t0_ns;
                 uint64_t fdcpu_ns = (cpu_ns >= feat_cpu0_ns) ? (cpu_ns - feat_cpu0_ns) : 0u;
                 uint32_t fperm = permille_clamped(fdcpu_ns, fdt_ns);
-                char ex[320];
+                char ex[384];
                 snprintf(ex, sizeof ex,
                          "\"cpu_permille\":%" PRIu32 ",\"passes\":%" PRIu64
                          ",\"passes_at_low_prio\":%" PRIu64 ",\"frames\":%" PRIu64
@@ -1357,6 +1368,18 @@ int main(int argc, char **argv)
                          ",\"seu_detected\":0",
                          fperm, feat_passes, feat_low_prio,
                          feat_frames, feat_timeouts, feat_max_ia_us);
+#ifdef TETHER_PREDICTOR
+                /* advisory only: nothing in the control loop, heartbeat or kicker reads this */
+                {
+                    const uint64_t base[PREDICTOR_BASE] = {fperm, feat_passes, feat_low_prio,
+                                                           feat_frames, feat_timeouts, feat_max_ia_us};
+                    int warn = 0;
+                    uint32_t p_permille = predictor_push(base, &warn);
+                    size_t used = strlen(ex);
+                    snprintf(ex + used, sizeof ex - used,
+                             ",\"warn_p_permille\":%" PRIu32 ",\"warn\":%d", p_permille, warn);
+                }
+#endif
                 emit_event("FEATURES", 0u, -1, ex);
 
                 feat_t0_ns = now_ns;

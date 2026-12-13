@@ -77,3 +77,6 @@ MUJOCO_LOG.TXT
 
 # ---- Test logs: full output of every run, kept locally (TEST-01) ----
 logs/
+apps/flightctl/flightctl-ai
+apps/flightctl/obj-ai/
+apps/flightctl/gen/

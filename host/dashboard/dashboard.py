@@ -289,6 +289,7 @@ class EventStateTracker:
         self.last_fault: dict[str, Any] | None = None
         self.mode_history: deque[dict[str, Any]] = deque(maxlen=256)
         self.guest_events: deque[dict[str, Any]] = deque(maxlen=MAX_GUEST_EVENTS)
+        self.ai: dict[str, Any] | None = None
 
         self._last_fresh_sim_ns: int | None = None
         self._pending_trigger: dict[str, Any] | None = None
@@ -320,6 +321,15 @@ class EventStateTracker:
         sim_ns = int(sim_ns_raw) if sim_ns_raw is not None else None
         if sim_ns is not None and sim_ns > self.latest_sim_ns:
             self.latest_sim_ns = sim_ns
+
+        if ev_name == "FEATURES":
+            # 100 per second: only the advisory warning of flightctl-ai is kept, none of it enters a feed
+            if "warn" in ev:
+                warn = bool(ev["warn"])
+                was = self.ai is not None and self.ai["warn"]
+                count = (0 if self.ai is None else self.ai["warnings"]) + int(warn and not was)
+                self.ai = {"warn": warn, "p_permille": int(ev.get("warn_p_permille", 0)), "warnings": count}
+            return
 
         if ev.get("via") == "evring":
             self.guest_events.append(dict(ev))
@@ -484,6 +494,7 @@ class EventStateTracker:
             "last_reset": None if self.last_reset is None else dict(self.last_reset),
             "mode_history": list(self.mode_history),
             "guest_events": list(self.guest_events),
+            "ai": None if self.ai is None else dict(self.ai),
         }
 
 
@@ -701,6 +712,8 @@ class DashboardHub:
                                 self._record_applied_point(
                                     int(sim_raw), [float(x) for x in ma]
                                 )
+                        elif ev_name == "FEATURES":
+                            continue
                         else:
                             self._snapshot_events.append(rec)
                             if (

@@ -89,6 +89,7 @@
     modeSince: document.getElementById("mode-since"),
     simTime: document.getElementById("sim-time"),
     statsLabel: document.getElementById("stats-label"),
+    aiChip: document.getElementById("ai-chip"),
     connSse: document.getElementById("conn-sse"),
     connShm: document.getElementById("conn-shm"),
     connLog: document.getElementById("conn-log"),
@@ -480,6 +481,14 @@
     }
     el.modeSince.textContent = `since ${Number(d.mode_since_sim_s || 0).toFixed(2)} s`;
     el.simTime.textContent = `${simS.toFixed(3)} s`;
+
+    const ai = d.ai;
+    el.aiChip.classList.toggle("hidden", !ai);
+    if (ai) {
+      const head = ai.warn ? "AI: DEADLINE WARNING" : "AI: QUIET";
+      el.aiChip.textContent = `${head} · ${ai.warnings} so far · advisory`;
+      el.aiChip.className = `status-chip ${ai.warn ? "chip-warn" : "chip-ok"}`;
+    }
 
     const label = String((st && st.label) || d.label || "MuJoCo sim on host");
     el.statsLabel.textContent = label;
