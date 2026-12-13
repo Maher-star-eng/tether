@@ -171,6 +171,18 @@ The codelab draft is written in parallel by the manager session (CODELAB-02).
 - **Consequence, accepted:** arming is a 0x68 write, so the watchdog arms at driver start-up and can't be disarmed without a reboot ("nowayout" in practice, although the LOCK bit is still never set). The timeout (CONFIG at 0x60) is fixed by the start-up options. The test steps that disable or re-time the watchdog are checked and rewritten, and this is documented in the driver README and the codelab.
 - If it doesn't fit by Dec 10, the sentence is reworded to say what the driver does.
 
+**SOFIE-04 (2026-12-13, decided by Maher: "we can engineer more in SOFIE"; submission Dec 14, 11 PM): give SOFIE faults that have warning signs, and measure lead time over the watchdog. Rules fixed before any new data.**
+- **Why:** SOFIE-03 showed the injected faults are instantaneous. A hang or stall that starts in one step has no warning signs, so nothing can predict it, and on overruns the MLP only matches a CPU threshold. Real systems usually degrade first (a load creeping up, a budget slowly running out).
+- **Two new fault classes (in `seu-inject`, existing classes unchanged):**
+  - `creep-overrun`: the controller's extra CPU work ramps linearly from 0 to past the 50 % budget over a ramp time R;
+  - `creep-stall`: guest load ramps over R (busy threads at rising duty cycle on every vCPU, max priority below the controller first, then at max) until the full stall and the watchdog bite.
+  - R is drawn per fault, uniform 2–6 s; the seed is recorded.
+- **Features:** the existing 12 per 10 ms window, plus their change over the last 5 windows (slopes). Fixed before training.
+- **Baselines, reported next to the MLP:** (1) the CPU threshold from SOFIE-03; (2) a trend rule: warn when the CPU slope over the last 5 windows exceeds a level chosen on training data only.
+- **Data:** training campaign, new seed, 100 per new class + 50 per old class; held-out campaign, another new seed, 50 per new class + 25 per old class. `results/campaign-1000.json` and the SOFIE-03 files stay untouched; SOFIE-03's result stays reported.
+- **Reported on the held-out set only, per class:** AUC, precision, recall, false warnings per hour of normal flight, median lead time over the kicker's detection and over the QMP `WATCHDOG` (for `creep-stall`). The MLP is called better only if it beats both baselines on held-out lead time at equal or fewer false warnings; otherwise the README says it matches them.
+- **Still advisory only; never actuates.** Kill rule: if this isn't finished, tested and committed by **Dec 14, 14:00 local**, stop and report SOFIE-03 only; the video and Devpost come first.
+
 **SOFIE-02 (2026-12-11, decided by Maher): SOFIE is back in scope, and nothing is dropped.** This replaces the Dec 9 no-go in `docs/gates/2026-12-08.md`, which applied the CLAUDE.md §8 "Dec 8" rule to the gate passing on Dec 9. CLAUDE.md §8's own rules still hold:
 - the pre-check comes first: a SOFIE header for a dummy 8→16→1 MLP has no `SOFIE_common.hxx` and compiles with `qcc` for x86_64 QNX against our own `sgemm_`;
 - 4–5 h time-box for the build;
