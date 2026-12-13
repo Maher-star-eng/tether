@@ -521,8 +521,9 @@ class Hover:
 
 
 class Campaign:
-    def __init__(self, guest: kh.Kh, log: EventLog, worker: subprocess.Popen, session: str):
+    def __init__(self, guest: kh.Kh, log: EventLog, worker: subprocess.Popen, session: str, fc_args: str = ""):
         self.guest, self.log, self.worker, self.session = guest, log, worker, session
+        self.fc_args = fc_args  # extra flightctl options; HAM restarts flightctl with the same ones
         self.console = guest.console
         self.mark = self.console.size()
         self.pid: int | None = None
@@ -542,7 +543,7 @@ class Campaign:
         self.boot += 1
         self.guest.shell_ready()
         self.guest.bring_up(str(self.boot))
-        self.guest.start_fc(str(self.boot))
+        self.guest.start_fc(str(self.boot), *([self.fc_args] if self.fc_args else []))
         self.guest.instances.clear()  # discard shell transcripts
 
     def poll(self) -> None:
@@ -686,7 +687,7 @@ def exec_vm(parent_pid: int) -> None:
 
 
 @contextmanager
-def live_session(raw: Path, first_id: int):
+def live_session(raw: Path, first_id: int, fc_args: str = ""):
     """One clean image per invocation. The simulator and QMP connection span guest resets."""
     with ExitStack() as stack:
         work = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="tether-campaign-")))
@@ -715,7 +716,7 @@ def live_session(raw: Path, first_id: int):
         stack.callback(stop_process, worker)
         guest = kh.Kh(console, 300, shm, directory, qmp)
         guest.sim = log
-        run = Campaign(guest, log, worker, session)
+        run = Campaign(guest, log, worker, session, fc_args)
         while not log.records():
             if worker.poll() is not None or time.monotonic_ns() >= console.deadline:
                 raise RuntimeError("simulator startup failed")
@@ -757,7 +758,8 @@ def execute(args: argparse.Namespace, results: Path) -> int:
         if len(journal.rows) < args.n:
             versions = installed_versions(args.sdp_version)
             try:
-                with live_session(raw, len(journal.rows) + 1) as run:
+                fc_args = "-F" if getattr(args, "features", False) else ""
+                with live_session(raw, len(journal.rows) + 1, fc_args) as run:
                     while len(journal.rows) < args.n:
                         run.run_fault(journal, versions)
             except GuestUnavailable:
@@ -769,6 +771,8 @@ def execute(args: argparse.Namespace, results: Path) -> int:
         else:
             aborted = journal.rows[-1].get("stopped")
         result = summarize(journal.rows, args.n, args.seed, versions, aborted)
+        if getattr(args, "features", False):
+            result["flightctl_extra_args"] = "-F"
         atomic_json(summary, result)
         print(f"{summary.name}  {len(journal.rows)}/{args.n}  {result['outcomes']}", flush=True)
         if aborted:
@@ -782,6 +786,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--seed", type=int, default=1, help="shuffle seed (default 1)")
     ap.add_argument("--resume", action="store_true", help="continue the journal for this seed and count")
     ap.add_argument("--sdp-version", default="8.0.6", help="SDP version used to build the image")
+    ap.add_argument("--features", action="store_true", help="start flightctl with -F (10 ms FEATURES events)")
     args = ap.parse_args(argv)
     try:
         return execute(args, REPO / "results")

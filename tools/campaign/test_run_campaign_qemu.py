@@ -396,6 +396,19 @@ class ResultsFiles(unittest.TestCase):
             self.assertEqual(versions.call_count, 2)
             self.assertEqual(len((results / "raw/campaign-12.jsonl").read_bytes().splitlines()), 4)
 
+class Features(unittest.TestCase):
+    def test_extra_flightctl_options_reach_every_start(self):
+        guest = Mock()
+        guest.console.size.return_value = 0
+        for fc_args in ("", "-F"):
+            run = c.Campaign(guest, Mock(), Mock(), "s", fc_args)
+            run.startup()
+            run.startup()
+            extra = (fc_args,) if fc_args else ()
+            self.assertEqual(guest.start_fc.call_args_list[-2:], [unittest.mock.call("1", *extra),
+                                                                  unittest.mock.call("2", *extra)])
+
+
 class SimulatorShutdown(unittest.TestCase):
     def test_bridge_views_are_released_before_the_shared_memory_closes(self):
         closed = []
