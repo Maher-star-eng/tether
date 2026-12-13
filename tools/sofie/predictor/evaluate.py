@@ -31,7 +31,24 @@ def evaluate(d: dict, model: dict) -> dict:
                                     ("baseline_cpu_threshold", cpu, model["baseline_cpu_permille_threshold"])):
         out[name] = {"window_auc": score.auc(y[use], values[use]), "threshold": float(threshold),
                      **score.event_scores(d["t"][use], values[use], threshold, d["faults"])}
-    return {"windows_used": int(use.sum()), "positive_windows": int(y[use].sum()), **out,
+    # per class, descriptive only: how many windows each fault leaves before its detection, and their AUC
+    classes: dict = {}
+    for f in d["faults"]:
+        inside = (d["t"] >= f["onset"]) & (d["t"] < f["detection"])
+        c = classes.setdefault(f["kind"], {"faults": 0, "faults_with_no_window": 0, "windows": 0,
+                                           "detection_ms": [], "mask": np.zeros(len(y), bool)})
+        c["faults"] += 1
+        c["faults_with_no_window"] += int(not inside.any())
+        c["windows"] += int(inside.sum())
+        c["detection_ms"].append((f["detection"] - f["onset"]) / 1e6)
+        c["mask"] |= inside
+    for c in classes.values():
+        pick = use & (c.pop("mask") | (y == 0))
+        c["median_onset_to_detection_ms"] = float(np.median(c.pop("detection_ms")))
+        for name, values in (("mlp", p), ("baseline", cpu)):
+            auc = score.auc(y[pick], values[pick])
+            c[f"{name}_window_auc"] = None if auc != auc else auc
+    return {"windows_used": int(use.sum()), "positive_windows": int(y[use].sum()), **out, "by_class": classes,
             "keep": bool(out["mlp"]["window_auc"] >= AUC_MIN)}
 
 
