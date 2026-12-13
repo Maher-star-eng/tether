@@ -98,10 +98,20 @@ DESCRIPTIONS = {
     "ftti-sim-wind0.json": "MuJoCo FTTI sweep (1.0 m hover, 0 N wind)",
     "ftti-sim-wind1n.json": "MuJoCo FTTI sweep (1.0 m hover, 1.0 N wind)",
     "campaign-1000.json": "1,000-fault campaign across 4 classes (CAMP-01)",
+    "campaign-400.json": "SOFIE-03 training campaign (400 faults, seed 7, -F)",
+    "campaign-100.json": "SOFIE-03 held-out campaign (100 faults, seed 11, -F)",
+    "campaign-mix-400-13.json": "SOFIE-04 training campaign (400 faults, seed 13, -F)",
+    "campaign-mix-200-17.json": "SOFIE-04 held-out campaign (200 faults, seed 17, -F)",
+    "demo-qemu-4.json": "End-to-end 7-step demo run 4 (video replay source)",
+    "flight30-qemu.json": "30-minute fault-free hover negative control (FLIGHT-01)",
+    "sofie-predictor.json": "SOFIE-03 12->16->1 held-out evaluation (advisory only)",
+    "sofie-predictor-04.json": "SOFIE-04 24->16->1 held-out evaluation (advisory only)",
     "tether-latency.json": "Guest timer latency benchmark",
 }
 
 def summarize(name, data):
+    if "outcomes" in data and isinstance(data["outcomes"], dict) and "pass" in data["outcomes"] and "planned" in data:
+        return f"{data['outcomes']['pass']} of {data['planned']} pass"
     if "passed" in data and isinstance(data["passed"], str):
         return data["passed"]
     if "result" in data and isinstance(data["result"], str):
