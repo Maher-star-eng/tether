@@ -1,0 +1,381 @@
+{
+  "label": "QEMU/KVM nested in WSL2",
+  "rules": "docs/decisions.md FLIGHT-01",
+  "qemu_version": "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)",
+  "sdp_version": "8.0.6",
+  "mujoco_version": "4.0.1",
+  "window_s_planned": 1800,
+  "window_s_observed_host_clock": 1800.0,
+  "started_utc": "2026-12-13T16:45:25.509885+00:00",
+  "ended_utc": "2026-12-13T17:16:40.212321+00:00",
+  "aborted": null,
+  "counts": {
+    "ham_restarts_flightctl_START": 0,
+    "kicker_CTL_DIED_HANG_OVERRUN_RECOVERED": 0,
+    "kicker_KICKS_WITHHELD": 0,
+    "qmp_WATCHDOG": 0,
+    "qmp_RESET": 0,
+    "esc_safe_state_entries": 0,
+    "esc_mode_changes_any": 0
+  },
+  "checks": {
+    "ham_restarts_flightctl_START_is_0": true,
+    "kicker_CTL_DIED_HANG_OVERRUN_RECOVERED_is_0": true,
+    "kicker_KICKS_WITHHELD_is_0": true,
+    "qmp_WATCHDOG_is_0": true,
+    "qmp_RESET_is_0": true,
+    "esc_safe_state_entries_is_0": true,
+    "esc_mode_changes_any_is_0": true,
+    "observed_the_full_1800_s": true
+  },
+  "hover_over_the_window_reported_only": {
+    "samples": 90000,
+    "max_dist_m": 0.0307,
+    "max_tilt_deg": 0.0,
+    "non_GUEST_samples": 0
+  },
+  "vm_stalls_over_100_ms": [],
+  "command_gaps_of_5_or_more_host_steps": [
+    {
+      "gap_steps": 5,
+      "gap_ms_host": 5.001,
+      "t_host_ns_of_the_last_command_before": 162875445175,
+      "t_host_ns_of_the_next_command": 162880446466,
+      "guest_clock_ns_of_the_last_command_before": 156937204928,
+      "guest_clock_ns_of_the_next_command": 156942461598,
+      "guest_gap_ms_guest_clock": 5.257,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 7,
+      "gap_ms_host": 6.999,
+      "t_host_ns_of_the_last_command_before": 164956447255,
+      "t_host_ns_of_the_next_command": 164963446030,
+      "guest_clock_ns_of_the_last_command_before": 159040324467,
+      "guest_clock_ns_of_the_next_command": 159047056552,
+      "guest_gap_ms_guest_clock": 6.732,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 6,
+      "gap_ms_host": 1.39,
+      "t_host_ns_of_the_last_command_before": 173761055105,
+      "t_host_ns_of_the_next_command": 173762445251,
+      "guest_clock_ns_of_the_last_command_before": 167996087574,
+      "guest_clock_ns_of_the_next_command": 168002326284,
+      "guest_gap_ms_guest_clock": 6.239,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 5,
+      "gap_ms_host": 1.967,
+      "t_host_ns_of_the_last_command_before": 188639482709,
+      "t_host_ns_of_the_next_command": 188641449814,
+      "guest_clock_ns_of_the_last_command_before": 183103083302,
+      "guest_clock_ns_of_the_next_command": 183108153342,
+      "guest_gap_ms_guest_clock": 5.07,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 5,
+      "gap_ms_host": 3.985,
+      "t_host_ns_of_the_last_command_before": 248792461227,
+      "t_host_ns_of_the_next_command": 248796446706,
+      "guest_clock_ns_of_the_last_command_before": 243867250109,
+      "guest_clock_ns_of_the_next_command": 243873179889,
+      "guest_gap_ms_guest_clock": 5.93,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 8,
+      "gap_ms_host": 1.84,
+      "t_host_ns_of_the_last_command_before": 439312608220,
+      "t_host_ns_of_the_next_command": 439314447954,
+      "guest_clock_ns_of_the_last_command_before": 437772293102,
+      "guest_clock_ns_of_the_next_command": 437774133261,
+      "guest_gap_ms_guest_clock": 1.84,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 5,
+      "gap_ms_host": 5.0,
+      "t_host_ns_of_the_last_command_before": 534770445015,
+      "t_host_ns_of_the_next_command": 534775444666,
+      "guest_clock_ns_of_the_last_command_before": 535077005827,
+      "guest_clock_ns_of_the_next_command": 535081219453,
+      "guest_gap_ms_guest_clock": 4.214,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 7,
+      "gap_ms_host": 7.0,
+      "t_host_ns_of_the_last_command_before": 622284445058,
+      "t_host_ns_of_the_next_command": 622291444697,
+      "guest_clock_ns_of_the_last_command_before": 624267137981,
+      "guest_clock_ns_of_the_next_command": 624274000137,
+      "guest_gap_ms_guest_clock": 6.862,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 5,
+      "gap_ms_host": 4.943,
+      "t_host_ns_of_the_last_command_before": 780206502116,
+      "t_host_ns_of_the_next_command": 780211445077,
+      "guest_clock_ns_of_the_last_command_before": 785271039084,
+      "guest_clock_ns_of_the_next_command": 785275738293,
+      "guest_gap_ms_guest_clock": 4.699,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 6,
+      "gap_ms_host": 6.0,
+      "t_host_ns_of_the_last_command_before": 793950444676,
+      "t_host_ns_of_the_next_command": 793956444653,
+      "guest_clock_ns_of_the_last_command_before": 799273073800,
+      "guest_clock_ns_of_the_next_command": 799279083598,
+      "guest_gap_ms_guest_clock": 6.01,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 6,
+      "gap_ms_host": 6.001,
+      "t_host_ns_of_the_last_command_before": 801262444436,
+      "t_host_ns_of_the_next_command": 801268445074,
+      "guest_clock_ns_of_the_last_command_before": 806720068797,
+      "guest_clock_ns_of_the_next_command": 806726316307,
+      "guest_gap_ms_guest_clock": 6.248,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 5,
+      "gap_ms_host": 5.0,
+      "t_host_ns_of_the_last_command_before": 922039444445,
+      "t_host_ns_of_the_next_command": 922044444735,
+      "guest_clock_ns_of_the_last_command_before": 930117139369,
+      "guest_clock_ns_of_the_next_command": 930122430522,
+      "guest_gap_ms_guest_clock": 5.291,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 5,
+      "gap_ms_host": 4.999,
+      "t_host_ns_of_the_last_command_before": 937218445659,
+      "t_host_ns_of_the_next_command": 937223444542,
+      "guest_clock_ns_of_the_last_command_before": 945492198195,
+      "guest_clock_ns_of_the_next_command": 945497323385,
+      "guest_gap_ms_guest_clock": 5.125,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 6,
+      "gap_ms_host": 6.006,
+      "t_host_ns_of_the_last_command_before": 1121850444601,
+      "t_host_ns_of_the_next_command": 1121856450275,
+      "guest_clock_ns_of_the_last_command_before": 1134530105476,
+      "guest_clock_ns_of_the_next_command": 1134537064297,
+      "guest_gap_ms_guest_clock": 6.959,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 5,
+      "gap_ms_host": 5.0,
+      "t_host_ns_of_the_last_command_before": 1229160445257,
+      "t_host_ns_of_the_next_command": 1229165444843,
+      "guest_clock_ns_of_the_last_command_before": 1244386933977,
+      "guest_clock_ns_of_the_next_command": 1244392331266,
+      "guest_gap_ms_guest_clock": 5.397,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 5,
+      "gap_ms_host": 4.999,
+      "t_host_ns_of_the_last_command_before": 1272704445700,
+      "t_host_ns_of_the_next_command": 1272709444832,
+      "guest_clock_ns_of_the_last_command_before": 1288917939075,
+      "guest_clock_ns_of_the_next_command": 1288922584036,
+      "guest_gap_ms_guest_clock": 4.645,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 8,
+      "gap_ms_host": 8.119,
+      "t_host_ns_of_the_last_command_before": 1308238444475,
+      "t_host_ns_of_the_next_command": 1308246563570,
+      "guest_clock_ns_of_the_last_command_before": 1324780996855,
+      "guest_clock_ns_of_the_next_command": 1324790659845,
+      "guest_gap_ms_guest_clock": 9.663,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 6,
+      "gap_ms_host": 6.0,
+      "t_host_ns_of_the_last_command_before": 1384278444699,
+      "t_host_ns_of_the_next_command": 1384284444766,
+      "guest_clock_ns_of_the_last_command_before": 1402113966798,
+      "guest_clock_ns_of_the_next_command": 1402119771129,
+      "guest_gap_ms_guest_clock": 5.804,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 8,
+      "gap_ms_host": 8.024,
+      "t_host_ns_of_the_last_command_before": 1390948444834,
+      "t_host_ns_of_the_next_command": 1390956469114,
+      "guest_clock_ns_of_the_last_command_before": 1408852115411,
+      "guest_clock_ns_of_the_next_command": 1408860008216,
+      "guest_gap_ms_guest_clock": 7.893,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 5,
+      "gap_ms_host": 5.0,
+      "t_host_ns_of_the_last_command_before": 1401184444875,
+      "t_host_ns_of_the_next_command": 1401189444671,
+      "guest_clock_ns_of_the_last_command_before": 1419184925710,
+      "guest_clock_ns_of_the_next_command": 1419190067521,
+      "guest_gap_ms_guest_clock": 5.142,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 6,
+      "gap_ms_host": 6.0,
+      "t_host_ns_of_the_last_command_before": 1442202444969,
+      "t_host_ns_of_the_next_command": 1442208444744,
+      "guest_clock_ns_of_the_last_command_before": 1460761861412,
+      "guest_clock_ns_of_the_next_command": 1460767697725,
+      "guest_gap_ms_guest_clock": 5.836,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 6,
+      "gap_ms_host": 1.736,
+      "t_host_ns_of_the_last_command_before": 1490215710240,
+      "t_host_ns_of_the_next_command": 1490217446723,
+      "guest_clock_ns_of_the_last_command_before": 1509780940409,
+      "guest_clock_ns_of_the_next_command": 1509786912012,
+      "guest_gap_ms_guest_clock": 5.972,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 5,
+      "gap_ms_host": 4.901,
+      "t_host_ns_of_the_last_command_before": 1495478544478,
+      "t_host_ns_of_the_next_command": 1495483445079,
+      "guest_clock_ns_of_the_last_command_before": 1515103145519,
+      "guest_clock_ns_of_the_next_command": 1515107906381,
+      "guest_gap_ms_guest_clock": 4.761,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 6,
+      "gap_ms_host": 5.999,
+      "t_host_ns_of_the_last_command_before": 1502102447354,
+      "t_host_ns_of_the_next_command": 1502108445914,
+      "guest_clock_ns_of_the_last_command_before": 1521755318400,
+      "guest_clock_ns_of_the_next_command": 1521761345147,
+      "guest_gap_ms_guest_clock": 6.027,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 5,
+      "gap_ms_host": 5.0,
+      "t_host_ns_of_the_last_command_before": 1512060444896,
+      "t_host_ns_of_the_next_command": 1512065444725,
+      "guest_clock_ns_of_the_last_command_before": 1531888890510,
+      "guest_clock_ns_of_the_next_command": 1531893771517,
+      "guest_gap_ms_guest_clock": 4.881,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 5,
+      "gap_ms_host": 5.0,
+      "t_host_ns_of_the_last_command_before": 1512067445800,
+      "t_host_ns_of_the_next_command": 1512072445749,
+      "guest_clock_ns_of_the_last_command_before": 1531895923704,
+      "guest_clock_ns_of_the_next_command": 1531900881808,
+      "guest_gap_ms_guest_clock": 4.958,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 6,
+      "gap_ms_host": 0.857,
+      "t_host_ns_of_the_last_command_before": 1517499588216,
+      "t_host_ns_of_the_next_command": 1517500444962,
+      "guest_clock_ns_of_the_last_command_before": 1537579946630,
+      "guest_clock_ns_of_the_next_command": 1537585901509,
+      "guest_gap_ms_guest_clock": 5.955,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 15,
+      "gap_ms_host": 15.001,
+      "t_host_ns_of_the_last_command_before": 1534538444788,
+      "t_host_ns_of_the_next_command": 1534553445331,
+      "guest_clock_ns_of_the_last_command_before": 1554711859156,
+      "guest_clock_ns_of_the_next_command": 1554727326734,
+      "guest_gap_ms_guest_clock": 15.468,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 10,
+      "gap_ms_host": 10.0,
+      "t_host_ns_of_the_last_command_before": 1565500444635,
+      "t_host_ns_of_the_next_command": 1565510444706,
+      "guest_clock_ns_of_the_last_command_before": 1586152899191,
+      "guest_clock_ns_of_the_next_command": 1586163128915,
+      "guest_gap_ms_guest_clock": 10.23,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 15,
+      "gap_ms_host": 14.938,
+      "t_host_ns_of_the_last_command_before": 1579106507121,
+      "t_host_ns_of_the_next_command": 1579121444655,
+      "guest_clock_ns_of_the_last_command_before": 1600252845888,
+      "guest_clock_ns_of_the_next_command": 1600268280260,
+      "guest_gap_ms_guest_clock": 15.434,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 8,
+      "gap_ms_host": 8.001,
+      "t_host_ns_of_the_last_command_before": 1579702445219,
+      "t_host_ns_of_the_next_command": 1579710446053,
+      "guest_clock_ns_of_the_last_command_before": 1600849040883,
+      "guest_clock_ns_of_the_next_command": 1600857049374,
+      "guest_gap_ms_guest_clock": 8.008,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 7,
+      "gap_ms_host": 7.0,
+      "t_host_ns_of_the_last_command_before": 1632948445047,
+      "t_host_ns_of_the_next_command": 1632955444959,
+      "guest_clock_ns_of_the_last_command_before": 1654696930821,
+      "guest_clock_ns_of_the_next_command": 1654703603024,
+      "guest_gap_ms_guest_clock": 6.672,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 5,
+      "gap_ms_host": 5.0,
+      "t_host_ns_of_the_last_command_before": 1657139445191,
+      "t_host_ns_of_the_next_command": 1657144444809,
+      "guest_clock_ns_of_the_last_command_before": 1679425846399,
+      "guest_clock_ns_of_the_next_command": 1679431497748,
+      "guest_gap_ms_guest_clock": 5.651,
+      "label": "fault_gap"
+    },
+    {
+      "gap_steps": 6,
+      "gap_ms_host": 6.0,
+      "t_host_ns_of_the_last_command_before": 1788426444739,
+      "t_host_ns_of_the_next_command": 1788432444665,
+      "guest_clock_ns_of_the_last_command_before": 1812802013029,
+      "guest_clock_ns_of_the_next_command": 1812808843866,
+      "guest_gap_ms_guest_clock": 6.831,
+      "label": "fault_gap"
+    }
+  ],
+  "pass": true
+}

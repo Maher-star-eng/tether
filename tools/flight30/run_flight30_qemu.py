@@ -52,6 +52,12 @@ def check_flight(counts: dict[str, int], seconds: float) -> dict[str, bool]:
     return checks
 
 
+def as_guest_pauses(diag: Record) -> Record:
+    """No fault is injected here, so every command gap is a guest pause (the campaign's labeller says fault_gap)."""
+    gaps = [{**g, "label": "guest_pause"} for g in diag["command_gaps_of_5_or_more_host_steps"]]
+    return {**diag, "command_gaps_of_5_or_more_host_steps": gaps}
+
+
 def pose_extremes(poses: list[Record]) -> Record:
     if not poses:
         return {"samples": 0, "max_dist_m": None, "max_tilt_deg": None}
@@ -92,7 +98,7 @@ def execute(args: argparse.Namespace) -> int:
             observed = (time.monotonic_ns() - t0) / SEC
             counts = count_false_recoveries(run.records)
             poses = run.poses
-            diag = camp.diagnostics(run.records, t0, time.monotonic_ns())
+            diag = as_guest_pauses(camp.diagnostics(run.records, t0, time.monotonic_ns()))
     except (camp.GuestUnavailable, RuntimeError, OSError, KeyboardInterrupt) as exc:
         err = f"{type(exc).__name__}: {exc}"
     checks = check_flight(counts, observed) if counts else {"observed": False}

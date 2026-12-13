@@ -51,6 +51,14 @@ class Poses(unittest.TestCase):
         self.assertEqual(f.pose_extremes([])["samples"], 0)
 
 
+class Gaps(unittest.TestCase):
+    def test_every_gap_of_a_fault_free_run_is_a_guest_pause(self):
+        diag = {"vm_stalls_over_100_ms": [1], "command_gaps_of_5_or_more_host_steps": [{"label": "fault_gap", "gap_steps": 6}]}
+        out = f.as_guest_pauses(diag)
+        self.assertEqual(out["command_gaps_of_5_or_more_host_steps"], [{"label": "guest_pause", "gap_steps": 6}])
+        self.assertEqual(out["vm_stalls_over_100_ms"], [1])
+
+
 class RulesAsWritten(unittest.TestCase):
     def test_the_window_is_thirty_minutes(self):
         self.assertEqual(f.WINDOW_S, 30 * 60)

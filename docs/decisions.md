@@ -227,6 +227,21 @@ The codelab draft is written in parallel by the manager session (CODELAB-02).
 - **No limits.** A condition "passes" when it reports at least 59,000 of 60,000 samples with the pinning and stress it was asked for; the run passes when all six do. Errors over 100 ms are flagged as VM stalls (EVID-02) and stay in the sample.
 - **Known limit:** the QNX clock tick here is 1 ms (`clock-tick`), so a 1 kHz sleep wakes up to about one tick late; this is part of what is measured.
 
+**FLIGHT-01 result (2026-12-13, Claude): PASS.** `results/flight30-qemu.json`, runner at `592173e`, 1,800 s of hover observed (host clock), QEMU/KVM nested in WSL2. All seven false-recovery counts are 0. Largest distance from (0, 0, 1) 0.031 m, largest tilt 0.0°. No VM stall over 100 ms. 34 command gaps of 5 to 15 host steps: the result file labels them `fault_gap` because the runner reused the campaign's labeller; no fault was injected, so they are guest pauses (PAUSE-01). The runner now labels them so.
+
+**LAT-01 result (2026-12-13, Claude): 6 of 6 conditions, 60,000 samples each.** `results/tether-latency.json`, QEMU/KVM nested in WSL2, comparisons only. Wake-up error in µs on the guest clock:
+
+| Condition | min | avg | p50 | p99 | p99.9 | max | > 1 ms |
+|---|---|---|---|---|---|---|---|
+| idle, unpinned | 0.3 | 416 | 374 | 1070 | 1490 | 14992 | 976 |
+| idle, pinned | 0.7 | 411 | 390 | 1017 | 1420 | 5025 | 709 |
+| host stress, unpinned | 0.4 | 518 | 491 | 998 | 4442 | 23661 | 546 |
+| host stress, pinned | 0.4 | 467 | 416 | 1002 | 4837 | 27054 | 614 |
+| guest stress, unpinned | 84.8 | 562 | 498 | 824 | 943 | 3591 | 25 |
+| guest stress, pinned | 227.7 | 296 | 238 | 525 | 627 | 1149 | 2 |
+
+Typical error sits within the 1 ms clock tick. Host stress lengthens the tail (p99.9 and max). Guest stress gives the shortest tail; the likely reason is that busy vCPUs don't halt, so no wake-up from halt is paid (not measured separately). No error over 100 ms. No standby event in the Windows System log during either run; the laptop was held awake by a keep-awake process.
+
 **CODELAB-04 (2026-12-09, decided by Maher): CODELAB-03's fallback is taken, so the codelab sentence is reworded and the driver doesn't change.**
 - **The reworded sentence:** the driver writes 0x60/0x68 only while handling `WDT_SET_TIMEOUT` / `WDT_ENABLE` / `WDT_DISABLE`, and only the kicker's user can open `/dev/wdt0` (0600). The driver keeps its I/O privilege. The controller gets EACCES on `/dev/wdt0` and EPERM on the hardware (KH-01).
 - **Why:** Gemini's change (branch `codelab-03-driver`, host tests pass, not built with qcc, not run on QNX) arms the watchdog at driver start-up. Every boot then bites unless the kicker starts within one timeout (about 1 s). Fixing that means a new boot order, every QEMU runner changed, and the driver's 20 runs and the gate's 3 runs repeated. That didn't fit before the Dec 10 cut-off.
