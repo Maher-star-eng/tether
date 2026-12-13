@@ -2,7 +2,7 @@
 
 You are taking over from Claude Code, which ran this project as the manager. Maher (the owner) gives you this file when Claude's usage limit runs out. **Read this whole file first, then `CLAUDE.md` (the project brief and the plan's summary), then `docs/TETHER_PLAN.md` (the full A-to-Z plan), then the newest entries in `docs/decisions.md`.** If this file and `CLAUDE.md` disagree, `CLAUDE.md` wins; if `CLAUDE.md` and the plan disagree, stop and ask Maher.
 
-Last updated: 2026-12-13 by Claude. `docs/HANDOFF.md` is older (Dec 2); this file replaces it.
+Last updated: 2026-12-13 (evening) by Claude. `docs/HANDOFF.md` is older (Dec 2); this file replaces it.
 
 ---
 
@@ -77,29 +77,29 @@ TETHER: two new QNX 8.0 PCI drivers (`wdt-i6300esb` → `/dev/wdt0`, `devp-ivshm
 | README (judges table, QNX-tech table, diagram, results, lessons), `docs/safety.md` (FMEA-lite + FTTI), `./tether judge` and `./tether demo` | `README.md`, `docs/safety.md`, `tether` |
 | Codelab draft, scope sentence matches the driver (CODELAB-04) | `codelab/` |
 | Video script and Devpost draft | `docs/submission/video-script.md`, `docs/submission/devpost.md` |
-| Flight and latency tools built and unit-tested, rules fixed first (FLIGHT-01, LAT-01) | commit `592173e` |
+| 30-minute fault-free flight: 0 false recoveries (FLIGHT-01) | `results/flight30-qemu.json` |
+| Latency study, 6 conditions × 60,000 samples (LAT-01) | `results/tether-latency.json` |
+| **SOFIE predictor kept:** held-out AUC 0.995, warns on 25/25 overruns a median 1.15 s before the kicker; matches a simple CPU threshold; no warning for hangs/stalls; advisory only (SOFIE-02, SOFIE-03) | `results/sofie-predictor.json`, `tools/sofie/`, `flightctl-ai` |
+| Real video clips from a QNX-in-QEMU demo run (7/7, `results/demo-qemu-4.json`); a replay drawn from the real run, not a live capture | `build/video/qnx/` (not committed) |
+| Host tests: 1,621 C checks, 202 Python tests, all passing | `scripts/test-host.sh` |
 
 Parked, not on main: branch `codelab-03-driver` (a stricter watchdog driver; Maher chose not to use it, CODELAB-04). Don't merge it.
 
-## 6. What is in progress right now (Dec 13)
-The WSL2 Claude session was running these in order. Check `git log` and `results/` to see how far it got before you start, and never run two QEMU jobs at once.
-1. **FLIGHT-01:** the 30-minute flight was running (all false-recovery counts were 0 at 5 minutes). Commit `results/` + a short result block in `docs/decisions.md`.
-2. **LAT-01:** `tether-latency`, 6 conditions × 60 s. Commit results + result block.
-3. **SOFIE (SOFIE-02, CLAUDE.md §8):**
-   - Build ROOT minimally from the existing source checkout at `C:\Users\<user>\Desktop\dev\ROOT` (WSL path `/mnt/c/Users/<user>/Desktop/dev/ROOT`), build dir **outside** the repo, only what SOFIE needs (e.g. `-Dminimal=ON -Dtmva=ON -Dtmva-sofie=ON`). Maher approved this build.
-   - Pre-check: generate a header for a dummy 8→16→1 MLP with `kNoWeightFile`; `grep` it: `SOFIE_common.hxx` must be absent; compile with `qcc` for x86_64 QNX against our own column-major `extern "C" sgemm_`. Sources + a short README in `tools/sofie/` (never ROOT or SDP files).
-   - **Kill rule:** no QNX-compiling header within 2 h → drop SOFIE silently.
-   - Training data: rerun the campaign with `flightctl -F` (the `FEATURES` windows; the 1,000-fault run didn't have them). 400 faults, 100 per class, a new seed (e.g. 7), new results file; keep `results/campaign-1000.json` untouched.
-   - Train an MLP on the host, split **by fault**; report AUC, precision, recall, median lead time over the watchdog on a held-out set. **AUC < 0.7 → drop SOFIE.** ONNX → SOFIE header; build the Session once before the RT loop; `doInfer()` with caller-owned buffers; inference time from a per-thread CPU clock. Show the warning on the dashboard only. Total time-box 4–5 h.
-4. **Video clips:** `tools/video/record_demo.py` → `drone.mp4`, `dashboard.mp4`, `combined.mp4`, `manifest.json`. Don't commit videos; tell Maher where they are.
+## 6. What is finished vs. what remains (Dec 13, evening)
+**All engineering is finished,** SOFIE included. Nothing is running. Do not start new features.
 
-## 7. What remains after that
-1. Update `README.md` (results table and "For judges"), `docs/submission/devpost.md` and `docs/safety.md` with the FLIGHT-01, LAT-01 and (if it survived) SOFIE numbers. Remove every "results pending".
-2. Run `./tether judge` from a clean clone; it must pass.
-3. **Video (Maher records it):** screen recording + his voice-over (no face needed), following `docs/submission/video-script.md`, under 2:55, uploaded to YouTube as unlisted.
-4. **With Maher's OK only:** open the codelab proposal issue and then the PR on `qnx/codelabs` (`codelab/README.md` explains the format); the REPO-01 history clean-up (backup bundle first, then force-push).
-5. **Devpost:** Maher pastes `docs/submission/devpost.md`, adds the video link and the repo URL, and submits by Dec 14.
-6. One Community Choice post at most (CLAUDE.md §9).
+Remaining, in order:
+1. **Video (Maher records it, under 2:55):** clips in `build/video/qnx/` (`drone.mp4`, `dashboard.mp4`, `combined.mp4`, `manifest.json`). Step times in the clips: fly 0:06, crash 0:17, hang 0:29, stall 0:41, bite + safe descent 0:42, reboot "LAST RESET: WATCHDOG" 1:06, resume 1:07. Crash and hang show by name only in `dashboard.mp4`'s event feed. The clips are a replay drawn from a real run: never call them "live". Script: `docs/submission/video-script.md` (you may update it: add a short SOFIE beat, "AI warns, hardware decides", with its honest limits). Maher edits in Clipchamp, voice-over, no face needed; uploads to YouTube as unlisted.
+2. **Devpost:** `docs/submission/devpost.md` is up to date. Maher pastes it, adds the video link and the repo URL, and submits by **Dec 14** (close Dec 15, 2:00 PM ET). Help him proofread; every number must match the README.
+3. **With Maher's explicit OK only:** (a) the codelab: open a proposal issue on `qnx/codelabs`, then the PR from `codelab/` (read `codelab/README.md`); (b) REPO-01 history clean-up: make a backup bundle first (`git bundle create ../tether-backup.bundle --all`), then the rewrite and force-push. If unsure, skip REPO-01; it is optional.
+4. Final check from a clean clone: `./tether judge` must pass. Make sure the repo is public (Maher decides) and the README renders on GitHub (Mermaid diagram).
+5. At most one Community Choice post (CLAUDE.md §9).
+
+## 7. Things to never claim
+- SOFIE "outperforms" anything or "predicts hangs/stalls": it doesn't. Say "matches a simple CPU threshold; advisory only".
+- Real-hardware or bare-metal timing: all numbers are QEMU/KVM nested in WSL2.
+- Live footage: the clips are a replay of a real run.
+- Certification of any kind.
 
 ## 8. How to work
 - Small, verified steps. After every change: run the relevant unit tests, then `scripts/test-host.sh`; for QNX code, build with `qcc`; for behaviour, run on QEMU and commit the real output.
