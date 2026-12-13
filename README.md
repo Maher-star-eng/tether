@@ -30,7 +30,8 @@ Run `./tether judge` on Linux or WSL2 with `gcc` and Python ≥ 3.10 (**no QNX S
 | Host C and Python tests (1,621 C checks, 88 Python tests; 146 of 146 deliberate breakages caught) | `scripts/test-host.sh`, `docs/reports/progress-6.md` | `./tether judge` |
 | Safety analysis and MuJoCo FTTI budget (`FDTI + FRTI < FTTI`) | `docs/safety.md`, `results/ftti-sim-wind0.json`, `results/ftti-sim-wind1n.json` | `python3 tools/ftti/ftti.py` |
 | 1,000-fault campaign, 4 classes × 250: **1,000 of 1,000 passed**, 0 tier-1/2 faults escalated to a bite (`CAMP-01`) | `results/campaign-1000.json` | `python3 tools/campaign/run_campaign_qemu.py` |
-| Cyclictest-style guest latency (idle / host stress / guest stress) | `results/tether-latency.json` (**results pending**) | `tools/latency/` |
+| 30-minute fault-free hover: 0 false recoveries, 0 restarts, 0 watchdog events, 0 ESC mode changes (`FLIGHT-01`) | `results/flight30-qemu.json` | `python3 tools/flight30/run_flight30_qemu.py` |
+| Cyclictest-style guest wake-up latency, 6 conditions × 60,000 samples (`LAT-01`) | `results/tether-latency.json` | `python3 tools/latency/run_latency_qemu.py` |
 
 ---
 
@@ -135,7 +136,8 @@ graph LR
 | Campaign (`CAMP-01`, seed 42): fault → detection, p50 / p99 / max | crash 32.7 / 41.0 / 43.7 ms; hang 334 / 367 / 394 ms; overrun 1,210 / 1,701 / 1,726 ms (1 s CPU window); stall → `WATCHDOG` 986 / 1,035 / 1,071 ms | host | `results/campaign-1000.json` |
 | Campaign: detection → recovered, p50 / p99 / max | crash 137 / 162 / 165 ms; hang 150 / 163 / 166 ms; overrun 150 / 164 / 165 ms; stall (bite → landing → reboot → back in hover) 25.5 / 27.0 / 27.4 s | host | `results/campaign-1000.json` |
 | Campaign failures | 0 of 250 per class; 95 % upper bound 1.2 % per class (rule of three); no VM stall over 100 ms | count | `results/campaign-1000.json` |
-| `tether-latency` | **results pending** | — | `results/tether-latency.json` |
+| 30-minute fault-free hover (`FLIGHT-01`) | 0 false recoveries, restarts, watchdog events or ESC mode changes; max drift 0.031 m; no VM stall over 100 ms | host | `results/flight30-qemu.json` |
+| `tether-latency`, 1 kHz wake-up lateness, p50 / p99 / max (`LAT-01`; QNX clock tick is 1 ms, so up to ~1 ms late is expected) | idle 374 µs / 1.07 ms / 15.0 ms; host stress 491 µs / 1.00 ms / 23.7 ms; guest stress 498 µs / 0.82 ms / 3.6 ms; guest stress pinned to CPU 1: 238 µs / 0.53 ms / 1.15 ms | guest | `results/tether-latency.json` |
 
 ---
 
@@ -183,7 +185,7 @@ source ~/qnx800/qnxsdp-env.sh
 - **VM timings only:** every latency is from QEMU/KVM nested in WSL2, not QNX on real hardware (`ENV-02`).
 - **Not certified:** TETHER is a prototype and makes **no** ISO 26262, ASIL or DO-178C claim (`docs/safety.md`).
 - **Watchdog driver privilege (`CODELAB-04`):** `wdt-i6300esb` keeps its I/O privilege and writes ECAM `0x60`/`0x68` when it handles `WDT_SET_TIMEOUT`, `WDT_ENABLE` or `WDT_DISABLE`. Access control is `/dev/wdt0` (mode `0600`, owned by `kicker`'s user), not one-shot arming at boot.
-- **Run counts:** the driver suites ran 20 times and the demo gate 3 times in a row; `fc-qemu-rerun`, `kh-qemu` and `kh-qemu-g286` are single counted runs. The 1,000-fault campaign (`CAMP-01`) ran once (seed 42); `tether-latency` results are pending.
+- **Run counts:** the driver suites ran 20 times and the demo gate 3 times in a row; `fc-qemu-rerun`, `kh-qemu` and `kh-qemu-g286` are single counted runs. The 1,000-fault campaign (`CAMP-01`) ran once (seed 42); `FLIGHT-01` and `LAT-01` are single runs.
 - **Stage-1 interrupt (`QEMU-WDT-09`):** QEMU's `i6300esb` does not deliver a stage-1 interrupt, so tier 3 relies on stage-1 + stage-2 expiry and the QMP `WATCHDOG` event.
 
 ---
