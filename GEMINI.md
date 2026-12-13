@@ -106,3 +106,12 @@ Remaining, in order:
 - Read the QEMU model source before guessing hardware behaviour (`hw/watchdog/wdt_i6300esb.c`, `hw/misc/ivshmem-pci.c`).
 - Commit messages: what changed and why, plus what was not verified. End with `Co-Authored-By: Gemini <noreply@google.com>`.
 - Tell Maher in a few plain lines after each finished step: what is done, what failed, what you need from him.
+
+## 9. NEW (Dec 13, late): SOFIE-04 is in progress, and you own it now
+Maher asked for more SOFIE engineering. **Read `docs/decisions.md` SOFIE-04 first: its rules are fixed and must not change.** The WSL2 Claude session may have started it and may stop at any point (usage limit). Check `git log`, `git status` in both checkouts, and `results/` to see how far it got; don't redo committed steps.
+Work order:
+1. `seu-inject`: add `creep-overrun` and `creep-stall` (ramp 2–6 s), existing classes unchanged; `qcc -Werror`; unit tests; a 2-fault live smoke run per class.
+2. Features: the existing 12 per 10 ms window plus 5-window slopes.
+3. Campaign runner (`tools/campaign/run_campaign_qemu.py`, has `--features`): the new classes and SOFIE-04's class mix; a training run, then a held-out run, each with a new seed.
+4. Train; compare with both baselines (CPU threshold, CPU-slope rule) on the held-out set only; export with SOFIE; rebuild `flightctl-ai`; update `tools/sofie/predictor/README.md`, the README SOFIE section, a SOFIE-04 result block, and the Devpost text. Report the numbers as they fall.
+**Hard stop: Dec 14, 14:00 local.** If it isn't committed by then, revert any uncommitted SOFIE-04 work, keep SOFIE-03 as the result, and move on to the video and Devpost. Maher submits Dec 14, 11 PM.
