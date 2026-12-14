@@ -13,6 +13,7 @@
 #include <stdint.h>
 
 #include "tether_bridge.h"
+#include "tether_ktrace.h"
 
 /* ---- /dev/wdt0 (wdt-i6300esb) ---- */
 
@@ -152,6 +153,8 @@ _Static_assert(sizeof(struct tether_stats) == 248, "tether_stats size");
 #define TETHER_SET_FLAGS   __DIOT(_DCMD_MISC,  0xB2, uint32_t)
 #define TETHER_EVENT       __DIOT(_DCMD_MISC,  0xB3, char[TETHER_EVENT_MAX_BYTES])
 #define TETHER_GET_STATS   __DIOF(_DCMD_MISC,  0xB4, struct tether_stats)
+#define TETHER_GET_AUTOPSY __DIOF(_DCMD_MISC,  0xB5, struct tether_autopsy_pair)
+#define TETHER_SNAP_PAUSE  __DIOF(_DCMD_MISC,  0xB6, struct tether_autopsy_report)
 #endif /* __QNXNTO__ */
 
 #endif /* TETHER_DEVCTL_H */

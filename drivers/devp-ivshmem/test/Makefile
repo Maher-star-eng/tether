@@ -6,10 +6,14 @@ CFLAGS ?= -std=c11 -O2 -Wall -Wextra -Werror -Wconversion -I.. -I../../../includ
 test_bridge_core: test_bridge_core.c ../bridge_core.c ../bridge_core.h ../../../include/tether_bridge.h ../../../include/tether_devctl.h
 	$(CC) $(CFLAGS) -o $@ test_bridge_core.c ../bridge_core.c
 
-check: test_bridge_core
+test_ktrace_core: test_ktrace_core.c ../ktrace_core.c ../ktrace_core.h ../../../include/tether_ktrace.h ../../../include/tether_bridge.h ../../../include/tether_devctl.h
+	$(CC) $(CFLAGS) -o $@ test_ktrace_core.c ../ktrace_core.c
+
+check: test_bridge_core test_ktrace_core
 	./test_bridge_core
+	./test_ktrace_core
 
 clean:
-	rm -f test_bridge_core test_bridge_core.exe
+	rm -f test_bridge_core test_bridge_core.exe test_ktrace_core test_ktrace_core.exe
 
 .PHONY: check clean

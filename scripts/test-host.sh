@@ -42,6 +42,11 @@ B="$REPO/drivers/devp-ivshmem"
     -o "$OUT/test_bridge_core" "$B/test/test_bridge_core.c" "$B/bridge_core.c"
 "$OUT/test_bridge_core"
 
+echo "== C: devp-ivshmem ktrace core (BlackBox sealer & classifier)"
+"$CC" -std=c11 -O2 -Wall -Wextra -Werror -Wconversion -I"$B" -I"$REPO/include" \
+    -o "$OUT/test_ktrace_core" "$B/test/test_ktrace_core.c" "$B/ktrace_core.c"
+"$OUT/test_ktrace_core"
+
 echo "== C: flightctl core"
 F="$REPO/apps/flightctl"
 "$CC" -std=c11 -O2 -Wall -Wextra -Werror -Wconversion -I"$F" -I"$REPO/include" \
