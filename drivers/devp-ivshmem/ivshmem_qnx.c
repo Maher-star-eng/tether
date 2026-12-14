@@ -3,12 +3,13 @@
  * Exposes /dev/tether0 with devctls defined in include/tether_devctl.h.
  * Copyright 2026 The TETHER authors. SPDX-License-Identifier: Apache-2.0
  *
- * Usage: devp-ivshmem [-u UID] [-g GID] [-m MODE] [-P PRIO] [-v]
+ * Usage: devp-ivshmem [-u UID] [-g GID] [-m MODE] [-P PRIO] [-v] [-T]
  *   -u UID   owner user ID for /dev/tether0 (default 0)
  *   -g GID   owner group ID for /dev/tether0 (default 0)
  *   -m MODE  octal permissions for /dev/tether0 (default 0660)
  *   -P PRIO  priority of the 1 ms tick pulse (1..255, default 50)
  *   -v       also emit JSON Lines events on stdout (CLAUDE.md section 5, item 1)
+ *   -T       opt-in TETHER BlackBox: zero-thread Ring-0 BAR2 flight recorder + PAUSE-01 autopsy
  *
  * Design (docs/decisions.md GATE-01, QEMU-IVSHMEM-01..-09, BRIDGE-01..-04):
  *   - Polling transport only (ivshmem-plain has no interrupt; doorbell MSI-X is out of scope).
@@ -19,6 +20,7 @@
  *   - Unblock and close_ocb hooks clean up waiters if a client is signalled or killed (HAM restarts).
  */
 #include <devctl.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
@@ -33,18 +35,29 @@
 /* <sys/iofunc.h> must precede <sys/dispatch.h> so RESMGR_OCB_T/RESMGR_HANDLE_T bind to iofunc. */
 #include <sys/iofunc.h>
 #include <sys/dispatch.h>
+#include <sys/kercalls.h>
 #include <sys/mman.h>
 #include <sys/neutrino.h>
+#include <sys/procmgr.h>
 #include <sys/siginfo.h>
 #include <sys/slog2.h>
 #include <sys/stat.h>
+#include <sys/syspage.h>
 #include <sys/trace.h>
 #include <sys/types.h>
+#include <sys/utsname.h>
 
 #include "bridge_core.h"
+#include "ktrace_core.h"
 #include "pcimap.h"
 #include "tether_bridge.h"
 #include "tether_devctl.h"
+#include "tether_ktrace.h"
+
+_Static_assert(sizeof(struct tether_qnx_traceevent) == sizeof(traceevent_t),
+               "tether_qnx_traceevent must match QNX traceevent_t");
+_Static_assert(sizeof(struct tether_qnx_tracebuf) == sizeof(tracebuf_t),
+               "tether_qnx_tracebuf must match QNX tracebuf_t");
 
 /* QEMU ivshmem PCI IDs and BAR layout (docs/decisions.md QEMU-IVSHMEM-01..-03). */
 #define IVSHMEM_VID       0x1af4u
@@ -89,9 +102,31 @@ static struct qnx_waiter_meta g_wmeta[BRIDGE_MAX_WAITERS];
 static slog2_buffer_t         g_slog_buf;
 static int                    g_slog_ok;
 static int                    g_verbose;
+static int                    g_ktrace_enable;
+static int                    g_ktrace_armed;
+static uint32_t               g_active_bank;
+static int                    g_preamble_snapped;
+static uint64_t               g_ktrace_ticks;
+static uint64_t               g_last_pause_snap_ns;
+static int                    g_proc_pulse_code = -1;
+static int                    g_proc_notify_id = -1;
+static int                    g_proc_ev_registered;
+static struct sigevent        g_proc_ev;
 static uint64_t               g_expected_tick_ns;
 static uint64_t               g_last_stats_log_ns;
 static volatile sig_atomic_t  g_stop;
+
+#define KTRACE_PAUSE_THRESH_NS   5000000ull    /* 5 ms tick/frame gap triggers PAUSE-01 scan */
+#define KTRACE_PAUSE_WINDOW_NS   30000000ull   /* trailing 30 ms Ring-0 scan window */
+#define KTRACE_PAUSE_COOLDOWN_NS 1000000000ull /* rate-limit <= 1 scan/s */
+#define KTRACE_PENDING_PIDS_MAX  16u
+
+struct pending_pid_refresh {
+    int32_t  pid;
+    uint64_t due_tick;
+};
+
+static struct pending_pid_refresh g_pending_pids[KTRACE_PENDING_PIDS_MAX];
 
 static uint64_t qnx_mono_ns(void *ctx)
 {
@@ -225,6 +260,510 @@ static void on_term_signal(int sig)
     g_stop = 1;
 }
 
+/* ---- TETHER BlackBox (-T): zero-thread Ring-0 BAR2 flight recorder & PAUSE-01 autopsy ---- */
+
+static void strip_newline_buf(char *s)
+{
+    if (s == NULL) {
+        return;
+    }
+    for (char *p = s; *p != '\0'; p++) {
+        if (*p == '\n' || *p == '\r') {
+            *p = '\0';
+            break;
+        }
+    }
+}
+
+static int read_proc_exefile(int32_t pid, char *out, size_t out_cap)
+{
+    if (pid <= 0 || out == NULL || out_cap < 2u) {
+        return -1;
+    }
+    char path[64];
+    (void)snprintf(path, sizeof path, "/proc/%d/exefile", (int)pid);
+    int fd = open(path, O_RDONLY);
+    if (fd >= 0) {
+        ssize_t n = read(fd, out, out_cap - 1u);
+        (void)close(fd);
+        if (n > 0) {
+            out[n] = '\0';
+            strip_newline_buf(out);
+            if (out[0] != '\0') {
+                return 0;
+            }
+        }
+    }
+    (void)snprintf(path, sizeof path, "/proc/%d/cmdline", (int)pid);
+    fd = open(path, O_RDONLY);
+    if (fd >= 0) {
+        ssize_t n = read(fd, out, out_cap - 1u);
+        (void)close(fd);
+        if (n > 0) {
+            out[n] = '\0';
+            strip_newline_buf(out);
+            if (out[0] != '\0') {
+                return 0;
+            }
+        }
+    }
+    return -1;
+}
+
+static void ktrace_refresh_pid_locked(int32_t pid)
+{
+    if (!g_ktrace_enable || g_map.ptr == NULL || pid <= 0) {
+        return;
+    }
+    struct tether_ktrace_hdr *khdr = tether_ktrace_hdr_at((void *)(uintptr_t)g_map.ptr);
+    struct tether_ktrace_preamble *pre = tether_ktrace_preamble_at((void *)(uintptr_t)g_map.ptr,
+                                                                   g_active_bank);
+    if (pid == 1) {
+        ktrace_pid_upsert(khdr->pids, &khdr->pid_count, 1, 0, "procnto-smp-instr");
+        ktrace_pid_upsert(pre->pids, &pre->pid_count, 1, 0, "procnto-smp-instr");
+        return;
+    }
+    char exepath[128];
+    if (read_proc_exefile(pid, exepath, sizeof exepath) == 0) {
+        ktrace_pid_upsert(khdr->pids, &khdr->pid_count, pid, 0, exepath);
+        ktrace_pid_upsert(pre->pids, &pre->pid_count, pid, 0, exepath);
+    }
+}
+
+static void ktrace_seed_all_pids(void)
+{
+    if (!g_ktrace_enable || g_map.ptr == NULL) {
+        return;
+    }
+    ktrace_refresh_pid_locked(1);
+    DIR *dp = opendir("/proc");
+    if (dp != NULL) {
+        struct dirent *de;
+        while ((de = readdir(dp)) != NULL) {
+            if (de->d_name[0] < '0' || de->d_name[0] > '9') {
+                continue;
+            }
+            char *endp = NULL;
+            long v = strtol(de->d_name, &endp, 10);
+            if (endp != NULL && *endp == '\0' && v > 0 && v <= INT32_MAX) {
+                ktrace_refresh_pid_locked((int32_t)v);
+            }
+        }
+        (void)closedir(dp);
+    }
+    struct tether_ktrace_hdr *khdr = tether_ktrace_hdr_at((void *)(uintptr_t)g_map.ptr);
+    ktrace_hdr_commit(khdr);
+}
+
+static void ktrace_enqueue_pending_pid(int32_t pid, uint64_t delay_ticks)
+{
+    if (pid <= 0) {
+        return;
+    }
+    uint64_t due = g_ktrace_ticks + delay_ticks;
+    for (size_t i = 0u; i < KTRACE_PENDING_PIDS_MAX; i++) {
+        if (g_pending_pids[i].pid <= 0) {
+            g_pending_pids[i].pid = pid;
+            g_pending_pids[i].due_tick = due;
+            return;
+        }
+    }
+    g_pending_pids[0].pid = pid;
+    g_pending_pids[0].due_tick = due;
+}
+
+static int proc_create_handler(message_context_t *ctp, int code, unsigned flags, void *handle)
+{
+    (void)code;
+    (void)flags;
+    (void)handle;
+    if (!g_ktrace_armed || ctp == NULL || ctp->msg == NULL) {
+        return 0;
+    }
+    int32_t new_pid = (int32_t)ctp->msg->pulse.value.sival_int;
+    if (new_pid > 0) {
+        ktrace_refresh_pid_locked(new_pid);
+        struct tether_ktrace_hdr *khdr = tether_ktrace_hdr_at((void *)(uintptr_t)g_map.ptr);
+        ktrace_hdr_commit(khdr);
+        /* Re-sample after fork+execve settles so HAM-respawned flightctl resolves to post-exec name. */
+        ktrace_enqueue_pending_pid(new_pid, 6u);
+        ktrace_enqueue_pending_pid(new_pid, 25u);
+    } else {
+        ktrace_seed_all_pids();
+    }
+    return 0;
+}
+
+static int ktrace_read_shmem_nonce(uint64_t *nonce_out)
+{
+    int fd = open(TETHER_KTRACE_NONCE_SHM_PATH, O_RDONLY);
+    if (fd < 0) {
+        return 0;
+    }
+    uint64_t val = 0u;
+    ssize_t n = read(fd, &val, sizeof val);
+    (void)close(fd);
+    if (n == (ssize_t)sizeof(val) && val != 0u) {
+        *nonce_out = val;
+        return 1;
+    }
+    return 0;
+}
+
+static void ktrace_write_shmem_nonce(uint64_t nonce)
+{
+    int fd = open(TETHER_KTRACE_NONCE_SHM_PATH, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd < 0) {
+        log_error("ktrace_nonce_open", errno);
+        return;
+    }
+    ssize_t n = write(fd, &nonce, sizeof nonce);
+    if (n != (ssize_t)sizeof(nonce)) {
+        log_error("ktrace_nonce_write", errno);
+    }
+    (void)close(fd);
+}
+
+static void ktrace_emit_watchdog_autopsy_event(const struct tether_autopsy_report *rep)
+{
+    uint64_t t = qnx_mono_ns(NULL);
+    const char *vname = tether_autopsy_verdict_name(rep->verdict);
+    char ev[TETHER_EVENT_MAX_BYTES];
+    int n = snprintf(ev, sizeof ev,
+                     "{\"t_mono_ns\":%" PRIu64 ",\"src\":\"devp-ivshmem\","
+                     "\"event\":\"WATCHDOG_AUTOPSY\",\"bank\":%u,\"verdict\":\"%s\","
+                     "\"culprit\":\"%s\",\"culprit_pid\":%d,\"culprit_prio\":%u,"
+                     "\"hog_pm\":[%u,%u],\"victim\":\"%s\",\"starved_ms\":%.2f,"
+                     "\"kill_to_bite_ms\":%.2f,\"respawns\":%u,"
+                     "\"buffers\":%u,\"events\":%" PRIu64 "}",
+                     t, (unsigned)rep->bank, vname,
+                     rep->culprit_name[0] ? rep->culprit_name : "none",
+                     (int)rep->culprit_pid, (unsigned)rep->culprit_prio,
+                     (unsigned)rep->cpu_hog_permille[0], (unsigned)rep->cpu_hog_permille[1],
+                     rep->victim_name[0] ? rep->victim_name : "none",
+                     (double)rep->victim_ready_starved_ns / 1e6,
+                     (double)rep->kill_to_bite_ns / 1e6,
+                     (unsigned)rep->respawn_count,
+                     (unsigned)rep->buffers_sealed, rep->total_events);
+    if (n > 0 && (size_t)n < sizeof(ev)) {
+        (void)bridge_core_event(&g_core, ev, (size_t)n);
+        if (g_verbose) {
+            printf("%s\n", ev);
+            fflush(stdout);
+        }
+    }
+    if (g_slog_ok) {
+        (void)slog2f(g_slog_buf, 0, SLOG2_NOTICE,
+                     "watchdog_autopsy bank=%u verdict=%s culprit=%s(%d,prio=%u) events=%" PRIu64,
+                     (unsigned)rep->bank, vname,
+                     rep->culprit_name[0] ? rep->culprit_name : "none",
+                     (int)rep->culprit_pid, (unsigned)rep->culprit_prio, rep->total_events);
+    }
+}
+
+static int ktrace_run_pause_snap(uint64_t trigger_late_ns, int emit_event,
+                                 struct tether_autopsy_report *out_rep)
+{
+    if (!g_ktrace_armed || g_map.ptr == NULL) {
+        return -ENXIO;
+    }
+    void *base = (void *)(uintptr_t)g_map.ptr;
+    struct tether_ktrace_hdr *khdr = tether_ktrace_hdr_at(base);
+    const struct tether_ktrace_preamble *pre = tether_ktrace_preamble_const_at(base, g_active_bank);
+    const struct tether_qnx_tracebuf *bank = tether_ktrace_bank_const_at(base, g_active_bank);
+
+    uint64_t t0 = qnx_mono_ns(NULL);
+    struct tether_autopsy_report rep;
+    int rc = ktrace_analyze_pause(khdr, pre, bank, TETHER_QNX_BUFS_PER_BANK, g_active_bank,
+                                  trigger_late_ns, KTRACE_PAUSE_WINDOW_NS, 2u, t0, &rep);
+    if (rc != 0) {
+        return rc;
+    }
+    uint64_t dt_ns = qnx_mono_ns(NULL) - t0;
+    rep.scan_duration_ns = (dt_ns > UINT32_MAX) ? UINT32_MAX : (uint32_t)dt_ns;
+    ktrace_publish_autopsy(tether_autopsy_at(base, TETHER_AUTOPSY_SLOT_PAUSE), &rep);
+    khdr->pause_snap_count++;
+    ktrace_hdr_commit(khdr);
+
+    if (out_rep != NULL) {
+        *out_rep = rep;
+    }
+    if (emit_event) {
+        const char *vname = tether_autopsy_verdict_name(rep.verdict);
+        char ev[TETHER_EVENT_MAX_BYTES];
+        int n = snprintf(ev, sizeof ev,
+                         "{\"t_mono_ns\":%" PRIu64 ",\"src\":\"devp-ivshmem\","
+                         "\"event\":\"PAUSE_AUTOPSY\",\"bank\":%u,\"verdict\":\"%s\","
+                         "\"trigger_late_ms\":%.3f,\"max_gap_ms\":%.3f,\"max_gap_cpu\":%u,"
+                         "\"events_in_gap\":%u,\"irqs\":%u,\"culprit\":\"%s\","
+                         "\"culprit_prio\":%u,\"scan_us\":%.1f}",
+                         t0, (unsigned)rep.bank, vname,
+                         (double)rep.trigger_tick_late_ns / 1e6,
+                         (double)rep.max_gap_ns / 1e6,
+                         (unsigned)rep.max_gap_cpu,
+                         (unsigned)rep.events_in_gap,
+                         (unsigned)rep.irqs_in_window,
+                         rep.culprit_name[0] ? rep.culprit_name : "none",
+                         (unsigned)rep.culprit_prio,
+                         (double)rep.scan_duration_ns / 1e3);
+        if (n > 0 && (size_t)n < sizeof(ev)) {
+            (void)bridge_core_event(&g_core, ev, (size_t)n);
+            if (g_verbose) {
+                printf("%s\n", ev);
+                fflush(stdout);
+            }
+        }
+    }
+    return 0;
+}
+
+static void ktrace_snapshot_boot_preamble(void)
+{
+    if (!g_ktrace_armed || g_preamble_snapped || g_map.ptr == NULL) {
+        return;
+    }
+    void *base = (void *)(uintptr_t)g_map.ptr;
+    struct tether_ktrace_preamble *pre = tether_ktrace_preamble_at(base, g_active_bank);
+    const struct tether_qnx_tracebuf *bank = tether_ktrace_bank_const_at(base, g_active_bank);
+
+    uint8_t seen_cpu[TETHER_KTRACE_MAX_CPUS];
+    memset(seen_cpu, 0, sizeof seen_cpu);
+    uint32_t copied = 0u;
+    struct tether_qnx_traceevent scratch[TETHER_QNX_TRACELEMENTS];
+
+    for (uint32_t i = 0u; i < TETHER_QNX_BUFS_PER_BANK && copied < TETHER_KTRACE_PREAMBLE_BUFS; i++) {
+        struct ktrace_buf_info info;
+        if (ktrace_seal_tracebuf(&bank[i], scratch, &info) > 0u &&
+            info.cpu < TETHER_KTRACE_MAX_CPUS && !seen_cpu[info.cpu]) {
+            seen_cpu[info.cpu] = 1u;
+            memcpy(&pre->boot_bufs[copied], &bank[i], sizeof(struct tether_qnx_tracebuf));
+            copied++;
+        }
+    }
+    if (copied > 0u) {
+        pre->num_boot_bufs = copied;
+        pre->valid = 1u;
+        g_preamble_snapped = 1;
+    }
+}
+
+static int ktrace_init_and_arm(dispatch_t *dpp, int coid, unsigned long prio)
+{
+    void *base = (void *)(uintptr_t)g_map.ptr;
+    struct tether_ktrace_hdr *khdr = tether_ktrace_hdr_at(base);
+
+    /* Defensively stop/detach any orphaned trace state from an earlier SIGKILL'd instance. */
+    (void)TraceEvent(_NTO_TRACE_STOP);
+    (void)TraceEvent(_NTO_TRACE_DEALLOCBUFFER);
+    (void)TraceEvent(_NTO_TRACE_LOGGER_DETACH);
+
+    uint64_t shmem_nonce = 0u;
+    int have_shmem = ktrace_read_shmem_nonce(&shmem_nonce);
+    uint64_t new_nonce = ((uint64_t)ClockCycles()) ^ (((uint64_t)getpid()) << 32) ^
+                         qnx_mono_ns(NULL) ^ 0x9e3779b97f4a7c15ull;
+    if (new_nonce == 0u) {
+        new_nonce = 1u;
+    }
+
+    uint64_t boot_time_sec = (uint64_t)SYSPAGE_ENTRY(qtime)->boot_time;
+    uint64_t cycles_per_sec = (uint64_t)SYSPAGE_ENTRY(qtime)->cycles_per_sec;
+    uint32_t num_cpus = (uint32_t)_syspage_ptr->num_cpu;
+    if (num_cpus == 0u || num_cpus > TETHER_KTRACE_MAX_CPUS) {
+        num_cpus = 2u;
+    }
+
+    struct ktrace_boot_decision bdec;
+    (void)ktrace_boot_decide(khdr, have_shmem, shmem_nonce, new_nonce,
+                             boot_time_sec, cycles_per_sec, num_cpus, &bdec);
+    g_active_bank = bdec.new_active_bank;
+    ktrace_write_shmem_nonce(khdr->boot_nonce);
+
+    /* Cross-reset resurrection: 0-byte A/B flip froze bdec.frozen_bank; decode & publish autopsy! */
+    if (bdec.run_watchdog_autopsy == 1u) {
+        struct tether_autopsy_report wd_rep;
+        int arc = ktrace_analyze_watchdog(
+            khdr,
+            tether_ktrace_preamble_const_at(base, bdec.frozen_bank),
+            tether_ktrace_bank_const_at(base, bdec.frozen_bank),
+            TETHER_QNX_BUFS_PER_BANK,
+            bdec.frozen_bank,
+            qnx_mono_ns(NULL),
+            &wd_rep);
+        if (arc == 0) {
+            ktrace_publish_autopsy(tether_autopsy_at(base, TETHER_AUTOPSY_SLOT_WATCHDOG), &wd_rep);
+            ktrace_emit_watchdog_autopsy_event(&wd_rep);
+        } else {
+            log_error("ktrace_watchdog_autopsy", -arc);
+        }
+    }
+
+    /* Populate zero-newline .kev metadata + raw _syspage_ptr image for g_active_bank. */
+    uint16_t sp_total = _syspage_ptr->total_size;
+    if (sp_total == 0u || (uint32_t)sp_total > TETHER_KTRACE_MAX_SYSPAGE_BYTES) {
+        log_error("ktrace_syspage_bounds", EOVERFLOW);
+        return -1;
+    }
+    struct tether_ktrace_kevmeta *km = tether_ktrace_kevmeta_at(base, g_active_bank);
+    memset(km, 0, sizeof(*km));
+    km->capture_epoch_sec = (uint64_t)time(NULL);
+    km->boot_time_sec = boot_time_sec;
+    km->cycles_per_sec = cycles_per_sec;
+    km->num_cpus = num_cpus;
+    km->syspage_len = (uint32_t)sp_total;
+
+    time_t t_now = (time_t)km->capture_epoch_sec;
+    time_t t_boot = (time_t)boot_time_sec;
+    if (ctime_r(&t_now, km->date_str) == NULL) {
+        (void)snprintf(km->date_str, sizeof km->date_str, "Thu Jan  1 00:00:00 1970");
+    }
+    if (ctime_r(&t_boot, km->boot_date_str) == NULL) {
+        (void)snprintf(km->boot_date_str, sizeof km->boot_date_str, "Thu Jan  1 00:00:00 1970");
+    }
+    strip_newline_buf(km->date_str);
+    strip_newline_buf(km->boot_date_str);
+
+    struct utsname uts;
+    if (uname(&uts) == 0) {
+        (void)snprintf(km->sysname, sizeof km->sysname, "%.*s",
+                       (int)(sizeof km->sysname - 1u), uts.sysname);
+        (void)snprintf(km->nodename, sizeof km->nodename, "%.*s",
+                       (int)(sizeof km->nodename - 1u), uts.nodename);
+        (void)snprintf(km->sys_release, sizeof km->sys_release, "%.*s",
+                       (int)(sizeof km->sys_release - 1u), uts.release);
+        (void)snprintf(km->sys_version, sizeof km->sys_version, "%.*s",
+                       (int)(sizeof km->sys_version - 1u), uts.version);
+        (void)snprintf(km->machine, sizeof km->machine, "%.*s",
+                       (int)(sizeof km->machine - 1u), uts.machine);
+    } else {
+        (void)snprintf(km->sysname, sizeof km->sysname, "QNX");
+        (void)snprintf(km->nodename, sizeof km->nodename, "qnx-tether");
+        (void)snprintf(km->sys_release, sizeof km->sys_release, "8.0.0");
+        (void)snprintf(km->sys_version, sizeof km->sys_version, "SDP8");
+        (void)snprintf(km->machine, sizeof km->machine, "x86_64");
+    }
+    strip_newline_buf(km->sysname);
+    strip_newline_buf(km->nodename);
+    strip_newline_buf(km->sys_release);
+    strip_newline_buf(km->sys_version);
+    strip_newline_buf(km->machine);
+    memcpy(km->syspage_raw, _syspage_ptr, (size_t)sp_total);
+    km->magic = TETHER_KTRACE_KEVMETA_MAGIC;
+    km->valid = 1u;
+
+    /* Prepare active bank preamble + zero active 1.0 MiB bank (frozen bank is untouched!). */
+    struct tether_ktrace_preamble *pre = tether_ktrace_preamble_at(base, g_active_bank);
+    memset(pre, 0, sizeof(*pre));
+    pre->magic = TETHER_KTRACE_PREAMBLE_MAGIC;
+    pre->boot_nonce = khdr->boot_nonce;
+    pre->valid = 1u;
+
+    void *active_bank_ptr = (uint8_t *)base + tether_ktrace_bank_offset(g_active_bank);
+    memset(active_bank_ptr, 0, TETHER_KTRACE_BANK_BYTES);
+    ktrace_seed_all_pids();
+
+    /* Mandatory 5-step Ring-0 TraceEvent ordering (SETRINGMODE before SETBUFFER => ENOTSUP=48!). */
+    if (TraceEvent(_NTO_TRACE_LOGGER_ATTACH,
+                   (struct sigevent *)NULL, (struct sigevent *)NULL) == -1) {
+        log_error("trace_logger_attach", errno);
+        return -1;
+    }
+    paddr64_t bank_phys = (paddr64_t)(g_map.phys + tether_ktrace_bank_offset(g_active_bank));
+    if (TraceEvent(_NTO_TRACE_SETBUFFER, &bank_phys, (size_t)TETHER_KTRACE_BANK_BYTES) == -1) {
+        log_error("trace_setbuffer", errno);
+        (void)TraceEvent(_NTO_TRACE_LOGGER_DETACH);
+        return -1;
+    }
+    if (TraceEvent(_NTO_TRACE_SETRINGMODE) == -1) {
+        log_error("trace_setringmode", errno);
+        (void)TraceEvent(_NTO_TRACE_DEALLOCBUFFER);
+        (void)TraceEvent(_NTO_TRACE_LOGGER_DETACH);
+        return -1;
+    }
+
+    (void)TraceEvent(_NTO_TRACE_DELALLCLASSES);
+    (void)TraceEvent(_NTO_TRACE_SETALLCLASSESFAST);
+    (void)TraceEvent(_NTO_TRACE_ADDCLASS, _NTO_TRACE_PROCESS);
+    (void)TraceEvent(_NTO_TRACE_SETCLASSWIDE, _NTO_TRACE_PROCESS);
+    (void)TraceEvent(_NTO_TRACE_ADDCLASS, _NTO_TRACE_THREAD);
+    (void)TraceEvent(_NTO_TRACE_SETCLASSWIDE, _NTO_TRACE_THREAD);
+    (void)TraceEvent(_NTO_TRACE_ADDCLASS, _NTO_TRACE_COMM);
+    (void)TraceEvent(_NTO_TRACE_SETCLASSWIDE, _NTO_TRACE_COMM);
+    (void)TraceEvent(_NTO_TRACE_ADDCLASS, _NTO_TRACE_INT);
+    (void)TraceEvent(_NTO_TRACE_ADDCLASS, _NTO_TRACE_SYSTEM);
+    (void)TraceEvent(_NTO_TRACE_ADDCLASS, _NTO_TRACE_USER);
+    (void)TraceEvent(_NTO_TRACE_ADDEVENT, _NTO_TRACE_KERCALLENTER, __KER_SIGNAL_KILL);
+    (void)TraceEvent(_NTO_TRACE_SETEVENTWIDE, _NTO_TRACE_KERCALLENTER, __KER_SIGNAL_KILL);
+    (void)TraceEvent(_NTO_TRACE_ADDEVENT, _NTO_TRACE_KERCALLENTER, __KER_SIGNAL_KILL_SIGVAL);
+    (void)TraceEvent(_NTO_TRACE_SETEVENTWIDE, _NTO_TRACE_KERCALLENTER, __KER_SIGNAL_KILL_SIGVAL);
+    (void)TraceEvent(_NTO_TRACE_ADDEVENT, _NTO_TRACE_KERCALLENTER, __KER_THREAD_CTL);
+    (void)TraceEvent(_NTO_TRACE_ADDEVENT, _NTO_TRACE_KERCALLENTER, __KER_SCHED_SET);
+
+    if (TraceEvent(_NTO_TRACE_START) == -1) {
+        log_error("trace_start", errno);
+        (void)TraceEvent(_NTO_TRACE_DEALLOCBUFFER);
+        (void)TraceEvent(_NTO_TRACE_LOGGER_DETACH);
+        return -1;
+    }
+
+    khdr->armed = 1u;
+    khdr->clean_shutdown = 0u;
+    khdr->anchor_cycles = (uint64_t)ClockCycles();
+    khdr->anchor_guest_mono_ns = qnx_mono_ns(NULL);
+    ktrace_hdr_commit(khdr);
+    g_ktrace_armed = 1;
+    g_preamble_snapped = 0;
+    g_ktrace_ticks = 0u;
+
+    /* Subscribe to live PROCMGR_EVENT_PROCESS_CREATE pulses on our existing dispatch loop. */
+    g_proc_pulse_code = pulse_attach(dpp, MSG_FLAG_ALLOC_PULSE, 0, proc_create_handler, NULL);
+    if (g_proc_pulse_code != -1) {
+        memset(&g_proc_ev, 0, sizeof g_proc_ev);
+        SIGEV_PULSE_INIT(&g_proc_ev, coid, (short)prio, g_proc_pulse_code, 0);
+        SIGEV_MAKE_UPDATEABLE(&g_proc_ev);
+        if (MsgRegisterEvent(&g_proc_ev, SYSMGR_COID) == 0) {
+            g_proc_ev_registered = 1;
+            g_proc_notify_id = procmgr_event_notify_add(PROCMGR_EVENT_PROCESS_CREATE, &g_proc_ev);
+            if (g_proc_notify_id == -1) {
+                log_error("procmgr_event_notify_add", errno);
+            }
+        } else {
+            log_error("msg_register_event", errno);
+        }
+    }
+    return 0;
+}
+
+static void ktrace_shutdown(dispatch_t *dpp)
+{
+    if (!g_ktrace_enable) {
+        return;
+    }
+    if (g_proc_notify_id != -1) {
+        (void)procmgr_event_notify_delete(g_proc_notify_id);
+        g_proc_notify_id = -1;
+    }
+    if (g_proc_ev_registered) {
+        (void)MsgUnregisterEvent(&g_proc_ev);
+        g_proc_ev_registered = 0;
+    }
+    if (g_proc_pulse_code != -1 && dpp != NULL) {
+        (void)pulse_detach(dpp, g_proc_pulse_code, 0);
+        g_proc_pulse_code = -1;
+    }
+    if (g_ktrace_armed) {
+        (void)TraceEvent(_NTO_TRACE_STOP);
+        (void)TraceEvent(_NTO_TRACE_DEALLOCBUFFER);
+        (void)TraceEvent(_NTO_TRACE_LOGGER_DETACH);
+        g_ktrace_armed = 0;
+        if (g_map.ptr != NULL) {
+            struct tether_ktrace_hdr *khdr = tether_ktrace_hdr_at((void *)(uintptr_t)g_map.ptr);
+            khdr->clean_shutdown = 1u;
+            khdr->armed = 0u;
+            ktrace_hdr_commit(khdr);
+        }
+    }
+}
+
 /*
  * Deferred reply to a client blocked in devctl(TETHER_WAIT_FRAME).
  * QNX libc's devctl() expects struct _io_devctl_reply immediately followed by the payload
@@ -257,8 +796,9 @@ static int tick_handler(message_context_t *ctp, int code, unsigned flags, void *
     (void)handle;
 
     uint64_t now = qnx_mono_ns(NULL);
+    uint64_t late = 0u;
     if (g_expected_tick_ns != 0u) {
-        uint64_t late = (now > g_expected_tick_ns) ? (now - g_expected_tick_ns) : 0u;
+        late = (now > g_expected_tick_ns) ? (now - g_expected_tick_ns) : 0u;
         bridge_core_record_tick_late(&g_core, late);
         if (now >= g_expected_tick_ns) {
             uint64_t missed = (now - g_expected_tick_ns) / TICK_INTERVAL_NS;
@@ -270,6 +810,7 @@ static int tick_handler(message_context_t *ctp, int code, unsigned flags, void *
 
     int prev_present = g_core.host_present;
     uint64_t prev_restarts = g_core.host_restarts;
+    uint64_t prev_cap_ns = g_core.have_frame ? g_core.last_capture_ns : 0u;
 
     int got_frame = bridge_core_poll(&g_core);
     if (got_frame < 0) {
@@ -283,7 +824,12 @@ static int tick_handler(message_context_t *ctp, int code, unsigned flags, void *
     if (g_core.host_restarts != prev_restarts) {
         log_host_restart(now, g_core.host_restarts, g_core.last_frame_no);
     }
+    uint64_t frame_gap_ns = 0u;
     if (got_frame == 1) {
+        if (prev_cap_ns != 0u && g_core.last_capture_ns > prev_cap_ns &&
+            g_core.host_restarts == prev_restarts) {
+            frame_gap_ns = g_core.last_capture_ns - prev_cap_ns;
+        }
         (void)trace_logf(TETHER_TRACE_FRAME, "tether frame=%" PRIu64 " skipped=%" PRIu64,
                          g_core.last_frame_no, g_core.skipped);
     }
@@ -296,6 +842,35 @@ static int tick_handler(message_context_t *ctp, int code, unsigned flags, void *
             reply_wait_frame((rcvid_t)res[i].id, res[i].last_frame);
         } else {
             (void)MsgError((rcvid_t)res[i].id, ETIMEDOUT);
+        }
+    }
+
+    if (g_ktrace_armed) {
+        g_ktrace_ticks++;
+        if (!g_preamble_snapped && g_ktrace_ticks >= 8u) {
+            ktrace_snapshot_boot_preamble();
+        }
+        int pid_updated = 0;
+        for (size_t i = 0u; i < KTRACE_PENDING_PIDS_MAX; i++) {
+            if (g_pending_pids[i].pid > 0 && g_ktrace_ticks >= g_pending_pids[i].due_tick) {
+                ktrace_refresh_pid_locked(g_pending_pids[i].pid);
+                g_pending_pids[i].pid = 0;
+                g_pending_pids[i].due_tick = 0u;
+                pid_updated = 1;
+            }
+        }
+        if (pid_updated && g_map.ptr != NULL) {
+            ktrace_hdr_commit(tether_ktrace_hdr_at((void *)(uintptr_t)g_map.ptr));
+        }
+
+        uint64_t trig_ns = (late >= KTRACE_PAUSE_THRESH_NS)
+                           ? late
+                           : ((frame_gap_ns >= KTRACE_PAUSE_THRESH_NS) ? frame_gap_ns : 0u);
+        if (trig_ns != 0u && g_ktrace_ticks > 50u &&
+            (g_last_pause_snap_ns == 0u ||
+             (now > g_last_pause_snap_ns && (now - g_last_pause_snap_ns) >= KTRACE_PAUSE_COOLDOWN_NS))) {
+            g_last_pause_snap_ns = now;
+            (void)ktrace_run_pause_snap(trig_ns, 1, NULL);
         }
     }
 
@@ -459,6 +1034,85 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
         break;
     }
 
+    case (uint32_t)TETHER_GET_AUTOPSY: {
+        if ((ocb->ioflag & _IO_FLAG_RD) == 0) {
+            return EBADF;
+        }
+        if (!g_ktrace_enable || g_map.ptr == NULL) {
+            return ENXIO;
+        }
+        if (in_nbytes < (int64_t)sizeof(struct tether_autopsy_pair)) {
+            return EINVAL;
+        }
+        const void *base = (const void *)(uintptr_t)g_map.ptr;
+        struct tether_autopsy_pair pair;
+        memset(&pair, 0, sizeof pair);
+        (void)ktrace_read_autopsy(tether_autopsy_const_at(base, TETHER_AUTOPSY_SLOT_WATCHDOG),
+                                  &pair.reports[TETHER_AUTOPSY_SLOT_WATCHDOG]);
+        (void)ktrace_read_autopsy(tether_autopsy_const_at(base, TETHER_AUTOPSY_SLOT_PAUSE),
+                                  &pair.reports[TETHER_AUTOPSY_SLOT_PAUSE]);
+        memset(&msg->o, 0, sizeof msg->o);
+        memcpy(_DEVCTL_DATA(msg->o), &pair, sizeof pair);
+        out_nbytes = sizeof pair;
+        break;
+    }
+
+    case (uint32_t)TETHER_SNAP_PAUSE: {
+        if ((ocb->ioflag & _IO_FLAG_RD) == 0) {
+            return EBADF;
+        }
+        if (!g_ktrace_armed || g_map.ptr == NULL) {
+            return ENXIO;
+        }
+        if (in_nbytes < (int64_t)sizeof(struct tether_autopsy_report)) {
+            return EINVAL;
+        }
+        struct tether_autopsy_report rep;
+        int rc = ktrace_run_pause_snap(g_core.tick_late_max_ns, 0, &rep);
+        if (rc != 0) {
+            return -rc;
+        }
+        memset(&msg->o, 0, sizeof msg->o);
+        memcpy(_DEVCTL_DATA(msg->o), &rep, sizeof rep);
+        out_nbytes = sizeof rep;
+        break;
+    }
+
+    case (uint32_t)TETHER_READ_KTRACE_CHUNK: {
+        if ((ocb->ioflag & _IO_FLAG_RD) == 0) {
+            return EBADF;
+        }
+        if (!g_ktrace_enable || g_map.ptr == NULL) {
+            return ENXIO;
+        }
+        if (in_nbytes < (int64_t)sizeof(struct tether_ktrace_chunk) ||
+            (int64_t)ctp->size < (int64_t)(sizeof(msg->i) + 16)) {
+            return EINVAL;
+        }
+        struct tether_ktrace_chunk ch;
+        memset(&ch, 0, sizeof ch);
+        memcpy(&ch, _DEVCTL_DATA(msg->i), 16u);
+        if (ch.rel_offset >= TETHER_KTRACE_REGION_TOTAL_BYTES || ch.req_bytes == 0u) {
+            return EINVAL;
+        }
+        uint32_t avail = TETHER_KTRACE_REGION_TOTAL_BYTES - ch.rel_offset;
+        uint32_t ncopy = ch.req_bytes;
+        if (ncopy > TETHER_KTRACE_CHUNK_MAX) {
+            ncopy = TETHER_KTRACE_CHUNK_MAX;
+        }
+        if (ncopy > avail) {
+            ncopy = avail;
+        }
+        const uint8_t *src = (const uint8_t *)(uintptr_t)g_map.ptr +
+                             TETHER_KTRACE_OFF_HDR + ch.rel_offset;
+        memcpy(ch.data, src, ncopy);
+        ch.got_bytes = ncopy;
+        memset(&msg->o, 0, sizeof msg->o);
+        memcpy(_DEVCTL_DATA(msg->o), &ch, sizeof ch);
+        out_nbytes = sizeof ch;
+        break;
+    }
+
     default:
         return ENOSYS;
     }
@@ -534,7 +1188,7 @@ static int parse_ul(const char *s, int base, unsigned long lo, unsigned long hi,
 
 static void usage(const char *argv0)
 {
-    fprintf(stderr, "usage: %s [-u UID] [-g GID] [-m MODE] [-P PRIO] [-v]\n", argv0);
+    fprintf(stderr, "usage: %s [-u UID] [-g GID] [-m MODE] [-P PRIO] [-v] [-T]\n", argv0);
 }
 
 int main(int argc, char **argv)
@@ -545,7 +1199,7 @@ int main(int argc, char **argv)
     unsigned long prio = 50;
     int opt;
 
-    while ((opt = getopt(argc, argv, "u:g:m:P:v")) != -1) {
+    while ((opt = getopt(argc, argv, "u:g:m:P:vT")) != -1) {
         unsigned long v = 0;
         switch (opt) {
         case 'u':
@@ -579,6 +1233,9 @@ int main(int argc, char **argv)
         case 'v':
             g_verbose = 1;
             break;
+        case 'T':
+            g_ktrace_enable = 1;
+            break;
         default:
             usage(argv[0]);
             return 2;
@@ -600,7 +1257,8 @@ int main(int argc, char **argv)
     }
 
     /* Step 2: discover 1af4:1110 via PCI server and map BAR2 (RAM-backed -> cached, ENV-05). */
-    if (pcimap_open(&g_map, IVSHMEM_VID, IVSHMEM_DID, IVSHMEM_SHM_BAR, TETHER_SHM_MIN, 0) != 0) {
+    size_t map_min = g_ktrace_enable ? TETHER_KTRACE_SHM_MIN : TETHER_SHM_MIN;
+    if (pcimap_open(&g_map, IVSHMEM_VID, IVSHMEM_DID, IVSHMEM_SHM_BAR, map_min, 0) != 0) {
         log_error("pcimap_open_bar2", ENODEV);
         return 1;
     }
@@ -660,6 +1318,17 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    if (g_ktrace_enable) {
+        if (ktrace_init_and_arm(dpp, coid, prio) != 0) {
+            ktrace_shutdown(dpp);
+            (void)ConnectDetach(coid);
+            (void)pulse_detach(dpp, pulse_code, 0);
+            (void)dispatch_destroy(dpp);
+            pcimap_close(&g_map);
+            return 1;
+        }
+    }
+
     resmgr_attr_t rattr;
     memset(&rattr, 0, sizeof rattr);
     rattr.nparts_max = 1;
@@ -684,6 +1353,7 @@ int main(int argc, char **argv)
         int err = errno;
         fprintf(stderr, "devp-ivshmem: resmgr_attach(%s): %s\n", TETHER_DEV_PATH, strerror(err));
         log_error("resmgr_attach", err);
+        ktrace_shutdown(dpp);
         (void)ConnectDetach(coid);
         (void)pulse_detach(dpp, pulse_code, 0);
         (void)dispatch_destroy(dpp);
@@ -697,6 +1367,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "devp-ivshmem: dispatch_context_alloc: %s\n", strerror(err));
         log_error("dispatch_context_alloc", err);
         (void)resmgr_detach(dpp, resmgr_id, _RESMGR_DETACH_ALL);
+        ktrace_shutdown(dpp);
         (void)ConnectDetach(coid);
         (void)pulse_detach(dpp, pulse_code, 0);
         (void)dispatch_destroy(dpp);
@@ -716,6 +1387,7 @@ int main(int argc, char **argv)
         log_error("timer_create", err);
         dispatch_context_free(ctp);
         (void)resmgr_detach(dpp, resmgr_id, _RESMGR_DETACH_ALL);
+        ktrace_shutdown(dpp);
         (void)ConnectDetach(coid);
         (void)pulse_detach(dpp, pulse_code, 0);
         (void)dispatch_destroy(dpp);
@@ -741,6 +1413,7 @@ int main(int argc, char **argv)
         (void)timer_delete(tid);
         dispatch_context_free(ctp);
         (void)resmgr_detach(dpp, resmgr_id, _RESMGR_DETACH_ALL);
+        ktrace_shutdown(dpp);
         (void)ConnectDetach(coid);
         (void)pulse_detach(dpp, pulse_code, 0);
         (void)dispatch_destroy(dpp);
@@ -810,6 +1483,7 @@ int main(int argc, char **argv)
     }
 
     (void)resmgr_detach(dpp, resmgr_id, _RESMGR_DETACH_ALL);
+    ktrace_shutdown(dpp);
     dispatch_context_free(ctp);
     (void)ConnectDetach(coid);
     (void)pulse_detach(dpp, pulse_code, 0);

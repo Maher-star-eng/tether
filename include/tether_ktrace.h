@@ -285,7 +285,20 @@ struct tether_autopsy_pair {
     struct tether_autopsy_report reports[2];
 };
 
+/* Bounded chunk read payload for TETHER_READ_KTRACE_CHUNK (1,040 B <= 2,048 msg_max_size). */
+#define TETHER_KTRACE_CHUNK_MAX          1024u
+#define TETHER_KTRACE_REGION_TOTAL_BYTES (TETHER_KTRACE_SHM_MIN - TETHER_KTRACE_OFF_HDR) /* 0x22E000 */
+
+struct tether_ktrace_chunk {
+    uint32_t rel_offset; /* byte offset relative to TETHER_KTRACE_OFF_HDR */
+    uint32_t req_bytes;  /* 1 .. TETHER_KTRACE_CHUNK_MAX */
+    uint32_t got_bytes;  /* out: bytes copied into data[] */
+    uint32_t reserved;
+    uint8_t  data[TETHER_KTRACE_CHUNK_MAX];
+};
+
 /* Compile-time ABI layout proofs. */
+_Static_assert(sizeof(struct tether_ktrace_chunk) == 1040, "ktrace_chunk 1040 B");
 _Static_assert(TETHER_SHM_MIN <= TETHER_KTRACE_OFF_HDR, "v1 ABI overlaps ktrace header");
 _Static_assert(sizeof(struct tether_qnx_traceevent) == 16, "traceevent size");
 _Static_assert(sizeof(struct tether_qnx_traceheader) == TETHER_QNX_TRACEHEADER_BYTES, "traceheader size");

@@ -25,8 +25,10 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "ktrace_core.h"
 #include "tether_bridge.h"
 #include "tether_devctl.h"
+#include "tether_ktrace.h"
 
 #define GAP_BUCKET_NS 10000ull  /* 10 us */
 #define GAP_BUCKETS   5000u     /* 0 .. 50 ms, plus overflow bucket */
@@ -122,7 +124,8 @@ static void usage(const char *argv0)
 {
     fprintf(stderr,
             "usage: %s stats | wait [-t US] | flags safe|clear | event TEXT | "
-            "echo -s SEC [-r FIFO_PRIO] [-t TIMEOUT_US]\n",
+            "echo -s SEC [-r FIFO_PRIO] [-t TIMEOUT_US] | "
+            "autopsy | snap-pause | dump-kev OUT.kev [frozen|active]\n",
             argv0);
 }
 
@@ -414,6 +417,295 @@ static int cmd_echo(int argc, char **argv)
     return errors == 0u ? 0 : 1;
 }
 
+static void print_json_str(const char *s)
+{
+    putchar('"');
+    if (s != NULL) {
+        for (const unsigned char *p = (const unsigned char *)s; *p != '\0'; p++) {
+            if (*p == '"' || *p == '\\') {
+                putchar('\\');
+                putchar((int)*p);
+            } else if (*p >= 0x20u && *p < 0x7fu) {
+                putchar((int)*p);
+            }
+        }
+    }
+    putchar('"');
+}
+
+static void print_autopsy_obj(const struct tether_autopsy_report *r)
+{
+    if (r == NULL || r->magic != TETHER_AUTOPSY_MAGIC || r->valid != 1u) {
+        printf("null");
+        return;
+    }
+    printf("{\"valid\":1,\"kind\":%" PRIu32 ",\"verdict\":\"%s\","
+           "\"verdict_code\":%" PRIu32 ",\"bank\":%" PRIu32 ",\"num_cpus\":%" PRIu32 ","
+           "\"buffers_sealed\":%" PRIu32 ",\"total_events\":%" PRIu64 ","
+           "\"span_ns\":%" PRIu64 ",\"cycles_per_sec\":%" PRIu64 ","
+           "\"boot_nonce\":\"0x%" PRIx64 "\",\"captured_guest_mono_ns\":%" PRIu64 ","
+           "\"culprit_pid\":%" PRId32 ",\"culprit_tid\":%" PRId32 ","
+           "\"culprit_prio\":%" PRIu32 ",\"culprit_policy\":%" PRIu32 ",\"culprit_name\":",
+           r->kind, tether_autopsy_verdict_name(r->verdict),
+           r->verdict, r->bank, r->num_cpus,
+           r->buffers_sealed, r->total_events,
+           r->span_ns, r->cycles_per_sec,
+           r->boot_nonce, r->captured_guest_mono_ns,
+           r->culprit_pid, r->culprit_tid,
+           r->culprit_prio, r->culprit_policy);
+    print_json_str(r->culprit_name);
+    printf(",\"cpu_hog_permille\":[%" PRIu32 ",%" PRIu32 "],"
+           "\"victim_pid\":%" PRId32 ",\"victim_tid\":%" PRId32 ","
+           "\"victim_prio\":%" PRIu32 ",\"signal_num\":%" PRIu32 ",\"victim_name\":",
+           r->cpu_hog_permille[0], r->cpu_hog_permille[1],
+           r->victim_pid, r->victim_tid,
+           r->victim_prio, r->signal_num);
+    print_json_str(r->victim_name);
+    printf(",\"victim_ready_starved_ns\":%" PRIu64 ",\"kill_to_bite_ns\":%" PRIu64 ","
+           "\"flightctl_frames_after_kill\":%" PRIu32 ",\"respawn_count\":%" PRIu32 ","
+           "\"respawn_pids\":[",
+           r->victim_ready_starved_ns, r->kill_to_bite_ns,
+           r->flightctl_frames_after_kill, r->respawn_count);
+    for (uint32_t i = 0u; i < TETHER_AUTOPSY_RESPAWN_PIDS_MAX; i++) {
+        if (r->respawn_pids[i] <= 0) {
+            break;
+        }
+        printf("%s%" PRId32, (i == 0u) ? "" : ",", r->respawn_pids[i]);
+    }
+    printf("],\"trigger_tick_late_ns\":%" PRIu64 ",\"max_gap_ns\":%" PRIu64 ","
+           "\"max_gap_cpu\":%" PRIu32 ",\"events_in_gap\":%" PRIu32 ","
+           "\"irqs_in_window\":%" PRIu32 ",\"scan_duration_ns\":%" PRIu32 ",\"summary\":",
+           r->trigger_tick_late_ns, r->max_gap_ns,
+           r->max_gap_cpu, r->events_in_gap,
+           r->irqs_in_window, r->scan_duration_ns);
+    print_json_str(r->summary);
+    putchar('}');
+}
+
+static int cmd_autopsy(void)
+{
+    int fd = open_tether(O_RDONLY, "open");
+    if (fd < 0) {
+        return 1;
+    }
+    struct tether_autopsy_pair pair;
+    memset(&pair, 0, sizeof pair);
+    int err = devctl(fd, TETHER_GET_AUTOPSY, &pair, sizeof pair, NULL);
+    (void)close(fd);
+    if (err != EOK) {
+        emit_error("autopsy", err);
+        return 1;
+    }
+
+    printf("{\"t_mono_ns\":%" PRIu64 ",\"src\":\"tetherctl\",\"event\":\"autopsy\","
+           "\"label\":\"QEMU/KVM nested in WSL2\",\"watchdog\":",
+           mono_ns());
+    print_autopsy_obj(&pair.reports[TETHER_AUTOPSY_SLOT_WATCHDOG]);
+    printf(",\"pause\":");
+    print_autopsy_obj(&pair.reports[TETHER_AUTOPSY_SLOT_PAUSE]);
+    printf("}\n");
+    fflush(stdout);
+    return 0;
+}
+
+static int cmd_snap_pause(void)
+{
+    int fd = open_tether(O_RDONLY, "open");
+    if (fd < 0) {
+        return 1;
+    }
+    struct tether_autopsy_report rep;
+    memset(&rep, 0, sizeof rep);
+    int err = devctl(fd, TETHER_SNAP_PAUSE, &rep, sizeof rep, NULL);
+    (void)close(fd);
+    if (err != EOK) {
+        emit_error("snap_pause", err);
+        return 1;
+    }
+
+    printf("{\"t_mono_ns\":%" PRIu64 ",\"src\":\"tetherctl\",\"event\":\"snap_pause\","
+           "\"label\":\"QEMU/KVM nested in WSL2\",\"pause\":",
+           mono_ns());
+    print_autopsy_obj(&rep);
+    printf("}\n");
+    fflush(stdout);
+    return 0;
+}
+
+static int read_ktrace_region(int fd, uint32_t bar2_off, void *dst, size_t nbytes)
+{
+    if (bar2_off < TETHER_KTRACE_OFF_HDR) {
+        return EINVAL;
+    }
+    uint32_t rel_base = bar2_off - TETHER_KTRACE_OFF_HDR;
+    uint8_t *out = (uint8_t *)dst;
+    size_t done = 0u;
+    while (done < nbytes) {
+        struct tether_ktrace_chunk ch;
+        memset(&ch, 0, sizeof ch);
+        ch.rel_offset = rel_base + (uint32_t)done;
+        size_t rem = nbytes - done;
+        ch.req_bytes = (rem > TETHER_KTRACE_CHUNK_MAX) ? TETHER_KTRACE_CHUNK_MAX : (uint32_t)rem;
+        int err = devctl(fd, TETHER_READ_KTRACE_CHUNK, &ch, sizeof ch, NULL);
+        if (err != EOK) {
+            return err;
+        }
+        if (ch.got_bytes == 0u || ch.got_bytes > ch.req_bytes) {
+            return EIO;
+        }
+        memcpy(out + done, ch.data, ch.got_bytes);
+        done += ch.got_bytes;
+    }
+    return 0;
+}
+
+struct file_kev_sink {
+    FILE  *fp;
+    size_t bytes;
+};
+
+static int file_kev_write(void *ctx, const void *data, size_t len)
+{
+    struct file_kev_sink *s = (struct file_kev_sink *)ctx;
+    if (len == 0u) {
+        return 0;
+    }
+    if (fwrite(data, 1u, len, s->fp) != len) {
+        return -EIO;
+    }
+    s->bytes += len;
+    return 0;
+}
+
+static int cmd_dump_kev(int argc, char **argv)
+{
+    if (argc < 3 || argc > 4) {
+        usage(argv[0]);
+        return 2;
+    }
+    const char *out_path = argv[2];
+    const char *mode_arg = (argc == 4) ? argv[3] : "auto";
+    if (strcmp(mode_arg, "auto") != 0 &&
+        strcmp(mode_arg, "frozen") != 0 &&
+        strcmp(mode_arg, "active") != 0) {
+        usage(argv[0]);
+        return 2;
+    }
+
+    int fd = open_tether(O_RDONLY, "open");
+    if (fd < 0) {
+        return 1;
+    }
+
+    struct tether_ktrace_hdr hdr;
+    int err = read_ktrace_region(fd, TETHER_KTRACE_OFF_HDR, &hdr, sizeof hdr);
+    if (err != 0) {
+        (void)close(fd);
+        emit_error("dump_kev_hdr", err);
+        return 1;
+    }
+    if (!ktrace_hdr_validate(&hdr)) {
+        (void)close(fd);
+        emit_error("dump_kev_validate", EINVAL);
+        return 1;
+    }
+
+    uint32_t bank = 0u;
+    const char *source = "frozen";
+    if (strcmp(mode_arg, "frozen") == 0) {
+        if (!hdr.has_frozen_autopsy) {
+            (void)close(fd);
+            emit_error("dump_kev_no_frozen", ENOENT);
+            return 1;
+        }
+        bank = hdr.frozen_bank;
+        source = "frozen";
+    } else if (strcmp(mode_arg, "active") == 0) {
+        bank = hdr.active_bank;
+        source = "active";
+    } else {
+        if (hdr.has_frozen_autopsy) {
+            bank = hdr.frozen_bank;
+            source = "frozen";
+        } else {
+            bank = hdr.active_bank;
+            source = "active";
+        }
+    }
+
+    struct tether_ktrace_kevmeta *km = (struct tether_ktrace_kevmeta *)calloc(1u, sizeof(*km));
+    struct tether_ktrace_preamble *pre = (struct tether_ktrace_preamble *)calloc(1u, sizeof(*pre));
+    struct tether_qnx_tracebuf *bufs = (struct tether_qnx_tracebuf *)calloc(
+        TETHER_QNX_BUFS_PER_BANK, sizeof(*bufs));
+    if (km == NULL || pre == NULL || bufs == NULL) {
+        free(bufs);
+        free(pre);
+        free(km);
+        (void)close(fd);
+        emit_error("dump_kev_alloc", ENOMEM);
+        return 1;
+    }
+
+    err = read_ktrace_region(fd, TETHER_KTRACE_OFF_KEVMETA + bank * TETHER_KTRACE_KEVMETA_STRIDE,
+                             km, sizeof(*km));
+    if (err == 0) {
+        err = read_ktrace_region(fd,
+                                 TETHER_KTRACE_OFF_PREAMBLE + bank * TETHER_KTRACE_PREAMBLE_STRIDE,
+                                 pre, sizeof(*pre));
+    }
+    if (err == 0) {
+        err = read_ktrace_region(fd, tether_ktrace_bank_offset(bank),
+                                 bufs, TETHER_KTRACE_BANK_BYTES);
+    }
+    (void)close(fd);
+    if (err != 0) {
+        free(bufs);
+        free(pre);
+        free(km);
+        emit_error("dump_kev_read", err);
+        return 1;
+    }
+
+    FILE *fp = fopen(out_path, "wb");
+    if (fp == NULL) {
+        int ferr = errno;
+        free(bufs);
+        free(pre);
+        free(km);
+        emit_error("dump_kev_fopen", ferr);
+        return 1;
+    }
+
+    struct file_kev_sink sink = { .fp = fp, .bytes = 0u };
+    uint32_t bufs_sealed = 0u;
+    uint64_t evs_sealed = 0u;
+    int krc = ktrace_export_kev(km, pre, bufs, TETHER_QNX_BUFS_PER_BANK,
+                                file_kev_write, &sink, &bufs_sealed, &evs_sealed);
+    int close_rc = fclose(fp);
+    free(bufs);
+    free(pre);
+    free(km);
+
+    if (krc != 0) {
+        emit_error("dump_kev_export", -krc);
+        return 1;
+    }
+    if (close_rc != 0) {
+        emit_error("dump_kev_fclose", errno);
+        return 1;
+    }
+
+    printf("{\"t_mono_ns\":%" PRIu64 ",\"src\":\"tetherctl\",\"event\":\"dump_kev\","
+           "\"path\":",
+           mono_ns());
+    print_json_str(out_path);
+    printf(",\"bank\":%" PRIu32 ",\"source\":\"%s\",\"bytes\":%zu,"
+           "\"buffers\":%" PRIu32 ",\"events\":%" PRIu64 "}\n",
+           bank, source, sink.bytes, bufs_sealed, evs_sealed);
+    fflush(stdout);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2) {
@@ -436,6 +728,15 @@ int main(int argc, char **argv)
     }
     if (strcmp(cmd, "echo") == 0) {
         return cmd_echo(argc, argv);
+    }
+    if (strcmp(cmd, "autopsy") == 0 && argc == 2) {
+        return cmd_autopsy();
+    }
+    if (strcmp(cmd, "snap-pause") == 0 && argc == 2) {
+        return cmd_snap_pause();
+    }
+    if (strcmp(cmd, "dump-kev") == 0) {
+        return cmd_dump_kev(argc, argv);
     }
 
     usage(argv[0]);
