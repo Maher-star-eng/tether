@@ -580,6 +580,8 @@ static int ktrace_init_and_arm(dispatch_t *dpp, int coid, unsigned long prio)
 
     /* Cross-reset resurrection: 0-byte A/B flip froze bdec.frozen_bank; decode & publish autopsy! */
     if (bdec.run_watchdog_autopsy == 1u) {
+        /* Refresh BAR2 sync.guest_mono_ns for this new boot before emitting onto evring (CLOCK-01). */
+        (void)bridge_core_poll(&g_core);
         struct tether_autopsy_report wd_rep;
         int arc = ktrace_analyze_watchdog(
             khdr,

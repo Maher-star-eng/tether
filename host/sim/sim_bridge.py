@@ -41,6 +41,7 @@ import mujoco  # noqa: E402
 import abi  # noqa: E402
 import esc as esc_mod  # noqa: E402
 import hover_c  # noqa: E402
+import ktrace as ktrace_mod  # noqa: E402
 import plant as plant_mod  # noqa: E402
 import qmp_watch  # noqa: E402
 import run_hover  # noqa: E402
@@ -140,6 +141,7 @@ class SimBridge:
         esc_arm_gap_ns: int | None = None,
         esc_stale_ms: float = DEFAULT_ESC_STALE_MS,
         step_trace_path: str | Path | None = None,
+        blackbox_kev_path: str | Path | None = None,
     ) -> None:
         if fake_wdt_ms < 0.0:
             raise ValueError(f"fake_wdt_ms must be >= 0, got {fake_wdt_ms}")
@@ -199,6 +201,12 @@ class SimBridge:
         self._safe_engaged_entry: int = 0
         self._step_trace_path: Path | None = None if step_trace_path is None else Path(step_trace_path)
         self._trace: array[int] | None = array("q") if step_trace_path is not None else None
+        self._blackbox_kev_path: Path | None = (
+            None if blackbox_kev_path is None else Path(blackbox_kev_path)
+        )
+        self._blackbox_captures: int = 0
+        if qmp is not None:
+            ktrace_mod.warm_fastpath()
 
         if esc is None:
             esc_stale_ns: int | None = (
@@ -425,6 +433,37 @@ class SimBridge:
                         tier=3,
                         sim_time_ns=sim_ns,
                     )
+                    self._capture_blackbox_on_watchdog(sim_ns, rec.get("fault_id"))
+
+    def _capture_blackbox_on_watchdog(self, sim_ns: int, fault_id: Any) -> None:
+        kev_out: Path | None = None
+        if self._blackbox_kev_path is not None:
+            if self._blackbox_captures == 0:
+                kev_out = self._blackbox_kev_path
+            else:
+                kev_out = self._blackbox_kev_path.with_name(
+                    f"{self._blackbox_kev_path.stem}-{self._blackbox_captures + 1}"
+                    f"{self._blackbox_kev_path.suffix}"
+                )
+        try:
+            bb = ktrace_mod.extract_on_qmp_watchdog(self.bridge._buf, kev_out)
+        except (OSError, ValueError, struct.error):
+            return
+        if bb is None:
+            return
+        self._blackbox_captures += 1
+        self._record_event(
+            {
+                "t_mono_ns": clock_ns(),
+                "sim_time_ns": sim_ns,
+                "src": "sim-bridge",
+                "event": "HOST_BLACKBOX_AUTOPSY",
+                "fault_id": fault_id,
+                "tier": 3,
+                "label": "QEMU/KVM nested in WSL2",
+                **bb,
+            }
+        )
 
     def _drain_evring(self, sim_ns: int) -> None:
         ev_read = self.bridge.read_events()
@@ -915,6 +954,12 @@ def main(argv: list[str] | None = None) -> int:
         help="write one row per 1 ms host step (host/sim time, command seq/heartbeat, fresh/missed, "
         "stale) to PATH when the run ends; off by default (see STEP_TRACE_COLUMNS)",
     )
+    parser.add_argument(
+        "--blackbox-kev",
+        metavar="PATH",
+        help="when devp-ivshmem -T is active, write the < 5 ms QMP WATCHDOG .kev capture to PATH "
+        "(defaults to watchdog-bite.kev next to --log)",
+    )
     args = parser.parse_args(argv)
     esc_stale_ms = validate_esc_stale_ms(args.esc_stale_ms)
 
@@ -969,6 +1014,12 @@ def main(argv: list[str] | None = None) -> int:
         else:
             arm_gap_ns = 3 * cmd_period_ns
 
+        effective_kev_path: Path | None = None
+        if args.blackbox_kev:
+            effective_kev_path = Path(args.blackbox_kev)
+        elif effective_log_path is not None:
+            effective_kev_path = effective_log_path.parent / "watchdog-bite.kev"
+
         sb = SimBridge(
             plant=plant,
             bridge=br,
@@ -984,6 +1035,7 @@ def main(argv: list[str] | None = None) -> int:
             esc_arm_gap_ns=arm_gap_ns,
             esc_stale_ms=esc_stale_ms,
             step_trace_path=args.step_trace,
+            blackbox_kev_path=effective_kev_path,
         )
 
         # Publish initial state before any guest or dashboard starts so frame 1 is ready.

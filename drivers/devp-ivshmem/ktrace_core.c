@@ -121,9 +121,12 @@ static void extract_basename(const char *src, char out[TETHER_KTRACE_NAME_LEN])
         }
     }
     size_t i = 0u;
-    while (i + 1u < TETHER_KTRACE_NAME_LEN && base[i] != '\0' && base[i] != ' ' && base[i] != '\n') {
-        out[i] = base[i];
-        i++;
+    for (const unsigned char *p = (const unsigned char *)base;
+         *p != '\0' && *p != ' ' && *p != '\n' && *p != '\r' && i + 1u < TETHER_KTRACE_NAME_LEN;
+         p++) {
+        if (*p >= 0x21u && *p <= 0x7eu && *p != '"' && *p != '\\') {
+            out[i++] = (char)*p;
+        }
     }
     out[i] = '\0';
 }
@@ -572,12 +575,12 @@ struct buf_order_entry {
 
 static int seq_comes_before(const struct buf_order_entry *a, const struct buf_order_entry *b)
 {
+    if (a->first_tsc != b->first_tsc) {
+        return a->first_tsc < b->first_tsc;
+    }
     int32_t diff = (int32_t)(a->seq - b->seq);
     if (diff != 0) {
         return diff < 0;
-    }
-    if (a->first_tsc != b->first_tsc) {
-        return a->first_tsc < b->first_tsc;
     }
     return a->cpu < b->cpu;
 }
@@ -671,6 +674,13 @@ int ktrace_export_kev(const struct tether_ktrace_kevmeta *km,
     uint64_t total_evs = 0u;
 
     /* Emit deduplicated boot-preamble buffers first (preserves boot PROCCREATE_NAME across wraps). */
+    uint64_t earliest_tsc = 0u;
+    for (uint32_t i = 0u; i < n_bank; i++) {
+        if (earliest_tsc == 0u || order[i].first_tsc < earliest_tsc) {
+            earliest_tsc = order[i].first_tsc;
+        }
+    }
+
     if (preamble != NULL && preamble->magic == TETHER_KTRACE_PREAMBLE_MAGIC && preamble->valid == 1u) {
         uint32_t nb = preamble->num_boot_bufs;
         if (nb > TETHER_KTRACE_PREAMBLE_BUFS) {
@@ -681,6 +691,9 @@ int ktrace_export_kev(const struct tether_ktrace_kevmeta *km,
             uint32_t nev = ktrace_seal_tracebuf(&preamble->boot_bufs[b], sealed, &binfo);
             if (nev == 0u) {
                 continue;
+            }
+            if (earliest_tsc == 0u || binfo.first_tsc < earliest_tsc) {
+                earliest_tsc = binfo.first_tsc;
             }
             int dup = 0;
             for (uint32_t j = 0u; j < n_bank; j++) {
@@ -702,6 +715,92 @@ int ktrace_export_kev(const struct tether_ktrace_kevmeta *km,
             }
             total_bufs++;
             total_evs += (uint64_t)nev;
+        }
+
+        /*
+         * Synthesize one compact PROCCREATE_NAME directory buffer from the live BAR2 PID roster
+         * (populated via /proc/<pid>/exefile + PROCMGR_EVENT_PROCESS_CREATE) so traceprinter and
+         * QNX System Profiler resolve post-boot daemons (kicker, flightctl, ham) across arbitrary
+         * 1.0 MiB ring wraps.
+         */
+        uint32_t d_idx = 0u;
+        uint32_t d_lsb = (uint32_t)(earliest_tsc & 0xffffffffu);
+        uint32_t d_msb = (uint32_t)(earliest_tsc >> 32);
+        sealed[d_idx].header = TETHER_QNX_STRUCT_S | (TETHER_QNX_CLASS_CONTROL << 10) |
+                               TETHER_QNX_CONTROL_TIME;
+        sealed[d_idx].data[0] = d_lsb;
+        sealed[d_idx].data[1] = d_msb;
+        sealed[d_idx].data[2] = 0u;
+        d_idx++;
+
+        sealed[d_idx].header = TETHER_QNX_STRUCT_S | (TETHER_QNX_CLASS_CONTROL << 10) |
+                               TETHER_QNX_CONTROL_BUFFER;
+        sealed[d_idx].data[0] = d_lsb;
+        sealed[d_idx].data[1] = 0u;
+        sealed[d_idx].data[2] = 0u;
+        d_idx++;
+
+        uint32_t emitted_pids = 0u;
+        for (uint32_t p = 0u; p < TETHER_KTRACE_PID_MAX; p++) {
+            int32_t pid = preamble->pids[p].pid;
+            if (pid <= 1 || preamble->pids[p].name[0] == '\0') {
+                continue;
+            }
+            char clean[TETHER_KTRACE_NAME_LEN];
+            extract_basename(preamble->pids[p].name, clean);
+            if (clean[0] == '\0') {
+                continue;
+            }
+            size_t slen = strlen(clean) + 1u;
+            uint32_t nchunks = (uint32_t)((slen + 7u) / 8u);
+            if (nchunks == 0u) {
+                nchunks = 1u;
+            }
+            if (d_idx + 1u + nchunks + 1u > TETHER_QNX_TRACELEMENTS) {
+                break;
+            }
+            uint8_t padded[32];
+            memset(padded, 0, sizeof padded);
+            memcpy(padded, clean, slen);
+
+            sealed[d_idx].header = TETHER_QNX_STRUCT_CB | (TETHER_QNX_CLASS_PR_TH << 10) |
+                                   TETHER_QNX_PR_CREATE_NAME;
+            sealed[d_idx].data[0] = d_lsb;
+            sealed[d_idx].data[1] = (uint32_t)(preamble->pids[p].ppid > 0 ? preamble->pids[p].ppid : 1);
+            sealed[d_idx].data[2] = (uint32_t)pid;
+            d_idx++;
+
+            for (uint32_t ck = 0u; ck < nchunks; ck++) {
+                uint32_t st_bits = (ck + 1u == nchunks) ? TETHER_QNX_STRUCT_CE : TETHER_QNX_STRUCT_CC;
+                uint32_t w0 = 0u;
+                uint32_t w1 = 0u;
+                memcpy(&w0, padded + ck * 8u, 4u);
+                memcpy(&w1, padded + ck * 8u + 4u, 4u);
+                sealed[d_idx].header = st_bits | (TETHER_QNX_CLASS_PR_TH << 10) |
+                                       TETHER_QNX_PR_CREATE_NAME;
+                sealed[d_idx].data[0] = d_lsb;
+                sealed[d_idx].data[1] = w0;
+                sealed[d_idx].data[2] = w1;
+                d_idx++;
+            }
+            emitted_pids++;
+        }
+
+        if (emitted_pids > 0u) {
+            sealed[d_idx].header = TETHER_QNX_STRUCT_S | (TETHER_QNX_CLASS_CONTROL << 10) |
+                                   TETHER_QNX_CONTROL_BUFFER_END;
+            sealed[d_idx].data[0] = d_lsb;
+            sealed[d_idx].data[1] = TETHER_QNX_TRACECOOKIE;
+            sealed[d_idx].data[2] = TETHER_QNX_TRACECOOKIE;
+            d_idx++;
+            sealed[1].data[2] = d_idx;
+
+            rc = write_fn(write_ctx, sealed, (size_t)d_idx * sizeof(struct tether_qnx_traceevent));
+            if (rc != 0) {
+                return rc;
+            }
+            total_bufs++;
+            total_evs += (uint64_t)d_idx;
         }
     }
 
@@ -787,14 +886,8 @@ static int is_kicker_name(const char *name)
 
 static int is_idle_thread(const struct tether_ktrace_pid_entry *pids, int32_t pid, uint32_t prio)
 {
-    if (prio == 0u) {
-        return 1;
-    }
-    if (pid == 1 && prio <= 1u) {
-        return 1;
-    }
-    const char *nm = ktrace_pid_lookup(pids, pid);
-    if (nm != NULL && strcmp(nm, "procnto-smp-instr") == 0 && prio == 0u) {
+    (void)pids;
+    if (pid <= 1 || prio == 0u) {
         return 1;
     }
     return 0;
@@ -1072,7 +1165,8 @@ static void walk_sealed_events(const struct tether_qnx_traceevent *evs, uint32_t
             cb_words[1] = evs[i].data[2];
             cb_nwords = 2u;
         } else if (in_cb && (st == TETHER_QNX_STRUCT_CC || st == TETHER_QNX_STRUCT_CE)) {
-            for (unsigned k = 0u; k < 3u && cb_nwords < KTRACE_COMBINE_MAX_WORDS; k++) {
+            /* In QNX 8.0 traceevent_t, data[0] is ALWAYS timestamp LSB; payload is data[1..2]. */
+            for (unsigned k = 1u; k < 3u && cb_nwords < KTRACE_COMBINE_MAX_WORDS; k++) {
                 cb_words[cb_nwords++] = evs[i].data[k];
             }
             if (st == TETHER_QNX_STRUCT_CE) {
@@ -1206,6 +1300,7 @@ int ktrace_analyze_watchdog(const struct tether_ktrace_hdr *hdr,
     uint64_t win_cycles = (max_tsc > fx.win_start_tsc) ? (max_tsc - fx.win_start_tsc) : 1u;
     int hog_idx = -1;
     uint64_t hog_total_cyc = 0u;
+    uint64_t hog_self_cyc = 0u;
     int starved_idx = -1;
     uint64_t starved_wait_cyc = 0u;
 
@@ -1238,8 +1333,12 @@ int ktrace_analyze_watchdog(const struct tether_ktrace_hdr *hdr,
                 }
             }
         }
-        if (proc_cyc > hog_total_cyc || (proc_cyc == hog_total_cyc && sum_cyc > 0u && hog_idx < 0)) {
+        if (proc_cyc > hog_total_cyc ||
+            (proc_cyc == hog_total_cyc && proc_cyc > 0u &&
+             (hog_idx < 0 || sum_cyc > hog_self_cyc ||
+              (sum_cyc == hog_self_cyc && tt->prio > fx.threads[hog_idx].prio)))) {
             hog_total_cyc = proc_cyc;
+            hog_self_cyc = sum_cyc;
             hog_idx = (int)i;
         }
     }
@@ -1531,7 +1630,7 @@ int ktrace_analyze_pause(const struct tether_ktrace_hdr *hdr,
                     if (st == TETHER_QNX_STRUCT_CB && i + 1u < nev &&
                         (KTRACE_EV_STRUCT(sealed[i + 1u].header) == TETHER_QNX_STRUCT_CC ||
                          KTRACE_EV_STRUCT(sealed[i + 1u].header) == TETHER_QNX_STRUCT_CE)) {
-                        rprio = sealed[i + 1u].data[0];
+                        rprio = sealed[i + 1u].data[1];
                     }
                     if (rprio >= preempt_prio && rpid > 1) {
                         preempt_pid = rpid;

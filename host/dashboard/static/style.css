@@ -330,9 +330,29 @@ body {
 
 .col-right {
   min-height: 0;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1.35fr) minmax(0, 0.65fr);
+  display: flex;
+  flex-direction: column;
   gap: 8px;
+}
+
+.col-right > .feed-panel {
+  flex: 1.35 1 0;
+}
+
+.col-right > .guest-events-panel {
+  flex: 0.65 1 0;
+}
+
+.blackbox-panel {
+  flex: 0 0 auto;
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+.blackbox-grid {
+  padding: 7px 11px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 10px;
 }
 
 /* ---- Panels ---- */

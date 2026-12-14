@@ -70,9 +70,9 @@ static uint32_t put_th_wide(struct tether_qnx_tracebuf *tb, uint32_t idx,
     idx++;
 
     tb->data[idx].header = mk_hdr(TETHER_QNX_STRUCT_CE, cpu, TETHER_QNX_CLASS_PR_TH, state);
-    tb->data[idx].data[0] = prio;
-    tb->data[idx].data[1] = policy;
-    tb->data[idx].data[2] = 0u;
+    tb->data[idx].data[0] = (uint32_t)(tsc & 0xffffffffu);
+    tb->data[idx].data[1] = prio;
+    tb->data[idx].data[2] = policy;
     idx++;
     return idx;
 }
@@ -88,21 +88,28 @@ static uint32_t put_proc_name(struct tether_qnx_tracebuf *tb, uint32_t idx,
         len = sizeof(words);
     }
     memcpy(words, path, len);
+    uint32_t lsb = (uint32_t)(tsc & 0xffffffffu);
 
     tb->data[idx].header = mk_hdr(TETHER_QNX_STRUCT_CB, cpu, TETHER_QNX_CLASS_PR_TH, TETHER_QNX_PR_CREATE_NAME);
-    tb->data[idx].data[0] = (uint32_t)(tsc & 0xffffffffu);
+    tb->data[idx].data[0] = lsb;
     tb->data[idx].data[1] = (uint32_t)ppid;
     tb->data[idx].data[2] = (uint32_t)pid;
     idx++;
 
     tb->data[idx].header = mk_hdr(TETHER_QNX_STRUCT_CC, cpu, TETHER_QNX_CLASS_PR_TH, TETHER_QNX_PR_CREATE_NAME);
-    tb->data[idx].data[0] = words[0];
-    tb->data[idx].data[1] = words[1];
-    tb->data[idx].data[2] = words[2];
+    tb->data[idx].data[0] = lsb;
+    tb->data[idx].data[1] = words[0];
+    tb->data[idx].data[2] = words[1];
+    idx++;
+
+    tb->data[idx].header = mk_hdr(TETHER_QNX_STRUCT_CC, cpu, TETHER_QNX_CLASS_PR_TH, TETHER_QNX_PR_CREATE_NAME);
+    tb->data[idx].data[0] = lsb;
+    tb->data[idx].data[1] = words[2];
+    tb->data[idx].data[2] = words[3];
     idx++;
 
     tb->data[idx].header = mk_hdr(TETHER_QNX_STRUCT_CE, cpu, TETHER_QNX_CLASS_PR_TH, TETHER_QNX_PR_CREATE_NAME);
-    tb->data[idx].data[0] = words[3];
+    tb->data[idx].data[0] = lsb;
     tb->data[idx].data[1] = words[4];
     tb->data[idx].data[2] = words[5];
     idx++;
@@ -453,9 +460,9 @@ static void test_forensic_modes(void)
     bank[0].data[i0].data[2] = 200u; /* target_pid = kicker */
     i0++;
     bank[0].data[i0].header = mk_hdr(TETHER_QNX_STRUCT_CE, 0u, TETHER_QNX_CLASS_KERCALL, TETHER_QNX_KER_SIGNAL_KILL);
-    bank[0].data[i0].data[0] = 0u;   /* tid */
-    bank[0].data[i0].data[1] = 9u;   /* SIGKILL */
-    bank[0].data[i0].data[2] = 0u;
+    bank[0].data[i0].data[0] = (uint32_t)((t0 + MS_CYC(10)) & 0xffffffffu);
+    bank[0].data[i0].data[1] = 0u;   /* tid */
+    bank[0].data[i0].data[2] = 9u;   /* SIGKILL */
     i0++;
     /* Simulate 505 frames (1,010 ms) of 500 Hz flightctl across 20 buffers in the 1.0 MiB bank! */
     for (uint32_t b = 1u; b <= 20u; b++) {

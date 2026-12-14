@@ -646,6 +646,38 @@ class TestDashboard(unittest.TestCase):
             finally:
                 hub.stop()
 
+    def test_9_blackbox_autopsy_derived_state(self) -> None:
+        tracker = dashboard.EventStateTracker()
+        self.assertIsNone(tracker.snapshot_derived()["blackbox"])
+        tracker.apply(
+            {
+                "sim_time_ns": 42_000_000_000,
+                "src": "sim-bridge",
+                "event": "HOST_BLACKBOX_AUTOPSY",
+                "bank": 0,
+                "verdict": "VCPU_STARVATION",
+                "culprit": "seu-inject",
+                "culprit_pid": 412,
+                "culprit_prio": 255,
+                "hog_pm": [998, 997],
+                "victim": "kicker",
+                "starved_ms": 996.4,
+                "buffers": 64,
+                "events": 58412,
+                "extract_ms_host": 0.92,
+                "kev_file": "watchdog-bite.kev",
+            }
+        )
+        bb = tracker.snapshot_derived()["blackbox"]
+        self.assertIsNotNone(bb)
+        assert bb is not None
+        self.assertEqual(bb["source"], "host-qmp")
+        self.assertEqual(bb["verdict"], "VCPU_STARVATION")
+        self.assertEqual(bb["culprit"], "seu-inject")
+        self.assertEqual(bb["culprit_prio"], 255)
+        self.assertEqual(bb["events"], 58412)
+        self.assertAlmostEqual(bb["extract_ms_host"], 0.92, places=2)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

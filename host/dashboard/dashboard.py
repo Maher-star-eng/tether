@@ -290,6 +290,7 @@ class EventStateTracker:
         self.mode_history: deque[dict[str, Any]] = deque(maxlen=256)
         self.guest_events: deque[dict[str, Any]] = deque(maxlen=MAX_GUEST_EVENTS)
         self.ai: dict[str, Any] | None = None
+        self.blackbox: dict[str, Any] | None = None
 
         self._last_fresh_sim_ns: int | None = None
         self._pending_trigger: dict[str, Any] | None = None
@@ -333,6 +334,30 @@ class EventStateTracker:
 
         if ev.get("via") == "evring":
             self.guest_events.append(dict(ev))
+
+        if ev_name in ("HOST_BLACKBOX_AUTOPSY", "WATCHDOG_AUTOPSY", "PAUSE_AUTOPSY"):
+            self.blackbox = {
+                "event": ev_name,
+                "source": "host-qmp" if ev_name == "HOST_BLACKBOX_AUTOPSY" else "qnx-guest",
+                "verdict": str(ev.get("verdict", "UNKNOWN")),
+                "bank": ev.get("bank"),
+                "culprit": str(ev.get("culprit", "none")),
+                "culprit_pid": ev.get("culprit_pid"),
+                "culprit_prio": ev.get("culprit_prio"),
+                "hog_pm": ev.get("hog_pm"),
+                "victim": str(ev.get("victim", "none")),
+                "starved_ms": ev.get("starved_ms"),
+                "kill_to_bite_ms": ev.get("kill_to_bite_ms"),
+                "respawns": ev.get("respawns"),
+                "max_gap_ms": ev.get("max_gap_ms"),
+                "events_in_gap": ev.get("events_in_gap"),
+                "scan_us": ev.get("scan_us"),
+                "extract_ms_host": ev.get("extract_ms_host"),
+                "buffers": ev.get("buffers"),
+                "events": ev.get("events"),
+                "kev_file": ev.get("kev_file"),
+                "sim_time_s": None if sim_ns is None else round(sim_ns / 1e9, 3),
+            }
 
         if ev.get("last_fresh_sim_ns") is not None:
             self._last_fresh_sim_ns = int(ev["last_fresh_sim_ns"])
@@ -495,6 +520,7 @@ class EventStateTracker:
             "mode_history": list(self.mode_history),
             "guest_events": list(self.guest_events),
             "ai": None if self.ai is None else dict(self.ai),
+            "blackbox": None if self.blackbox is None else dict(self.blackbox),
         }
 
 

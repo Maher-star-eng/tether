@@ -68,6 +68,7 @@
       label: "MuJoCo sim on host",
       last_fault: null,
       last_reset: null,
+      blackbox: null,
       mode_history: [],
     },
     lastStats: null,
@@ -132,6 +133,12 @@
     fltVz: document.getElementById("flt-vz"),
     fltTilt: document.getElementById("flt-tilt"),
     fltCrashed: document.getElementById("flt-crashed"),
+
+    bbPanel: document.getElementById("blackbox-panel"),
+    bbSub: document.getElementById("bb-sub"),
+    bbVerdictBadge: document.getElementById("bb-verdict-badge"),
+    bbCulprit: document.getElementById("bb-culprit"),
+    bbEvidence: document.getElementById("bb-evidence"),
 
     feedMeta: document.getElementById("feed-meta"),
     feedTbody: document.getElementById("feed-tbody"),
@@ -331,6 +338,34 @@
         fault_id: ev.fault_id != null ? ev.fault_id : null,
         data: copy,
       };
+    } else if (
+      evName === "HOST_BLACKBOX_AUTOPSY" ||
+      evName === "WATCHDOG_AUTOPSY" ||
+      evName === "PAUSE_AUTOPSY"
+    ) {
+      const simNs = ev.sim_time_ns != null ? Number(ev.sim_time_ns) : null;
+      state.derived.blackbox = {
+        event: evName,
+        source: evName === "HOST_BLACKBOX_AUTOPSY" ? "host-qmp" : "qnx-guest",
+        verdict: String(ev.verdict || "UNKNOWN"),
+        bank: ev.bank,
+        culprit: String(ev.culprit || "none"),
+        culprit_pid: ev.culprit_pid,
+        culprit_prio: ev.culprit_prio,
+        hog_pm: ev.hog_pm,
+        victim: String(ev.victim || "none"),
+        starved_ms: ev.starved_ms,
+        kill_to_bite_ms: ev.kill_to_bite_ms,
+        respawns: ev.respawns,
+        max_gap_ms: ev.max_gap_ms,
+        events_in_gap: ev.events_in_gap,
+        scan_us: ev.scan_us,
+        extract_ms_host: ev.extract_ms_host,
+        buffers: ev.buffers,
+        events: ev.events,
+        kev_file: ev.kev_file,
+        sim_time_s: simNs == null ? null : simNs / 1e9,
+      };
     }
 
     recordMarkerIfNeeded(ev);
@@ -434,6 +469,12 @@
     }
     if (name === "TRIGGER_IGNORED") {
       return `in ${ev.mode || "?"} (${ev.reason || "trigger"})`;
+    }
+    if (name === "HOST_BLACKBOX_AUTOPSY" || name === "WATCHDOG_AUTOPSY" || name === "PAUSE_AUTOPSY") {
+      const v = ev.verdict || "AUTOPSY";
+      const c = ev.culprit && ev.culprit !== "none" ? `culprit=${ev.culprit}` : "";
+      const e = ev.events != null ? `${ev.events} evs` : "";
+      return [v, c, e].filter(Boolean).join(" · ");
     }
     if (name === "HOST_LAG") {
       return ev.lag_ms != null ? `lag=${Number(ev.lag_ms).toFixed(1)}ms` : "host pacing overrun";
@@ -636,6 +677,51 @@
       el.fltTilt.textContent = "—";
       el.fltCrashed.className = "fault-v";
       el.fltCrashed.textContent = "—";
+    }
+
+    // 5b. Ring-0 BlackBox autopsy card (shown only when devp-ivshmem -T produces an autopsy)
+    if (el.bbPanel) {
+      const bb = d.blackbox;
+      el.bbPanel.classList.toggle("hidden", !bb);
+      if (bb) {
+        const bankLbl = bb.bank === 1 ? "BANK B" : "BANK A";
+        const srcLbl = bb.source === "host-qmp"
+          ? `host QMP (${bb.extract_ms_host != null ? `${Number(bb.extract_ms_host).toFixed(2)} ms` : "<5 ms"})`
+          : "QNX guest";
+        el.bbSub.textContent = `${srcLbl} · ${bankLbl}`;
+        el.bbVerdictBadge.textContent = String(bb.verdict || "AUTOPSY");
+        el.bbVerdictBadge.className = `tier-pill ${bb.event === "PAUSE_AUTOPSY" ? "tier-2" : "tier-3"}`;
+
+        if (bb.verdict === "HYPERVISOR_VCPU_STEAL") {
+          el.bbCulprit.textContent = `0 guest events across ${Number(bb.max_gap_ms || 0).toFixed(2)} ms`;
+        } else if (bb.culprit && bb.culprit !== "none") {
+          const prioTxt = bb.culprit_prio ? ` prio=${bb.culprit_prio}` : "";
+          const pidTxt = bb.culprit_pid ? ` pid=${bb.culprit_pid}` : "";
+          el.bbCulprit.textContent = `${bb.culprit} (${(pidTxt + prioTxt).trim()})`;
+        } else {
+          el.bbCulprit.textContent = String(bb.verdict || "—");
+        }
+
+        const evParts = [];
+        if (Array.isArray(bb.hog_pm) && (bb.hog_pm[0] > 0 || bb.hog_pm[1] > 0)) {
+          evParts.push(`hog ${bb.hog_pm[0]}/${bb.hog_pm[1]}‰`);
+        }
+        if (bb.starved_ms != null && Number(bb.starved_ms) > 0) {
+          evParts.push(`${bb.victim || "kicker"} starved ${Number(bb.starved_ms).toFixed(0)}ms`);
+        }
+        if (bb.kill_to_bite_ms != null && Number(bb.kill_to_bite_ms) > 0) {
+          evParts.push(`kill->bite ${Number(bb.kill_to_bite_ms).toFixed(0)}ms`);
+        }
+        if (bb.respawns != null && Number(bb.respawns) > 0) {
+          evParts.push(`${bb.respawns} respawns`);
+        }
+        if (bb.events != null) {
+          evParts.push(`${bb.events} Ring-0 evs`);
+        } else if (bb.scan_us != null) {
+          evParts.push(`scan ${Number(bb.scan_us).toFixed(1)} µs`);
+        }
+        el.bbEvidence.textContent = evParts.join(" · ") || "Ring-0 BAR2 trace";
+      }
     }
 
     // 6. Event feed table (newest first, last 50, STATS excluded)
