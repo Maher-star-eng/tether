@@ -14,6 +14,15 @@ import run_blackbox_qemu as bb  # noqa: E402
 
 
 class BlackBoxRunnerRuleTests(unittest.TestCase):
+    def test_parse_jsonl_event_handles_nested_autopsy_json(self) -> None:
+        sample = (
+            '# ./tetherctl autopsy\n'
+            '{"t_mono_ns":1,"src":"tetherctl","event":"autopsy",'
+            '"watchdog":{"verdict":"VCPU_STARVATION","culprit_name":"seu-inject"},"pause":null}\n'
+        )
+        got = bb.parse_jsonl_event(sample, "tetherctl", "autopsy")
+        self.assertEqual(got["watchdog"]["verdict"], "VCPU_STARVATION")
+
     def test_traceprinter_check_passes_clean_and_catches_errors_or_missing_names(self) -> None:
         fake_stdout = "\n".join(
             ["TRACEPRINTER version 1.02", "name:seu-inject", "name:kicker", "name:flightctl"]

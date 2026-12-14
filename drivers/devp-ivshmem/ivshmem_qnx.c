@@ -475,7 +475,7 @@ static int ktrace_run_pause_snap(uint64_t trigger_late_ns, int emit_event,
     uint64_t t0 = qnx_mono_ns(NULL);
     struct tether_autopsy_report rep;
     int rc = ktrace_analyze_pause(khdr, pre, bank, TETHER_QNX_BUFS_PER_BANK, g_active_bank,
-                                  trigger_late_ns, KTRACE_PAUSE_WINDOW_NS, 2u, t0, &rep);
+                                  trigger_late_ns, KTRACE_PAUSE_WINDOW_NS, 1u, t0, &rep);
     if (rc != 0) {
         return rc;
     }

@@ -72,6 +72,24 @@ SCENARIO_TITLES = {
 # -------------------------------------------------------------------------------------------------
 # Pure check helpers (unit-tested without QEMU or QNX SDP)
 # -------------------------------------------------------------------------------------------------
+def parse_jsonl_event(text: str, src: str, event_name: str) -> Record:
+    """Parse the last JSONL object matching (src, event_name), supporting nested dicts."""
+    found: Record = {}
+    for raw_line in text.splitlines():
+        s = raw_line.strip()
+        idx = s.find("{")
+        if idx < 0:
+            continue
+        s = s[idx:]
+        try:
+            obj = json.loads(s)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(obj, dict) and obj.get("src") == src and obj.get("event") == event_name:
+            found = obj
+    return found
+
+
 def check_traceprinter_result(
     returncode: int,
     stdout_text: str,
@@ -381,7 +399,7 @@ class BlackBoxSuite(kh.Kh):
 
     def run_tetherctl_json(self, subcmd: str, event_name: str) -> tuple[Record, str, int]:
         out, rc = self.sh(f"./tetherctl {subcmd}")
-        return last_event(out, "tetherctl", event_name), out, rc
+        return parse_jsonl_event(out, "tetherctl", event_name), out, rc
 
     def count_driver_threads(self) -> tuple[int, str]:
         pids = self.pid_of("devp-ivshmem")
