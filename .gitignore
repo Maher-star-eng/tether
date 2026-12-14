@@ -34,6 +34,8 @@ drivers/wdt-i6300esb/test/test_wdt_core
 tools/wdtctl/wdtctl
 drivers/devp-ivshmem/devp-ivshmem
 drivers/devp-ivshmem/test/test_bridge_core
+drivers/devp-ivshmem/test/test_ktrace_core
+drivers/devp-ivshmem/test/test_ktrace_core.exe
 tools/tetherctl/tetherctl
 apps/flightctl/flightctl
 apps/flightctl/test/test_flightctl_core
