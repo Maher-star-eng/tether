@@ -1238,6 +1238,10 @@ int ktrace_analyze_watchdog(const struct tether_ktrace_hdr *hdr,
             if (preamble->pids[i].pid > 0 && preamble->pids[i].name[0] != '\0') {
                 ktrace_pid_upsert(fx.pids, &fx.pid_count, preamble->pids[i].pid,
                                   preamble->pids[i].ppid, preamble->pids[i].name);
+                const char *nm = ktrace_pid_lookup(fx.pids, preamble->pids[i].pid);
+                if (is_flightctl_name(nm)) {
+                    record_flightctl_pid(&fx, preamble->pids[i].pid);
+                }
             }
         }
     } else {
@@ -1245,6 +1249,10 @@ int ktrace_analyze_watchdog(const struct tether_ktrace_hdr *hdr,
             if (hdr->pids[i].pid > 0 && hdr->pids[i].name[0] != '\0') {
                 ktrace_pid_upsert(fx.pids, &fx.pid_count, hdr->pids[i].pid,
                                   hdr->pids[i].ppid, hdr->pids[i].name);
+                const char *nm = ktrace_pid_lookup(fx.pids, hdr->pids[i].pid);
+                if (is_flightctl_name(nm)) {
+                    record_flightctl_pid(&fx, hdr->pids[i].pid);
+                }
             }
         }
     }
@@ -1532,20 +1540,30 @@ int ktrace_analyze_pause(const struct tether_ktrace_hdr *hdr,
         }
     }
 
-    struct tether_qnx_traceevent sealed[TETHER_QNX_TRACELEMENTS];
+    struct tether_qnx_traceevent sealed_cache[4][TETHER_QNX_TRACELEMENTS];
+    struct tether_qnx_traceevent fallback_sealed[TETHER_QNX_TRACELEMENTS];
     uint64_t global_max_tsc = 0u;
     uint64_t global_min_tsc = UINT64_MAX;
     uint32_t total_bufs = 0u;
     uint64_t total_evs = 0u;
 
-    /* First pass over selected tail buffers (~2-4 buffers total) to find global_max_tsc. */
+    /* Single-seal pass over selected tail buffers (~2-4 buffers total). */
     struct ktrace_buf_info sel_info[TETHER_KTRACE_MAX_CPUS][4];
     uint32_t sel_nev[TETHER_KTRACE_MAX_CPUS][4];
+    int32_t  sel_slot[TETHER_KTRACE_MAX_CPUS][4];
     memset(sel_nev, 0, sizeof sel_nev);
+    uint32_t cache_used = 0u;
 
     for (uint32_t c = 0u; c < report_out->num_cpus; c++) {
         for (uint32_t k = 0u; k < top_cnt[c]; k++) {
-            uint32_t nev = ktrace_seal_tracebuf(&bank_bufs[top_idx[c][k]], sealed, &sel_info[c][k]);
+            struct tether_qnx_traceevent *dst = fallback_sealed;
+            sel_slot[c][k] = -1;
+            if (cache_used < 4u) {
+                dst = sealed_cache[cache_used];
+                sel_slot[c][k] = (int32_t)cache_used;
+                cache_used++;
+            }
+            uint32_t nev = ktrace_seal_tracebuf(&bank_bufs[top_idx[c][k]], dst, &sel_info[c][k]);
             sel_nev[c][k] = nev;
             if (nev > 0u) {
                 total_bufs++;
@@ -1579,11 +1597,17 @@ int ktrace_analyze_pause(const struct tether_ktrace_hdr *hdr,
         int have_prev = 0;
         uint64_t prev_tsc = 0u;
         for (uint32_t k = 0u; k < top_cnt[c]; k++) {
-            if (sel_nev[c][k] == 0u) {
+            uint32_t nev = sel_nev[c][k];
+            if (nev == 0u) {
                 continue;
             }
-            struct ktrace_buf_info tmp_info;
-            uint32_t nev = ktrace_seal_tracebuf(&bank_bufs[top_idx[c][k]], sealed, &tmp_info);
+            const struct tether_qnx_traceevent *sealed = fallback_sealed;
+            if (sel_slot[c][k] >= 0) {
+                sealed = sealed_cache[sel_slot[c][k]];
+            } else {
+                struct ktrace_buf_info tmp_info;
+                nev = ktrace_seal_tracebuf(&bank_bufs[top_idx[c][k]], fallback_sealed, &tmp_info);
+            }
             uint64_t msb = 0u;
             for (uint32_t i = 0u; i < nev; i++) {
                 uint32_t h = sealed[i].header;

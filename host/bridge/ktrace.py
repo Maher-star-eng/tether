@@ -707,6 +707,10 @@ def analyze_watchdog_py(buf: bytes | bytearray | memoryview, bank: int) -> dict[
         if pid > 0 and pid not in fc_pids and len(fc_pids) < RESPAWN_PIDS_MAX:
             fc_pids.append(pid)
 
+    for p_id, p_nm in sorted(pids.items()):
+        if p_nm in ("flightctl", "flightctl-ai"):
+            _note_fc_pid(p_id)
+
     def _get_th(pid: int, tid: int) -> dict[str, Any]:
         key = (pid, tid)
         t = threads.get(key)
