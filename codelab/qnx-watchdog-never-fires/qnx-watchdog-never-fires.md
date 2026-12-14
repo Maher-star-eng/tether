@@ -1,22 +1,14 @@
 id: qnx-watchdog-never-fires
 title: Why Your QNX Watchdog Never Fires: Saving a Stalled Drone with QEMU's i6300esb
 summary: Arm QEMU's Intel 6300ESB hardware watchdog from QNX 8.0 the obvious way and watch a 500 Hz quadrotor crash during a whole-OS stall; catch the 4-byte config-write trap in a QMP trace, fix it with exact-width ECAM stores, and watch the 1.0 s hardware bite land the drone safely and reboot with 0x1200.
-categories: Drivers & Low-level
+categories: Storage & Hardware, Drivers & Low-level
 tags: intermediate
-platforms: QEMU
+platforms: QEMU, Ubuntu, Windows (WSL)
 published: 2026-12-14
 featured: false
-status: draft
+status: published
 authors: Maher-star-eng
 feedback_link: https://github.com/qnx/codelabs/issues
-
-<!--
-DRAFT (CODELAB-01, CODELAB-02, CODELAB-04 in docs/decisions.md).
-Before opening the qnx/codelabs PR: change `status: draft` to `status: published` and run `claat export`.
-Wording rule (CODELAB-01): "QEMU's i6300esb model only accepts exact-width config writes; in this setup
-the writes arrived as 4-byte writes." Never call this a QNX PCI server bug.
-Timing rule (ENV-02): every timing is measured on QEMU/KVM nested in WSL2 and is for comparison only.
--->
 
 # Why Your QNX Watchdog Never Fires: Saving a Stalled Drone with QEMU's i6300esb
 
