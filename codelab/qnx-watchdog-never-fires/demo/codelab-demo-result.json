@@ -1,0 +1,99 @@
+{
+  "label": "QEMU/KVM nested in WSL2",
+  "versions": {
+    "qemu_version": "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)",
+    "sdp_version": "8.0.6",
+    "mujoco_version": "4.0.1"
+  },
+  "setup": {
+    "esc_stale_ms": 0.0,
+    "watchdog_timeout_ms": 1000,
+    "kick_period_ms": 50,
+    "stall_command": "seu-inject stall -d 4000 -i 1",
+    "gust_force_n": [
+      0.35,
+      -0.18,
+      0.0
+    ],
+    "gust_duration_s": 0.35,
+    "gust_lead_before_stall_s": 0.08
+  },
+  "wrong_pci_cfg_wr": {
+    "mode": "wrong",
+    "wdt_lab_armed": {
+      "src": "wdt-lab",
+      "event": "armed",
+      "mode": "wrong",
+      "cfg_wr16_rc": 0,
+      "cfg_wr8_rc": 0,
+      "bite_after_ms": 1000,
+      "kick_ms": 50
+    },
+    "qmp_watchdog_count": 0,
+    "qmp_reset_count": 0,
+    "stall_to_qmp_watchdog_ms_host": null,
+    "max_tilt_after_stall_deg": 180.0,
+    "min_z_after_stall_m": 0.017,
+    "flipped_over_60_deg": true,
+    "esc_transitions": [
+      {
+        "from": "DISARMED",
+        "to": "GUEST",
+        "reason": "armed_fresh_cmds",
+        "sim_time_ns": 1646000000
+      }
+    ],
+    "boot_cause_after_reset": null,
+    "rearmed_and_returned_to_1m": false
+  },
+  "right_ecam_exact_width": {
+    "mode": "ecam",
+    "wdt_lab_armed": {
+      "src": "wdt-lab",
+      "event": "armed",
+      "mode": "ecam",
+      "cfg_widths": "16bit_0x60_8bit_0x68",
+      "bite_after_ms": 1000,
+      "kick_ms": 50
+    },
+    "qmp_watchdog_count": 1,
+    "qmp_reset_count": 2,
+    "stall_to_qmp_watchdog_ms_host": 991.89,
+    "max_tilt_after_stall_deg": 34.3,
+    "min_z_after_stall_m": 0.054,
+    "flipped_over_60_deg": false,
+    "esc_transitions": [
+      {
+        "from": "DISARMED",
+        "to": "GUEST",
+        "reason": "armed_fresh_cmds",
+        "sim_time_ns": 1828000000
+      },
+      {
+        "from": "GUEST",
+        "to": "SAFE",
+        "reason": "qmp_watchdog",
+        "sim_time_ns": 8860000000
+      },
+      {
+        "from": "SAFE",
+        "to": "LANDED",
+        "reason": "safe_descent_landed",
+        "sim_time_ns": 12837000000
+      },
+      {
+        "from": "LANDED",
+        "to": "GUEST",
+        "reason": "rearmed_fresh_cmds",
+        "sim_time_ns": 30418000000
+      }
+    ],
+    "boot_cause_after_reset": {
+      "src": "wdt-lab",
+      "event": "boot_cause",
+      "boot_cause": "WATCHDOG",
+      "reload_raw": "0x1200"
+    },
+    "rearmed_and_returned_to_1m": true
+  }
+}
