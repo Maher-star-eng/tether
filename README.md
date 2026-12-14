@@ -27,11 +27,12 @@ Run `./tether judge` on Linux or WSL2 with `gcc` and Python ≥ 3.10 (**no QNX S
 | `wdt-i6300esb` (`/dev/wdt0`) 11-step QEMU suite: 20 of 20 unattended runs | `results/wdt-qemu-x20.json`, `results/wdt-qemu.json` (`WDT-01`, `EVID-01`) | `python3 tools/wdtctl/run_wdt_qemu.py` |
 | `devp-ivshmem` (`/dev/tether0`) 11-step QEMU suite: 20 of 20 unattended runs | `results/devp-qemu-x20.json`, `results/devp-qemu.json` (`DEVP-01`, `EVID-01`) | `python3 tools/tetherctl/run_devp_qemu.py` |
 | Least privilege: `flightctl` gets `EPERM` on `ThreadCtl(_NTO_TCTL_IO)` and `EACCES` on `/dev/wdt0` | `results/fc-qemu-rerun.json` (steps 2–3), `results/kh-qemu.json` (steps 1, 7) | `./tether judge` |
-| Host C and Python tests (1,649 C checks, 206 Python tests, plus 12 numpy predictor tests; 146 of 146 deliberate breakages caught when last counted, progress report 6) | `scripts/test-host.sh`, `tools/sofie/predictor/`, `docs/reports/progress-6.md` | `./tether judge` |
+| Host C and Python tests (1,759 C checks, 215 Python tests, plus 12 numpy predictor tests; 146 of 146 deliberate breakages caught when last counted, progress report 6) | `scripts/test-host.sh`, `tools/sofie/predictor/`, `docs/reports/progress-6.md` | `./tether judge` |
 | Safety analysis and MuJoCo FTTI budget (`FDTI + FRTI < FTTI`) | `docs/safety.md`, `results/ftti-sim-wind0.json`, `results/ftti-sim-wind1n.json` | `python3 tools/ftti/ftti.py` |
 | 1,000-fault campaign, 4 classes × 250: **1,000 of 1,000 passed**, 0 tier-1/2 faults escalated to a bite (`CAMP-01`) | `results/campaign-1000.json` | `python3 tools/campaign/run_campaign_qemu.py` |
 | 30-minute fault-free hover: 0 false recoveries, 0 restarts, 0 watchdog events, 0 ESC mode changes (`FLIGHT-01`) | `results/flight30-qemu.json` | `python3 tools/flight30/run_flight30_qemu.py` |
 | Cyclictest-style guest wake-up latency, 6 conditions × 60,000 samples (`LAT-01`) | `results/tether-latency.json` | `python3 tools/latency/run_latency_qemu.py` |
+| Opt-in Ring-0 BAR2 flight recorder & cross-reset `.kev` resurrector (`devp-ivshmem -T`): **6 of 6 scenarios**, `traceprinter -f` exit 0 (0 errors), `PAUSE-01` closed (`BLACKBOX-01`) | `results/blackbox-qemu.json` | `python3 tools/blackbox/run_blackbox_qemu.py` |
 | Optional AI warning, **advisory only, never actuates**: SOFIE models in `flightctl-ai` evaluated against simple CPU and CPU-slope baselines (`SOFIE-03`, `SOFIE-04`) | `results/sofie-predictor.json`, `results/sofie-predictor-04.json` | `tools/sofie/predictor/README.md` |
 
 ---
@@ -48,6 +49,7 @@ Run `./tether judge` on Linux or WSL2 with `gcc` and Python ≥ 3.10 (**no QNX S
 | Native message passing and pulses (`name_attach`, `MsgSend`, `MsgSendPulse`, `ConnectClientInfo`, 1 ms `CLOCK_MONOTONIC` timer pulse) | `apps/flightctl/flightctl_qnx.c`, `apps/kicker/kicker_qnx.c`, `apps/seu-inject/seu_inject.c`, `drivers/devp-ivshmem/` | `test_flightctl_core`, `test_kicker_core`, `results/kh-qemu-g286.json` | `KICKER_CONNECTED`, `CTL_REGISTERED`, `FAULT_SENT`, `FAULT_RX` |
 | vCPU pinning (`ThreadCtl` `_NTO_TCTL_RUNMASK` + max-priority `SCHED_FIFO` threads) | `apps/seu-inject/seu_inject.c` (`STALL-01`) | `results/demo-qemu-1..3.json` (step 4) | `STALL_BEGIN` → QMP `WATCHDOG` |
 | System logging and kernel trace markers (`slog2`, `trace_logf`) | `drivers/wdt-i6300esb/`, `drivers/devp-ivshmem/`, `apps/flightctl/flightctl_qnx.c`, `apps/kicker/kicker_qnx.c` | `results/wdt-qemu.json` (step 11), `results/devp-qemu.json` (step 11) | `slog2info` records + `trace_logf()` events lined up with the JSONL log |
+| Ring-0 persistent BAR2 kernel trace (`procnto-smp-instr`, `TraceEvent` `_NTO_TRACE_SETBUFFER` / `_NTO_TRACE_SETRINGMODE`, 0 reader threads) + `PROCMGR_EVENT_PROCESS_CREATE` live PID roster | `drivers/devp-ivshmem/`, `include/tether_ktrace.h`, `tools/tetherctl/`, `host/bridge/ktrace.py` | `test_ktrace_core`, `test_ktrace.py`, `results/blackbox-qemu.json` (scenarios 1–6) | `HOST_BLACKBOX_AUTOPSY`, `WATCHDOG_AUTOPSY`, `PAUSE_AUTOPSY`, `traceprinter -f` (`0` errors) |
 | Security policies (`secpol`) | **Not used** (`CLAUDE.md` §9); isolation uses POSIX UIDs/GIDs, `0600`/`0660` device modes and `procmgr_ability()` | — | — |
 
 ---
@@ -102,7 +104,7 @@ graph LR
 ### Drivers
 
 - **`wdt-i6300esb` → `/dev/wdt0` (PCI `8086:25ab`, mode `0600`):** maps the 16-byte BAR0 MMIO and the device's 4 KB ECAM page (`drivers/common/pcimap.c`), caches and clears the `0x1200` previous-reboot flag once at start-up, never sets the `LOCK` (nowayout) bit, and never disarms on exit (`WDT-01`).
-- **`devp-ivshmem` → `/dev/tether0` (PCI `1af4:1110`, mode `0660`):** maps the 256-byte BAR0 (reads `IVPOSITION`) and the 4 MiB BAR2, polls `hdr.host_seq` on a 1 ms `CLOCK_MONOTONIC` timer pulse (`GATE-01`), and exposes copy-through `devctl`s so unprivileged clients never map physical memory (`DEVP-01`).
+- **`devp-ivshmem` → `/dev/tether0` (PCI `1af4:1110`, mode `0660`):** maps the 256-byte BAR0 (reads `IVPOSITION`) and the 4 MiB BAR2, polls `hdr.host_seq` on a 1 ms `CLOCK_MONOTONIC` timer pulse (`GATE-01`), and exposes copy-through `devctl`s so unprivileged clients never map physical memory (`DEVP-01`). With opt-in `-T` (`BLACKBOX-01`), it arms `procnto-smp-instr` in zero-thread Ring-0 ring mode onto dual 1.0 MiB BAR2 banks above the untouched v1 ABI, discriminates same-boot restarts via `/dev/shmem/tether_ktrace_nonce`, and flips banks across a hardware reset.
 
 ### Three recovery tiers, plus an independent host ESC
 
@@ -139,6 +141,8 @@ graph LR
 | Campaign failures | 0 of 250 per class; 95 % upper bound 1.2 % per class (rule of three); no VM stall over 100 ms | count | `results/campaign-1000.json` |
 | 30-minute fault-free hover (`FLIGHT-01`) | 0 false recoveries, restarts, watchdog events or ESC mode changes; max drift 0.031 m; no VM stall over 100 ms | host | `results/flight30-qemu.json` |
 | `tether-latency`, 1 kHz wake-up lateness, p50 / p99 / max (`LAT-01`; QNX clock tick is 1 ms, so up to ~1 ms late is expected) | idle 374 µs / 1.07 ms / 15.0 ms; host stress 491 µs / 1.00 ms / 23.7 ms; guest stress 498 µs / 0.82 ms / 3.6 ms; guest stress pinned to CPU 1: 238 µs / 0.53 ms / 1.15 ms | guest | `results/tether-latency.json` |
+| `BlackBox` (`devp-ivshmem -T`) QMP `.kev` autopsy decode during safe descent (`STALL-01`, `KD-01`, `RESTART_STORM`) | 2.21 ms, 2.13 ms, 2.13 ms decode (2.64–2.90 ms total); 62,616–63,255 Ring-0 events/bank; `traceprinter -f` exit 0 (0 errors) | host | `results/blackbox-qemu.json` (scenarios 1–3) |
+| `BlackBox` `PAUSE-01` in-place Ring-0 scan & 500 Hz A/B (`-T` off vs `-T` on, 0 reader threads) | scan 13.7–48.6 µs (< 60 µs budget); 499.83 answers/s both modes, echo p50 2.01 ms (0.00 ms delta), p99 3.05 ms off vs 2.99 ms on | guest | `results/blackbox-qemu.json` (scenarios 5–6) |
 
 ---
 
@@ -164,7 +168,7 @@ graph LR
 - **Virtual-clock watchdog and in-guest stalls (`STALL-01`):** QEMU's `i6300esb` runs on `QEMU_CLOCK_VIRTUAL`, so QMP `stop` pauses the watchdog together with the VM, and a host `SIGSTOP` delays the timer until resume. Whole-system stalls must be made inside QNX: `seu-inject stall` pins a max-priority `SCHED_FIFO` busy loop to every vCPU.
 - **Cross-UID pulses need `PROCMGR_AID_CONNECTION` (`KH-01` rehearsals):** after `flightctl` (uid 1000) and `kicker` (uid 1001) dropped root, `MsgSendPulse` failed with `EPERM`. `flightctl` now keeps `PROCMGR_AID_CONNECTION` (locked) in its non-root domain, while still denying `IO`, `MEM_PHYS`, `INTERRUPT` and `SPAWN`.
 - **Shared-memory flags outlive VM resets (`KH-01` rehearsals):** `ivshmem-plain` BAR2 is backed by a host file, so a `safe_state_req = 1` set before a bite survived the reset and blocked re-arming on the next boot. `kicker` (the flag's only writer) now clears it at start-up (`SAFE_REQ_INIT`); the host ESC still enforces touchdown after `qmp_watchdog` (`ESC-04`).
-- **10–22 ms guest pauses (`PAUSE-01`, cause still open):** host per-step traces show a few 5–22 ms guest pauses per 45 s run, which explain almost all (0.07–0.17 %) unanswered 500 Hz frames. They stay far below the 300 ms kicker and ESC thresholds and are logged as `guest_pause` in every run JSON.
+- **5–22 ms guest pauses (`PAUSE-01`, empirically closed by `BLACKBOX-01`):** host per-step traces show a few 5–22 ms guest pauses per 45 s run, explaining almost all (0.07–0.17 %) unanswered 500 Hz frames while staying far below the 300 ms kicker and ESC limits. Scanning the active BAR2 Ring-0 head buffers in 13.7–48.6 µs (`devp-ivshmem -T`, `results/blackbox-qemu.json` scenario 5) proved that multi-ms `RDTSC` jumps under host CPU contention (13.6–16.1 ms) contain **0** guest Ring-0 kernel or IRQ events (`HYPERVISOR_VCPU_STEAL`), separating hypervisor vCPU steal from guest preemption.
 
 ---
 
@@ -191,6 +195,10 @@ source ~/qnx800/qnxsdp-env.sh
 
 # 4. Run the 7-step scripted fault-recovery demo once (or: ./tether judge --qemu):
 ./tether demo
+
+# 5. Inside QNX (when devp-ivshmem runs with opt-in -T), inspect a post-reset autopsy or export a .kev trace:
+tetherctl autopsy
+tetherctl dump-kev /tmp/watchdog-bite.kev
 ```
 
 ---
@@ -200,7 +208,7 @@ source ~/qnx800/qnxsdp-env.sh
 - **VM timings only:** every latency is from QEMU/KVM nested in WSL2, not QNX on real hardware (`ENV-02`).
 - **Not certified:** TETHER is a prototype and makes **no** ISO 26262, ASIL or DO-178C claim (`docs/safety.md`).
 - **Watchdog driver privilege (`CODELAB-04`):** `wdt-i6300esb` keeps its I/O privilege and writes ECAM `0x60`/`0x68` when it handles `WDT_SET_TIMEOUT`, `WDT_ENABLE` or `WDT_DISABLE`. Access control is `/dev/wdt0` (mode `0600`, owned by `kicker`'s user), not one-shot arming at boot.
-- **Run counts:** the driver suites ran 20 times and the demo gate 3 times in a row; `fc-qemu-rerun`, `kh-qemu` and `kh-qemu-g286` are single counted runs. The 1,000-fault campaign (`CAMP-01`) ran once (seed 42); `FLIGHT-01`, `LAT-01`, and the `SOFIE-03`/`SOFIE-04` feature campaigns (`campaign-400`, `campaign-100`, `campaign-mix-400-13`, `campaign-mix-200-17`) are single seeded runs.
+- **Run counts:** the driver suites ran 20 times and the demo gate 3 times in a row; `fc-qemu-rerun`, `kh-qemu`, `kh-qemu-g286` and `blackbox-qemu` (`BLACKBOX-01`) are single counted runs. The 1,000-fault campaign (`CAMP-01`) ran once (seed 42); `FLIGHT-01`, `LAT-01`, and the `SOFIE-03`/`SOFIE-04` feature campaigns (`campaign-400`, `campaign-100`, `campaign-mix-400-13`, `campaign-mix-200-17`) are single seeded runs.
 - **Stage-1 interrupt (`QEMU-WDT-09`):** QEMU's `i6300esb` does not deliver a stage-1 interrupt, so tier 3 relies on stage-1 + stage-2 expiry and the QMP `WATCHDOG` event.
 
 ---
