@@ -2,7 +2,7 @@
 # tools/ftti — Fault-Tolerant Time Interval (FTTI) Analysis
 
 Derives physical Fault-Tolerant Time Interval (FTTI) bounds for the 1.0 kg MuJoCo quadrotor
-(`host/sim/quad.xml`) to back the safety time budget (`FDTI + FRTI < FTTI`, `docs/TETHER_PLAN.md` C4).
+(`host/sim/quad.xml`) to back the safety time budget (`FDTI + FRTI < FTTI`, `docs/safety.md`).
 
 All numbers produced by this tool are labelled `"MuJoCo sim on host (physics only; no QEMU/QNX timing)"`.
 

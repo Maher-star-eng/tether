@@ -2,4 +2,4 @@
 
 QMP listener: on the WATCHDOG event, put the plant in safe state and log it.
 
-Status: stub (not started). See `docs/TETHER_PLAN.md` B7.
+Implemented in `qmp_watch.py`; see `docs/safety.md` and `docs/decisions.md`.

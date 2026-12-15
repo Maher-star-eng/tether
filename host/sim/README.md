@@ -3,7 +3,7 @@
 
 MuJoCo 1 kHz quadrotor plant, ctypes binding to the portable C11 hover controller
 (`apps/flightctl/hover_ctl.c`), ESC safe-state gate, independent safe-descent controller,
-and shared-memory host bridge (`docs/TETHER_PLAN.md` B6–B9).
+and shared-memory host bridge (`docs/bridge-abi.md`).
 
 ## Plant and Hover Controller
 
