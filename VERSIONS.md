@@ -1,7 +1,6 @@
 # Pinned versions
 
-Every results JSON also records these values at run time (CLAUDE.md §5 item 6).
-Fill every entry from real command output.
+Every results JSON also records these values at run time.
 
 | Component | Version | How it was checked |
 |---|---|---|

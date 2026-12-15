@@ -108,6 +108,7 @@ DESCRIPTIONS = {
     "sofie-predictor-04.json": "SOFIE-04 24->16->1 held-out evaluation (advisory only)",
     "tether-latency.json": "Guest timer latency benchmark",
     "blackbox-qemu.json": "BlackBox Ring-0 BAR2 6-scenario suite (BLACKBOX-01)",
+    "linkguard-qemu.json": "LinkGuard PCI driver self-heal & SubTick 5-scenario suite (LINKGUARD-01)",
 }
 
 def summarize(name, data):
