@@ -4,6 +4,8 @@
 
 QNX Global Hackathon 2026: **Low-level Software** (also aiming at **Best use of QNX-specific Technologies**).
 
+Interactive companion: [**Watchdog Lab**](docs/lab/index.html) (live at https://maher-star-eng.github.io/tether/lab/ once GitHub Pages is enabled).
+
 ### What happens in the demo
 
 1. **Fly:** `flightctl` on QNX 8.0 flies a 1.0 kg MuJoCo quadrotor in a 500 Hz closed loop over shared memory (`devp-ivshmem` → `/dev/tether0`).

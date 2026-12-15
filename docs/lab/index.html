@@ -1,0 +1,2368 @@
+<!-- Copyright 2026 The TETHER authors. SPDX-License-Identifier: Apache-2.0 -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TETHER · Watchdog Lab (Intel 6300ESB)</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      --bg-0: #06090f;
+      --bg-1: #0c121d;
+      --bg-2: #111a29;
+      --bg-3: #182438;
+      --border: #24334d;
+      --border-strong: #354a6e;
+      --text-0: #f1f5f9;
+      --text-1: #cbd5e1;
+      --text-2: #8fa3bf;
+      --cyan: #38bdf8;
+      --green: #10b981;
+      --green-bright: #34d399;
+      --amber: #f59e0b;
+      --amber-bright: #fbbf24;
+      --blue: #3b82f6;
+      --blue-bright: #60a5fa;
+      --red: #ef4444;
+      --red-bright: #fca5a5;
+      --orange: #fb923c;
+      --mono: ui-monospace, "Cascadia Mono", "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      background: var(--bg-0);
+      color: var(--text-0);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      background: var(--bg-0);
+      color: var(--text-0);
+      line-height: 1.45;
+    }
+
+    a {
+      color: var(--cyan);
+      text-decoration: none;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+
+    button:focus-visible,
+    a:focus-visible {
+      outline: 2px solid var(--cyan);
+      outline-offset: 2px;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    .page-shell {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 12px 16px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* ---- Top Bar (matches host/dashboard) ---- */
+    .topbar {
+      padding: 8px 14px;
+      background: linear-gradient(180deg, #121c2d 0%, #0d1422 100%);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .topbar-left,
+    .topbar-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      flex-direction: column;
+      padding-right: 12px;
+      border-right: 1px solid var(--border);
+    }
+
+    .brand-mark {
+      margin: 0;
+      font-family: var(--mono);
+      font-size: 19px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      color: var(--cyan);
+      line-height: 1.05;
+    }
+
+    .brand-sub {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      color: var(--text-2);
+      margin-top: 2px;
+    }
+
+    .mode-pill {
+      font-family: var(--mono);
+      font-size: 14px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      padding: 5px 12px;
+      border-radius: 6px;
+      border: 2px solid transparent;
+      white-space: nowrap;
+      text-transform: uppercase;
+    }
+
+    .mode-guest {
+      background: #064e3b;
+      color: #6ee7b7;
+      border-color: #10b981;
+      box-shadow: 0 0 12px rgba(16, 185, 129, 0.25);
+    }
+
+    .mode-stalled {
+      background: #7f1d1d;
+      color: #fecaca;
+      border-color: #ef4444;
+      box-shadow: 0 0 14px rgba(239, 68, 68, 0.35);
+    }
+
+    .mode-safe {
+      background: #78350f;
+      color: #fde68a;
+      border-color: #f59e0b;
+      box-shadow: 0 0 14px rgba(245, 158, 11, 0.35);
+    }
+
+    .mode-landed {
+      background: #1e3a8a;
+      color: #93c5fd;
+      border-color: #3b82f6;
+      box-shadow: 0 0 12px rgba(59, 130, 246, 0.25);
+    }
+
+    .mode-reboot {
+      background: #1e293b;
+      color: #e2e8f0;
+      border-color: #64748b;
+    }
+
+    .nav-link {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 6px 10px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--bg-0);
+      color: var(--text-1);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 36px;
+    }
+
+    .nav-link:hover {
+      border-color: var(--cyan);
+      color: var(--text-0);
+      text-decoration: none;
+    }
+
+    /* ---- Honesty Banner ---- */
+    .honesty-banner {
+      padding: 8px 14px;
+      background: rgba(245, 158, 11, 0.08);
+      border: 1px solid rgba(245, 158, 11, 0.42);
+      border-left: 4px solid var(--amber);
+      border-radius: 7px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 16px;
+      font-size: 13px;
+    }
+
+    .honesty-main {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      color: var(--text-0);
+    }
+
+    .honesty-tag {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: rgba(245, 158, 11, 0.2);
+      color: var(--amber-bright);
+      border: 1px solid rgba(245, 158, 11, 0.5);
+      white-space: nowrap;
+    }
+
+    .honesty-note {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-2);
+    }
+
+    /* ---- 3-Step Guide ---- */
+    .guide-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .guide-step {
+      padding: 9px 12px;
+      background: var(--bg-1);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .step-num {
+      flex: 0 0 auto;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.5);
+      color: var(--cyan);
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 1px;
+    }
+
+    .step-body {
+      font-size: 13px;
+      color: var(--text-1);
+      min-width: 0;
+    }
+
+    .step-body strong {
+      color: var(--text-0);
+      font-weight: 700;
+    }
+
+    .step-body code {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--cyan);
+      background: var(--bg-0);
+      padding: 1px 4px;
+      border-radius: 3px;
+    }
+
+    /* ---- Outcome / Reset Banner (matches dashboard .reset-banner) ---- */
+    .outcome-banner {
+      padding: 9px 14px;
+      border-radius: 7px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 14px;
+    }
+
+    .outcome-banner.banner-red {
+      background: linear-gradient(90deg, #5c0b12 0%, #7f1d1d 55%, #4c0910 100%);
+      border: 1px solid #ef4444;
+      border-left: 5px solid #f87171;
+    }
+
+    .outcome-banner.banner-amber {
+      background: linear-gradient(90deg, #451a03 0%, #78350f 55%, #451a03 100%);
+      border: 1px solid #f59e0b;
+      border-left: 5px solid #fbbf24;
+    }
+
+    .outcome-main {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .outcome-icon {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #ef4444;
+      color: #090d16;
+      font-family: var(--mono);
+      font-weight: 900;
+      font-size: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .banner-amber .outcome-icon {
+      background: #fbbf24;
+    }
+
+    .outcome-title {
+      font-family: var(--mono);
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      color: #ffffff;
+    }
+
+    .outcome-meta {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      color: #fecaca;
+    }
+
+    .banner-amber .outcome-meta {
+      color: #fde68a;
+    }
+
+    .outcome-badge {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 800;
+      padding: 3px 8px;
+      border-radius: 4px;
+      background: rgba(6, 9, 15, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      color: #ffffff;
+      white-space: nowrap;
+    }
+
+    /* ---- Main Workspace Grid ---- */
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+      gap: 12px;
+      align-items: start;
+    }
+
+    .col-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    /* ---- Panels ---- */
+    .panel {
+      background: var(--bg-1);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      min-width: 0;
+    }
+
+    .panel-header {
+      padding: 8px 12px;
+      background: var(--bg-2);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .panel-title-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .panel-title {
+      margin: 0;
+      font-size: 12.5px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      color: var(--text-0);
+      text-transform: uppercase;
+    }
+
+    .panel-subtitle {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--text-2);
+    }
+
+    .status-chip {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    .chip-ok {
+      background: rgba(16, 185, 129, 0.14);
+      color: var(--green-bright);
+      border-color: rgba(16, 185, 129, 0.45);
+    }
+
+    .chip-warn {
+      background: rgba(245, 158, 11, 0.16);
+      color: var(--amber-bright);
+      border-color: rgba(245, 158, 11, 0.5);
+    }
+
+    .chip-err {
+      background: rgba(239, 68, 68, 0.18);
+      color: var(--red-bright);
+      border-color: rgba(239, 68, 68, 0.55);
+    }
+
+    .chip-wait {
+      background: rgba(148, 163, 184, 0.12);
+      color: var(--text-1);
+      border-color: #475569;
+    }
+
+    /* ---- Register Choice & Code Panel ---- */
+    .choice-body {
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .mode-selector {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .mode-choice {
+      text-align: left;
+      padding: 10px 12px;
+      min-height: 44px;
+      border-radius: 7px;
+      border: 2px solid var(--border);
+      background: var(--bg-0);
+      color: var(--text-1);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-family: var(--sans);
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .mode-choice:hover {
+      border-color: var(--border-strong);
+      background: #0e1624;
+    }
+
+    .mode-choice[aria-checked="true"].choice-wrong {
+      border-color: var(--red);
+      background: rgba(127, 29, 29, 0.22);
+      color: var(--text-0);
+    }
+
+    .mode-choice[aria-checked="true"].choice-right {
+      border-color: var(--green);
+      background: rgba(6, 78, 59, 0.28);
+      color: var(--text-0);
+    }
+
+    .choice-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-weight: 800;
+      font-size: 13.5px;
+      color: var(--text-0);
+    }
+
+    .choice-tag {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 4px;
+      white-space: nowrap;
+    }
+
+    .tag-wrong {
+      background: rgba(239, 68, 68, 0.22);
+      color: var(--red-bright);
+      border: 1px solid rgba(239, 68, 68, 0.5);
+    }
+
+    .tag-right {
+      background: rgba(16, 185, 129, 0.2);
+      color: var(--green-bright);
+      border: 1px solid rgba(16, 185, 129, 0.5);
+    }
+
+    .choice-desc {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--text-2);
+      word-break: break-word;
+    }
+
+    .mode-choice[aria-checked="true"] .choice-desc {
+      color: var(--text-1);
+    }
+
+    .code-wrap {
+      background: #05080e;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow-x: auto;
+    }
+
+    .code-bar {
+      padding: 5px 10px;
+      background: var(--bg-2);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-2);
+    }
+
+    .code-block {
+      margin: 0;
+      padding: 10px 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--text-0);
+      white-space: pre;
+    }
+
+    .tok-cmt { color: #7e95b5; }
+    .tok-kw  { color: #c084fc; }
+    .tok-ty  { color: #38bdf8; }
+    .tok-fn  { color: #60a5fa; }
+    .tok-num { color: #fbbf24; }
+    .tok-bad { color: #fca5a5; background: rgba(239, 68, 68, 0.16); padding: 0 3px; border-radius: 3px; }
+    .tok-ok  { color: #6ee7b7; background: rgba(16, 185, 129, 0.16); padding: 0 3px; border-radius: 3px; }
+
+    /* ---- Action Bar ---- */
+    .action-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .btn {
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      padding: 10px 18px;
+      min-height: 44px;
+      border-radius: 6px;
+      border: 2px solid transparent;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: transform 0.1s ease, filter 0.15s ease, background-color 0.15s ease;
+    }
+
+    .btn:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .btn-freeze {
+      background: linear-gradient(180deg, #dc2626 0%, #b91c1c 100%);
+      border-color: #f87171;
+      color: #ffffff;
+      box-shadow: 0 0 16px rgba(239, 68, 68, 0.28);
+      flex: 1 1 200px;
+    }
+
+    .btn-freeze:hover:not(:disabled) {
+      filter: brightness(1.1);
+    }
+
+    .btn-reset {
+      background: var(--bg-2);
+      border-color: var(--border-strong);
+      color: var(--text-0);
+      flex: 0 1 auto;
+      min-width: 112px;
+    }
+
+    .btn-reset:hover:not(:disabled) {
+      background: var(--bg-3);
+      border-color: var(--cyan);
+    }
+
+    /* ---- Live Drone SVG Viewport ---- */
+    .scene-wrap {
+      padding: 10px 12px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .svg-stage {
+      position: relative;
+      width: 100%;
+      background: radial-gradient(ellipse at 50% 30%, #101b2e 0%, #070b13 78%);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      overflow: hidden;
+    }
+
+    .svg-stage svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .svg-stage.bite-flash {
+      animation: biteBorder 0.45s ease-out;
+    }
+
+    @keyframes biteBorder {
+      0%   { box-shadow: inset 0 0 0 4px #fbbf24, 0 0 26px rgba(239, 68, 68, 0.75); }
+      100% { box-shadow: inset 0 0 0 0px transparent, 0 0 0px transparent; }
+    }
+
+    /* ---- Live Readouts Grid (matches dashboard .counters-grid) ---- */
+    .readouts-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .readout-tile {
+      padding: 8px 10px;
+      background: var(--bg-0);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+    }
+
+    .readout-tile.tile-amber {
+      border-color: rgba(245, 158, 11, 0.7);
+      background: linear-gradient(180deg, rgba(120, 53, 15, 0.28), var(--bg-0));
+    }
+
+    .readout-tile.tile-red {
+      border-color: rgba(239, 68, 68, 0.75);
+      background: linear-gradient(180deg, rgba(127, 29, 29, 0.34), var(--bg-0));
+    }
+
+    .readout-tile.tile-green {
+      border-color: rgba(16, 185, 129, 0.65);
+      background: linear-gradient(180deg, rgba(6, 78, 59, 0.25), var(--bg-0));
+    }
+
+    .readout-label {
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      color: var(--text-2);
+      text-transform: uppercase;
+    }
+
+    .readout-val {
+      font-family: var(--mono);
+      font-size: 21px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-0);
+      line-height: 1.15;
+      white-space: nowrap;
+    }
+
+    .readout-sub {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--text-2);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .wdt-bar-track {
+      height: 6px;
+      width: 100%;
+      background: #172033;
+      border-radius: 3px;
+      overflow: hidden;
+      margin-top: 2px;
+    }
+
+    .wdt-bar-fill {
+      height: 100%;
+      width: 100%;
+      background: var(--green);
+      border-radius: 3px;
+    }
+
+    .wdt-bar-fill.bar-frozen {
+      background: repeating-linear-gradient(
+        -45deg,
+        #ef4444,
+        #ef4444 6px,
+        #7f1d1d 6px,
+        #7f1d1d 12px
+      );
+    }
+
+    .wdt-bar-fill.bar-warn {
+      background: var(--amber);
+    }
+
+    .wdt-bar-fill.bar-bite {
+      background: var(--red);
+    }
+
+    /* ---- Write Trace Panel ---- */
+    .trace-body {
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .reg-cards {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .reg-card {
+      padding: 8px 10px;
+      background: var(--bg-0);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .reg-card.reg-bad {
+      border-color: rgba(239, 68, 68, 0.55);
+    }
+
+    .reg-card.reg-ok {
+      border-color: rgba(16, 185, 129, 0.55);
+    }
+
+    .reg-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--text-0);
+    }
+
+    .size-pill {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 4px;
+    }
+
+    .size-bad {
+      background: rgba(239, 68, 68, 0.24);
+      color: #fecaca;
+      border: 1px solid #ef4444;
+    }
+
+    .size-ok {
+      background: rgba(16, 185, 129, 0.22);
+      color: #6ee7b7;
+      border: 1px solid #10b981;
+    }
+
+    .byte-lanes {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 3px;
+      font-family: var(--mono);
+      font-size: 10px;
+      text-align: center;
+    }
+
+    .lane {
+      padding: 3px 0;
+      border-radius: 3px;
+      border: 1px solid var(--border);
+      background: #0b111d;
+      color: var(--text-2);
+    }
+
+    .lane-hit-bad {
+      background: rgba(239, 68, 68, 0.24);
+      border-color: rgba(239, 68, 68, 0.65);
+      color: #fecaca;
+      font-weight: 700;
+    }
+
+    .lane-hit-ok {
+      background: rgba(16, 185, 129, 0.22);
+      border-color: rgba(16, 185, 129, 0.65);
+      color: #6ee7b7;
+      font-weight: 700;
+    }
+
+    .reg-verdict {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-1);
+    }
+
+    .trace-lines {
+      background: #05080e;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-family: var(--mono);
+      font-size: 11px;
+      line-height: 1.55;
+      overflow-x: auto;
+      color: var(--text-1);
+    }
+
+    .trace-line {
+      white-space: nowrap;
+    }
+
+    .trace-hl-bad {
+      color: #fecaca;
+      background: rgba(239, 68, 68, 0.28);
+      padding: 0 4px;
+      border-radius: 3px;
+      font-weight: 800;
+    }
+
+    .trace-hl-ok {
+      color: #6ee7b7;
+      background: rgba(16, 185, 129, 0.25);
+      padding: 0 4px;
+      border-radius: 3px;
+      font-weight: 800;
+    }
+
+    .trace-caption {
+      font-size: 12px;
+      color: var(--text-2);
+      margin: 0;
+    }
+
+    /* ---- QNX Console Panel ---- */
+    .console-body {
+      background: #05080e;
+      padding: 10px 12px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.55;
+      height: 232px;
+      overflow-y: auto;
+      overflow-x: auto;
+      color: var(--text-1);
+    }
+
+    .con-line {
+      margin: 0 0 2px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .con-prompt { color: var(--cyan); font-weight: 700; }
+    .con-dim    { color: var(--text-2); }
+    .con-ok     { color: var(--green-bright); }
+    .con-warn   { color: var(--amber-bright); }
+    .con-err    { color: var(--red-bright); font-weight: 700; }
+    .con-reset  {
+      display: inline-block;
+      margin: 3px 0;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: #7f1d1d;
+      border: 1px solid #ef4444;
+      color: #ffffff;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+    }
+
+    /* ---- Measured Evidence Table ---- */
+    .evidence-wrap {
+      overflow-x: auto;
+    }
+
+    .evidence-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--mono);
+      font-size: 11.5px;
+    }
+
+    .evidence-table th,
+    .evidence-table td {
+      padding: 6px 10px;
+      border-bottom: 1px solid rgba(36, 51, 77, 0.7);
+      text-align: left;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .evidence-table th {
+      background: #131e30;
+      color: var(--text-2);
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .evidence-table td:first-child {
+      color: var(--text-1);
+      font-family: var(--sans);
+      font-size: 12px;
+    }
+
+    .col-active-wrong {
+      background: rgba(239, 68, 68, 0.11);
+      color: #fecaca;
+      font-weight: 700;
+    }
+
+    .col-active-right {
+      background: rgba(16, 185, 129, 0.11);
+      color: #a7f3d0;
+      font-weight: 700;
+    }
+
+    .src-cell {
+      color: var(--text-2);
+      font-size: 10.5px;
+    }
+
+    /* ---- Footer ---- */
+    .footer-bar {
+      padding: 10px 4px 4px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 16px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-2);
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+
+    /* ---- Responsive (tablet & phone-width) ---- */
+    @media (max-width: 980px) {
+      .workspace {
+        grid-template-columns: 1fr;
+      }
+      .guide-strip {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .page-shell {
+        padding: 8px 10px 20px;
+      }
+      .brand {
+        border-right: none;
+        padding-right: 0;
+      }
+      .mode-selector,
+      .reg-cards {
+        grid-template-columns: 1fr;
+      }
+      .readouts-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .readout-val {
+        font-size: 18px;
+      }
+      .console-body {
+        height: 205px;
+        font-size: 11px;
+      }
+    }
+
+    /* ---- Reduced Motion ---- */
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="page-shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <h1 class="brand-mark">TETHER</h1>
+          <span class="brand-sub">WATCHDOG LAB · INTEL 6300ESB</span>
+        </div>
+        <div id="esc-pill" class="mode-pill mode-guest" aria-live="polite">GUEST · HOVER</div>
+      </div>
+
+      <nav class="topbar-right" aria-label="Related links">
+        <a class="nav-link" href="../../codelab/qnx-watchdog-never-fires/qnx-watchdog-never-fires.md">Codelab (.md)</a>
+        <a class="nav-link" href="https://github.com/Maher-star-eng/tether" target="_blank" rel="noopener noreferrer">GitHub Repo</a>
+      </nav>
+    </header>
+
+    <!-- Required Honesty Banner -->
+    <section class="honesty-banner" aria-label="Simulation disclaimer">
+      <div class="honesty-main">
+        <span class="honesty-tag">MEASURED REPLAY</span>
+        <span>Interactive replay of measured results from QNX 8.0 running in QEMU/KVM nested in WSL2. QNX is not running in your browser.</span>
+      </div>
+      <span class="honesty-note">VM comparison numbers only · no real-hardware or certification claims</span>
+    </section>
+
+    <!-- 3-Step Guide -->
+    <section class="guide-strip" aria-label="How to use this lab">
+      <div class="guide-step">
+        <span class="step-num" aria-hidden="true">1</span>
+        <div class="step-body"><strong>Pick a config-write path:</strong> Compare <code>pci_device_cfg_wr16/wr8</code> against exact-width ECAM stores to <code>0x60</code> &amp; <code>0x68</code>.</div>
+      </div>
+      <div class="guide-step">
+        <span class="step-num" aria-hidden="true">2</span>
+        <div class="step-body"><strong>Freeze the system:</strong> Inject the whole-guest vCPU stall (<code>seu-inject stall -d 4000 -i 1</code>) with host ESC staleness disabled (<code>--esc-stale-ms 0</code>).</div>
+      </div>
+      <div class="guide-step">
+        <span class="step-num" aria-hidden="true">3</span>
+        <div class="step-body"><strong>Inspect the outcome:</strong> Check the QEMU write trace (<code>size 4</code> vs <code>size 2</code>/<code>1</code>), watchdog countdown, drone fate, and <code>0x1200</code> reboot proof.</div>
+      </div>
+    </section>
+
+    <!-- Dynamic Outcome / Watchdog Reset Banner -->
+    <section id="outcome-banner" class="outcome-banner banner-red hidden" role="alert" aria-live="assertive">
+      <div class="outcome-main">
+        <span class="outcome-icon" aria-hidden="true">!</span>
+        <span id="outcome-title" class="outcome-title">THE WATCHDOG NEVER FIRED.</span>
+        <span id="outcome-meta" class="outcome-meta"></span>
+      </div>
+      <span id="outcome-badge" class="outcome-badge"></span>
+    </section>
+
+    <!-- Main Interactive Workspace -->
+    <main class="workspace">
+      <!-- Left Column: Mode Selector + C Snippet + Live Drone Scene + Readouts -->
+      <div class="col-stack">
+        <!-- Register Write Choice & C Snippet -->
+        <section class="panel" aria-labelledby="cfg-heading">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <h2 id="cfg-heading" class="panel-title">1. Choose Watchdog Config Register Writes</h2>
+              <span class="panel-subtitle">PCI 8086:25ab · CONFIG 0x60 (16-bit) &amp; LOCK 0x68 (8-bit)</span>
+            </div>
+            <span id="cfg-chip" class="status-chip chip-err">SEEN BY QEMU: SIZE 4</span>
+          </div>
+
+          <div class="choice-body">
+            <div class="mode-selector" role="radiogroup" aria-label="Watchdog config register write method">
+              <button
+                id="btn-mode-wrong"
+                type="button"
+                role="radio"
+                aria-checked="true"
+                class="mode-choice choice-wrong"
+                data-mode="wrong">
+                <span class="choice-head">
+                  <span>Wrong way</span>
+                  <span class="choice-tag tag-wrong">arrives as size 4</span>
+                </span>
+                <span class="choice-desc">pci_device_cfg_wr16(0x60) / pci_device_cfg_wr8(0x68)</span>
+              </button>
+
+              <button
+                id="btn-mode-right"
+                type="button"
+                role="radio"
+                aria-checked="false"
+                class="mode-choice choice-right"
+                data-mode="ecam">
+                <span class="choice-head">
+                  <span>Right way</span>
+                  <span class="choice-tag tag-right">size 2 / size 1</span>
+                </span>
+                <span class="choice-desc">Exact-width ECAM stores (16-bit 0x60, 8-bit 0x68)</span>
+              </button>
+            </div>
+
+            <div class="code-wrap">
+              <div class="code-bar">
+                <span id="code-filename">codelab/demo/wdt_lab.c · -m wrong</span>
+                <span id="code-note">Both calls return PCI_ERR_OK (0)</span>
+              </div>
+              <pre class="code-block" id="code-snippet" aria-live="polite"></pre>
+            </div>
+
+            <div class="action-bar">
+              <button id="btn-freeze" type="button" class="btn btn-freeze">
+                Freeze the system
+              </button>
+              <button id="btn-reset" type="button" class="btn btn-reset">
+                Reset
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Live Drone Scene + Readouts -->
+        <section class="panel" aria-labelledby="scene-heading">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <h2 id="scene-heading" class="panel-title">2. Live Quadrotor &amp; Watchdog Replay</h2>
+              <span id="scene-phase-sub" class="panel-subtitle">500 Hz QNX flightctl · steady 1.00 m hover</span>
+            </div>
+            <span id="wdt-status-chip" class="status-chip chip-err">WDT: NOT ARMED (SIZE 4)</span>
+          </div>
+
+          <div class="scene-wrap">
+            <div id="svg-stage" class="svg-stage">
+              <svg id="drone-svg" viewBox="0 0 640 330" role="img" aria-label="Quadrotor altitude, tilt, and watchdog status visualization">
+                <defs>
+                  <linearGradient id="thrustGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.52" />
+                    <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.0" />
+                  </linearGradient>
+                  <linearGradient id="groundGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#182438" />
+                    <stop offset="100%" stop-color="#0b111d" />
+                  </linearGradient>
+                  <linearGradient id="biteRadial" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#ef4444" stop-opacity="0.34" />
+                    <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.16" />
+                  </linearGradient>
+                </defs>
+
+                <!-- Background altitude grid -->
+                <g stroke="#1c2a42" stroke-width="1">
+                  <line x1="66" y1="44"  x2="616" y2="44" />
+                  <line x1="66" y1="126" x2="616" y2="126" stroke="#38bdf8" stroke-opacity="0.45" stroke-dasharray="6 5" />
+                  <line x1="66" y1="208" x2="616" y2="208" />
+                </g>
+
+                <!-- Altitude labels -->
+                <g font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#8fa3bf">
+                  <text x="58" y="48"  text-anchor="end">1.5 m</text>
+                  <text x="58" y="130" text-anchor="end" fill="#38bdf8" font-weight="700">1.0 m</text>
+                  <text x="58" y="212" text-anchor="end">0.5 m</text>
+                  <text x="58" y="293" text-anchor="end">0.0 m</text>
+                  <text x="612" y="119" text-anchor="end" fill="#38bdf8" fill-opacity="0.85" font-size="10">1.0 m hover ref</text>
+                </g>
+
+                <!-- Ground floor & landing pad -->
+                <rect x="0" y="290" width="640" height="40" fill="url(#groundGrad)" />
+                <line x1="0" y1="290" x2="640" y2="290" stroke="#354a6e" stroke-width="2" />
+                <rect x="235" y="286" width="190" height="5" rx="2" fill="#24334d" stroke="#38bdf8" stroke-opacity="0.45" />
+                <text x="330" y="314" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="10.5" fill="#8fa3bf" letter-spacing="1.4">MUJOCO FLOOR · z = 0.00 m</text>
+
+                <!-- Ground shadow beneath drone -->
+                <ellipse id="svg-shadow" cx="330" cy="290" rx="54" ry="6" fill="#020409" opacity="0.55" />
+
+                <!-- 0.35 N Gust indicator (shown briefly at stall onset) -->
+                <g id="svg-gust" opacity="0">
+                  <g stroke="#38bdf8" stroke-width="2" fill="none" stroke-linecap="round">
+                    <path d="M 110 112 L 195 112" />
+                    <path d="M 187 106 L 196 112 L 187 118" />
+                    <path d="M 124 132 L 204 132" />
+                    <path d="M 196 126 L 205 132 L 196 138" />
+                  </g>
+                  <text x="155" y="101" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="11" font-weight="700" fill="#7dd3fc">0.35 N gust</text>
+                </g>
+
+                <!-- Safe descent velocity indicator -->
+                <g id="svg-descent-ind" opacity="0">
+                  <line x1="485" y1="138" x2="485" y2="215" stroke="#fbbf24" stroke-width="2" stroke-dasharray="4 4" />
+                  <path d="M 478 206 L 485 218 L 492 206" fill="none" stroke="#fbbf24" stroke-width="2" />
+                  <rect x="498" y="160" width="114" height="36" rx="5" fill="#451a03" stroke="#f59e0b" />
+                  <text x="555" y="175" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="10.5" font-weight="800" fill="#fde68a">SAFE DESCENT</text>
+                  <text x="555" y="189" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="11" font-weight="700" fill="#fbbf24">0.4 m/s</text>
+                </g>
+
+                <!-- Quadrotor Group (translated & rotated in JS) -->
+                <g id="svg-drone" transform="translate(330, 126) rotate(0)">
+                  <!-- Thrust wash cones -->
+                  <g id="svg-thrust" opacity="0.85">
+                    <polygon points="-86,4 -60,4 -48,46 -98,46" fill="url(#thrustGrad)" />
+                    <polygon points="60,4 86,4 98,46 48,46" fill="url(#thrustGrad)" />
+                  </g>
+
+                  <!-- Landing skids (bottom at +13 px from center) -->
+                  <g stroke="#64748b" stroke-width="2.6" fill="none" stroke-linecap="round">
+                    <path d="M -22 7 L -30 13 L -42 13" />
+                    <path d="M 22 7 L 30 13 L 42 13" />
+                    <line x1="-40" y1="13" x2="40" y2="13" stroke="#475569" stroke-width="2.2" />
+                  </g>
+
+                  <!-- Main arms -->
+                  <rect x="-78" y="-4" width="156" height="8" rx="4" fill="#334155" stroke="#64748b" stroke-width="1.2" />
+
+                  <!-- Motor pods -->
+                  <rect x="-82" y="-12" width="18" height="16" rx="3" fill="#1e293b" stroke="#94a3b8" stroke-width="1.2" />
+                  <rect x="64"  y="-12" width="18" height="16" rx="3" fill="#1e293b" stroke="#94a3b8" stroke-width="1.2" />
+
+                  <!-- Center chassis & avionics pod -->
+                  <rect x="-32" y="-11" width="64" height="22" rx="6" fill="#0f172a" stroke="#38bdf8" stroke-width="1.6" />
+                  <rect x="-18" y="-17" width="36" height="7" rx="3" fill="#1e293b" stroke="#475569" stroke-width="1" />
+                  <text x="0" y="3" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="8.5" font-weight="800" fill="#cbd5e1">QNX 8.0</text>
+                  <circle id="svg-led" cx="22" cy="-3" r="3.5" fill="#10b981" />
+
+                  <!-- Spinning rotor blades -->
+                  <g id="svg-rotor-l" transform="translate(-73, -14)">
+                    <line x1="-28" y1="0" x2="28" y2="0" stroke="#e2e8f0" stroke-width="3" stroke-linecap="round" />
+                    <ellipse cx="0" cy="0" rx="28" ry="3.2" fill="#38bdf8" opacity="0.22" />
+                  </g>
+                  <g id="svg-rotor-r" transform="translate(73, -14)">
+                    <line x1="-28" y1="0" x2="28" y2="0" stroke="#e2e8f0" stroke-width="3" stroke-linecap="round" />
+                    <ellipse cx="0" cy="0" rx="28" ry="3.2" fill="#38bdf8" opacity="0.22" />
+                  </g>
+                </g>
+
+                <!-- Crash impact marker (wrong way) -->
+                <g id="svg-crash-overlay" opacity="0">
+                  <rect x="148" y="64" width="364" height="66" rx="8" fill="#4c0910" fill-opacity="0.94" stroke="#ef4444" stroke-width="2" />
+                  <text x="330" y="91" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="16" font-weight="900" fill="#ffffff" letter-spacing="0.8">THE WATCHDOG NEVER FIRED.</text>
+                  <text x="330" y="114" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="11.5" fill="#fecaca">0 QMP WATCHDOG events · flipped 180.0° · min z = 0.017 m</text>
+                </g>
+
+                <!-- BITE Flash Overlay (right way at 991.9 ms) -->
+                <g id="svg-bite-overlay" opacity="0">
+                  <rect x="10" y="10" width="620" height="310" rx="6" fill="url(#biteRadial)" stroke="#fbbf24" stroke-width="3" />
+                  <rect x="195" y="42" width="270" height="58" rx="8" fill="#7f1d1d" stroke="#fbbf24" stroke-width="2.2" />
+                  <text x="330" y="69" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="22" font-weight="900" fill="#fde047" letter-spacing="2">BITE!</text>
+                  <text x="330" y="88" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="11" font-weight="700" fill="#ffffff">QMP WATCHDOG @ 991.9 ms · action=reset</text>
+                </g>
+
+                <!-- Reboot Progress Overlay (right way while landed) -->
+                <g id="svg-reboot-overlay" opacity="0">
+                  <rect x="145" y="76" width="370" height="82" rx="8" fill="#0c121d" fill-opacity="0.95" stroke="#38bdf8" stroke-width="1.8" />
+                  <text x="330" y="102" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="13.5" font-weight="800" fill="#38bdf8" letter-spacing="0.8">QEMU RESET · REBOOTING QNX 8.0</text>
+                  <rect x="175" y="116" width="310" height="10" rx="5" fill="#182438" stroke="#24334d" />
+                  <rect id="svg-reboot-bar" x="175" y="116" width="0" height="10" rx="5" fill="#38bdf8" />
+                  <text id="svg-reboot-sub" x="330" y="144" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="10.5" fill="#cbd5e1">Reading BAR0+0x0c (16-bit) for reboot cause…</text>
+                </g>
+
+                <!-- Top-right live status HUD inside SVG -->
+                <g font-family="ui-monospace, Consolas, monospace">
+                  <rect x="478" y="14" width="146" height="44" rx="5" fill="#06090f" fill-opacity="0.85" stroke="#24334d" />
+                  <text x="488" y="31" font-size="10" fill="#8fa3bf">ESC STALE: 0 ms</text>
+                  <text id="svg-hud-state" x="488" y="47" font-size="11" font-weight="800" fill="#34d399">WATCHDOG ONLY</text>
+                </g>
+              </svg>
+            </div>
+
+            <!-- 4 Live Readout Tiles -->
+            <div class="readouts-grid" aria-label="Live telemetry readouts">
+              <div id="tile-time" class="readout-tile">
+                <span class="readout-label">Time since freeze</span>
+                <span id="val-time" class="readout-val">0.00 s</span>
+                <span id="sub-time" class="readout-sub">ready (hovering)</span>
+              </div>
+
+              <div id="tile-wdt" class="readout-tile">
+                <span class="readout-label">Watchdog countdown</span>
+                <span id="val-wdt" class="readout-val">1.00 s</span>
+                <div class="wdt-bar-track" aria-hidden="true">
+                  <div id="wdt-bar" class="wdt-bar-fill bar-frozen"></div>
+                </div>
+                <span id="sub-wdt" class="readout-sub">timeout: 1000 ms · kick 50 ms</span>
+              </div>
+
+              <div id="tile-alt" class="readout-tile">
+                <span class="readout-label">Altitude z</span>
+                <span id="val-alt" class="readout-val">1.000 m</span>
+                <span id="sub-alt" class="readout-sub">target: 1.00 m hover</span>
+              </div>
+
+              <div id="tile-tilt" class="readout-tile">
+                <span class="readout-label">Tilt</span>
+                <span id="val-tilt" class="readout-val">0.0°</span>
+                <span id="sub-tilt" class="readout-sub">flip limit: &gt;60°</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Right Column: Write Trace + QNX Console + Measured Comparison -->
+      <div class="col-stack">
+        <!-- QEMU Write Trace Panel -->
+        <section class="panel" aria-labelledby="trace-heading">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <h2 id="trace-heading" class="panel-title">QEMU Write Trace</h2>
+              <span class="panel-subtitle">pcie-mmcfg-mmio · memory_region_ops_write</span>
+            </div>
+            <span id="trace-chip" class="status-chip chip-err">WIDTH MISMATCH</span>
+          </div>
+
+          <div class="trace-body">
+            <div class="reg-cards">
+              <div id="reg-card-60" class="reg-card reg-bad">
+                <div class="reg-head">
+                  <span>0x60 · CONFIG</span>
+                  <span id="reg-size-60" class="size-pill size-bad">size 4</span>
+                </div>
+                <div id="lanes-60" class="byte-lanes" aria-label="4-byte write lanes at offset 0x60"></div>
+                <span id="reg-verdict-60" class="reg-verdict">Needs len == 2 · falls through</span>
+              </div>
+
+              <div id="reg-card-68" class="reg-card reg-bad">
+                <div class="reg-head">
+                  <span>0x68 · LOCK</span>
+                  <span id="reg-size-68" class="size-pill size-bad">size 4</span>
+                </div>
+                <div id="lanes-68" class="byte-lanes" aria-label="4-byte write lanes at offset 0x68"></div>
+                <span id="reg-verdict-68" class="reg-verdict">Needs len == 1 · timer stays off</span>
+              </div>
+            </div>
+
+            <div id="trace-lines" class="trace-lines" aria-live="polite"></div>
+
+            <p id="trace-caption" class="trace-caption">
+              In this setup, <code>pci_device_cfg_wr16</code> and <code>pci_device_cfg_wr8</code> returned <code>PCI_ERR_OK</code>, yet arrived as 4-byte writes (<code>size 4</code>) at QEMU's <code>i6300esb</code> model.
+            </p>
+          </div>
+        </section>
+
+        <!-- QNX Console Panel -->
+        <section class="panel" aria-labelledby="console-heading">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <h2 id="console-heading" class="panel-title">QNX 8.0 Console</h2>
+              <span class="panel-subtitle">x86_64 · 2 vCPUs · wdt-lab</span>
+            </div>
+            <span id="console-chip" class="status-chip chip-ok">RUNNING</span>
+          </div>
+          <div id="console-body" class="console-body" role="log" aria-live="polite" aria-label="QNX serial console output"></div>
+        </section>
+
+        <!-- Measured Values Reference Card -->
+        <section class="panel" aria-labelledby="evidence-heading">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <h2 id="evidence-heading" class="panel-title">Measured Numbers (QEMU/KVM in WSL2)</h2>
+              <span class="panel-subtitle">QEMU 8.2.2 · QNX SDP 8.0.6 · MuJoCo 4.0.1</span>
+            </div>
+          </div>
+          <div class="evidence-wrap">
+            <table class="evidence-table">
+              <thead>
+                <tr>
+                  <th>Metric</th>
+                  <th id="th-wrong">Wrong way</th>
+                  <th id="th-right">Right way (ECAM)</th>
+                  <th>Source</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>QEMU config write size (0x60 / 0x68)</td>
+                  <td data-col="wrong">size 4 / size 4</td>
+                  <td data-col="right">size 2 / size 1</td>
+                  <td class="src-cell">env06-cfg-width.json</td>
+                </tr>
+                <tr>
+                  <td>QMP WATCHDOG events</td>
+                  <td data-col="wrong">0</td>
+                  <td data-col="right">1</td>
+                  <td class="src-cell">codelab-demo-result.json</td>
+                </tr>
+                <tr>
+                  <td>Stall → QMP WATCHDOG (host)</td>
+                  <td data-col="wrong">none</td>
+                  <td data-col="right">991.89 ms</td>
+                  <td class="src-cell">codelab-demo-result.json</td>
+                </tr>
+                <tr>
+                  <td>Peak tilt after stall</td>
+                  <td data-col="wrong">180.0° (flipped)</td>
+                  <td data-col="right">34.3° (upright)</td>
+                  <td class="src-cell">codelab-demo-result.json</td>
+                </tr>
+                <tr>
+                  <td>Min altitude after stall</td>
+                  <td data-col="wrong">0.017 m</td>
+                  <td data-col="right">0.054 m (landed)</td>
+                  <td class="src-cell">codelab-demo-result.json</td>
+                </tr>
+                <tr>
+                  <td>Safe descent / QMP→ESC</td>
+                  <td data-col="wrong">—</td>
+                  <td data-col="right">0.4 m/s · 0.05 ms</td>
+                  <td class="src-cell">codelab / kh-qemu.json</td>
+                </tr>
+                <tr>
+                  <td>Post-reboot BAR0+0x0c (16-bit)</td>
+                  <td data-col="wrong">none (0 resets)</td>
+                  <td data-col="right">0x1200 (WATCHDOG)</td>
+                  <td class="src-cell">codelab-demo-result.json</td>
+                </tr>
+                <tr>
+                  <td>Returned to 1.0 m hover</td>
+                  <td data-col="wrong">false</td>
+                  <td data-col="right">true (200 fresh cmds)</td>
+                  <td class="src-cell">codelab-demo-result.json</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="footer-bar">
+      <span>All timings measured in QEMU/KVM nested in WSL2 (not bare-metal or certified hardware) · Single-file offline companion</span>
+      <div class="footer-links">
+        <a href="../../codelab/qnx-watchdog-never-fires/qnx-watchdog-never-fires.md">Read the full codelab</a>
+        <a href="https://github.com/Maher-star-eng/tether" target="_blank" rel="noopener noreferrer">TETHER on GitHub</a>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    "use strict";
+    (() => {
+      // Measured constants from codelab/demo/codelab-demo-result.json, results/env06-cfg-width.json,
+      // and codelab/qnx-watchdog-never-fires/qnx-watchdog-never-fires.md
+      const MEASURED = {
+        hoverZ: 1.0,
+        timeoutS: 1.0,          // setup.watchdog_timeout_ms = 1000
+        kickMs: 50,             // setup.kick_period_ms = 50
+        gustDurationS: 0.35,    // setup.gust_duration_s = 0.35
+        biteS: 0.99189,         // right_ecam_exact_width.stall_to_qmp_watchdog_ms_host = 991.89 ms
+        wrongMaxTilt: 180.0,    // wrong_pci_cfg_wr.max_tilt_after_stall_deg = 180.0
+        wrongMinZ: 0.017,       // wrong_pci_cfg_wr.min_z_after_stall_m = 0.017
+        rightMaxTilt: 34.3,     // right_ecam_exact_width.max_tilt_after_stall_deg = 34.3
+        rightMinZ: 0.054,       // right_ecam_exact_width.min_z_after_stall_m = 0.054
+        safeDescentMps: 0.4,    // host ESC safe descent rate = 0.4 m/s
+        qmpToEscMs: 0.05,       // codelab / results/kh-qemu.json
+      };
+
+      // SVG vertical mapping: 1.5 m -> y=44, 1.0 m -> y=126, 0.5 m -> y=208, 0.0 m -> y=290
+      // (164 px per meter). Clamped so skids (+13 px) or inverted top pod (+17 px) rest cleanly on y=290.
+      function altToSvgY(zMeters, flipped) {
+        const clamped = Math.max(0, Math.min(1.5, zMeters));
+        const rawY = 290 - clamped * 164;
+        const maxCenterY = flipped ? 273 : 277;
+        return Math.min(maxCenterY, rawY);
+      }
+
+      const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+      let prefersReducedMotion = reducedMotionQuery.matches;
+      if (typeof reducedMotionQuery.addEventListener === "function") {
+        reducedMotionQuery.addEventListener("change", (e) => {
+          prefersReducedMotion = e.matches;
+        });
+      }
+
+      const state = {
+        mode: "wrong",       // "wrong" | "ecam"
+        running: false,
+        finished: false,
+        rafId: null,
+        startMs: 0,
+        lastConsoleStage: -1,
+        biteFlashed: false,
+        rotorPhase: 0,
+      };
+
+      const el = {
+        escPill: document.getElementById("esc-pill"),
+        outcomeBanner: document.getElementById("outcome-banner"),
+        outcomeTitle: document.getElementById("outcome-title"),
+        outcomeMeta: document.getElementById("outcome-meta"),
+        outcomeBadge: document.getElementById("outcome-badge"),
+
+        btnWrong: document.getElementById("btn-mode-wrong"),
+        btnRight: document.getElementById("btn-mode-right"),
+        btnFreeze: document.getElementById("btn-freeze"),
+        btnReset: document.getElementById("btn-reset"),
+
+        cfgChip: document.getElementById("cfg-chip"),
+        codeFilename: document.getElementById("code-filename"),
+        codeNote: document.getElementById("code-note"),
+        codeSnippet: document.getElementById("code-snippet"),
+
+        scenePhaseSub: document.getElementById("scene-phase-sub"),
+        wdtStatusChip: document.getElementById("wdt-status-chip"),
+        svgStage: document.getElementById("svg-stage"),
+        svgDrone: document.getElementById("svg-drone"),
+        svgShadow: document.getElementById("svg-shadow"),
+        svgThrust: document.getElementById("svg-thrust"),
+        svgLed: document.getElementById("svg-led"),
+        svgRotorL: document.getElementById("svg-rotor-l"),
+        svgRotorR: document.getElementById("svg-rotor-r"),
+        svgGust: document.getElementById("svg-gust"),
+        svgDescentInd: document.getElementById("svg-descent-ind"),
+        svgCrashOverlay: document.getElementById("svg-crash-overlay"),
+        svgBiteOverlay: document.getElementById("svg-bite-overlay"),
+        svgRebootOverlay: document.getElementById("svg-reboot-overlay"),
+        svgRebootBar: document.getElementById("svg-reboot-bar"),
+        svgRebootSub: document.getElementById("svg-reboot-sub"),
+        svgHudState: document.getElementById("svg-hud-state"),
+
+        tileTime: document.getElementById("tile-time"),
+        valTime: document.getElementById("val-time"),
+        subTime: document.getElementById("sub-time"),
+        tileWdt: document.getElementById("tile-wdt"),
+        valWdt: document.getElementById("val-wdt"),
+        wdtBar: document.getElementById("wdt-bar"),
+        subWdt: document.getElementById("sub-wdt"),
+        tileAlt: document.getElementById("tile-alt"),
+        valAlt: document.getElementById("val-alt"),
+        subAlt: document.getElementById("sub-alt"),
+        tileTilt: document.getElementById("tile-tilt"),
+        valTilt: document.getElementById("val-tilt"),
+        subTilt: document.getElementById("sub-tilt"),
+
+        traceChip: document.getElementById("trace-chip"),
+        regCard60: document.getElementById("reg-card-60"),
+        regSize60: document.getElementById("reg-size-60"),
+        lanes60: document.getElementById("lanes-60"),
+        regVerdict60: document.getElementById("reg-verdict-60"),
+        regCard68: document.getElementById("reg-card-68"),
+        regSize68: document.getElementById("reg-size-68"),
+        lanes68: document.getElementById("lanes-68"),
+        regVerdict68: document.getElementById("reg-verdict-68"),
+        traceLines: document.getElementById("trace-lines"),
+        traceCaption: document.getElementById("trace-caption"),
+
+        consoleChip: document.getElementById("console-chip"),
+        consoleBody: document.getElementById("console-body"),
+
+        thWrong: document.getElementById("th-wrong"),
+        thRight: document.getElementById("th-right"),
+      };
+
+      const CODE_SNIPPETS = {
+        wrong:
+          '<span class="tok-cmt">/* Path A ("wrong"): textbook pci_device_cfg_wr16/wr8 calls */</span>\n' +
+          '<span class="tok-ty">pci_err_t</span> e1 = <span class="tok-fn">pci_device_cfg_wr16</span>(hdl, <span class="tok-num">0x60</span>, <span class="tok-num">0x0003</span>, <span class="tok-kw">NULL</span>); <span class="tok-cmt">/* CONFIG */</span>\n' +
+          '<span class="tok-ty">pci_err_t</span> e2 = <span class="tok-fn">pci_device_cfg_wr8</span> (hdl, <span class="tok-num">0x68</span>, <span class="tok-num">0x02</span>,   <span class="tok-kw">NULL</span>); <span class="tok-cmt">/* LOCK   */</span>\n' +
+          '<span class="tok-cmt">/* Both return PCI_ERR_OK (0), yet arrived as </span><span class="tok-bad">4-byte writes</span><span class="tok-cmt"> in this setup. */</span>',
+
+        ecam:
+          '<span class="tok-cmt">/* Path B ("ecam"): map only this device\'s 4 KB ECAM page (8086:25ab) */</span>\n' +
+          '<span class="tok-kw">volatile</span> <span class="tok-ty">uint8_t</span> *cfg = <span class="tok-fn">mmap_device_memory</span>(\n' +
+          '    <span class="tok-kw">NULL</span>, <span class="tok-num">4096</span>, PROT_READ | PROT_WRITE | PROT_NOCACHE, <span class="tok-num">0</span>, phys);\n' +
+          '<span class="tok-fn">assert</span>(*(<span class="tok-kw">volatile</span> <span class="tok-ty">uint16_t</span> *)(cfg + <span class="tok-num">0x00</span>) == <span class="tok-num">0x8086</span>);\n' +
+          '<span class="tok-fn">assert</span>(*(<span class="tok-kw">volatile</span> <span class="tok-ty">uint16_t</span> *)(cfg + <span class="tok-num">0x02</span>) == <span class="tok-num">0x25ab</span>);\n' +
+          '<span class="tok-cmt">/* Exact-width stores: 16-bit at 0x60, 8-bit at 0x68 */</span>\n' +
+          '*(<span class="tok-kw">volatile</span> <span class="tok-ty">uint16_t</span> *)(cfg + <span class="tok-num">0x60</span>) = <span class="tok-num">0x0003</span>; <span class="tok-cmt">/* CONFIG: </span><span class="tok-ok">size 2</span><span class="tok-cmt"> */</span>\n' +
+          '*(<span class="tok-kw">volatile</span> <span class="tok-ty">uint8_t</span>  *)(cfg + <span class="tok-num">0x68</span>) = <span class="tok-num">0x02</span>;   <span class="tok-cmt">/* LOCK:   </span><span class="tok-ok">size 1</span><span class="tok-cmt"> */</span>',
+      };
+
+      function clearConsole() {
+        el.consoleBody.replaceChildren();
+      }
+
+      function addConsoleLine(text, cls) {
+        const div = document.createElement("div");
+        div.className = "con-line";
+        if (cls === "reset") {
+          const span = document.createElement("span");
+          span.className = "con-reset";
+          span.textContent = text;
+          div.appendChild(span);
+        } else {
+          if (cls) div.classList.add(cls);
+          div.textContent = text;
+        }
+        el.consoleBody.appendChild(div);
+        el.consoleBody.scrollTop = el.consoleBody.scrollHeight;
+      }
+
+      function renderByteLanes(container, activeCount, isOk) {
+        container.replaceChildren();
+        for (let i = 0; i < 4; i += 1) {
+          const lane = document.createElement("span");
+          lane.className = "lane";
+          if (i < activeCount) {
+            lane.classList.add(isOk ? "lane-hit-ok" : "lane-hit-bad");
+          }
+          lane.textContent = "B" + i;
+          container.appendChild(lane);
+        }
+      }
+
+      function setEscPill(text, cls) {
+        el.escPill.className = "mode-pill " + cls;
+        el.escPill.textContent = text;
+      }
+
+      function showOutcomeBanner(kind, title, meta, badge) {
+        el.outcomeBanner.className = "outcome-banner " + (kind === "amber" ? "banner-amber" : "banner-red");
+        el.outcomeTitle.textContent = title;
+        el.outcomeMeta.textContent = meta;
+        el.outcomeBadge.textContent = badge;
+      }
+
+      function hideOutcomeBanner() {
+        el.outcomeBanner.className = "outcome-banner banner-red hidden";
+      }
+
+      function updateEvidenceHighlight() {
+        const isWrong = state.mode === "wrong";
+        document.querySelectorAll('td[data-col="wrong"]').forEach((td) => {
+          td.className = isWrong ? "col-active-wrong" : "";
+        });
+        document.querySelectorAll('td[data-col="right"]').forEach((td) => {
+          td.className = isWrong ? "" : "col-active-right";
+        });
+      }
+
+      function renderStaticModeUI() {
+        const isWrong = state.mode === "wrong";
+
+        el.btnWrong.setAttribute("aria-checked", isWrong ? "true" : "false");
+        el.btnRight.setAttribute("aria-checked", isWrong ? "false" : "true");
+
+        el.codeSnippet.innerHTML = isWrong ? CODE_SNIPPETS.wrong : CODE_SNIPPETS.ecam;
+        el.codeFilename.textContent = isWrong
+          ? "codelab/demo/wdt_lab.c · -m wrong"
+          : "codelab/demo/wdt_lab.c · -m ecam";
+        el.codeNote.textContent = isWrong
+          ? "Both calls return PCI_ERR_OK (0)"
+          : "Exact 2-byte and 1-byte transactions";
+
+        el.cfgChip.className = "status-chip " + (isWrong ? "chip-err" : "chip-ok");
+        el.cfgChip.textContent = isWrong
+          ? "SEEN BY QEMU: SIZE 4"
+          : "SEEN BY QEMU: SIZE 2 / SIZE 1";
+
+        el.wdtStatusChip.className = "status-chip " + (isWrong ? "chip-err" : "chip-ok");
+        el.wdtStatusChip.textContent = isWrong
+          ? "WDT: NOT ARMED (SIZE 4)"
+          : "WDT: ARMED · 50 ms KICKS";
+
+        // Write Trace Panel
+        el.traceChip.className = "status-chip " + (isWrong ? "chip-err" : "chip-ok");
+        el.traceChip.textContent = isWrong ? "SIZE 4 · MISSED" : "EXACT WIDTH · ARMED";
+
+        el.regCard60.className = "reg-card " + (isWrong ? "reg-bad" : "reg-ok");
+        el.regSize60.className = "size-pill " + (isWrong ? "size-bad" : "size-ok");
+        el.regSize60.textContent = isWrong ? "size 4" : "size 2";
+        renderByteLanes(el.lanes60, isWrong ? 4 : 2, !isWrong);
+        el.regVerdict60.textContent = isWrong
+          ? "Needs len == 2 · falls through"
+          : "Matched len == 2 · scale & reboot set";
+
+        el.regCard68.className = "reg-card " + (isWrong ? "reg-bad" : "reg-ok");
+        el.regSize68.className = "size-pill " + (isWrong ? "size-bad" : "size-ok");
+        el.regSize68.textContent = isWrong ? "size 4" : "size 1";
+        renderByteLanes(el.lanes68, isWrong ? 4 : 1, !isWrong);
+        el.regVerdict68.textContent = isWrong
+          ? "Needs len == 1 · timer stays off"
+          : "Matched len == 1 · timer enabled";
+
+        if (isWrong) {
+          el.traceLines.innerHTML =
+            '<div class="trace-line">memory_region_ops_write addr 0xb0028060 value 0x1103 <span class="trace-hl-bad">size 4</span> name \'pcie-mmcfg-mmio\'</div>' +
+            '<div class="trace-line">memory_region_ops_write addr 0xb0028068 value 0x10   <span class="trace-hl-bad">size 4</span> name \'pcie-mmcfg-mmio\'</div>' +
+            '<div class="trace-line"><span class="tok-cmt">→ i6300esb_config_write() checks (0x60 &amp;&amp; len==2) / (0x68 &amp;&amp; len==1) → fallthrough</span></div>';
+          el.traceCaption.innerHTML =
+            'Probe trace from <code>results/env06-cfg-width.json</code>: both 16-bit and 8-bit config writes arrived as 4-byte writes in this setup, so QEMU\'s <code>i6300esb</code> timer never started.';
+        } else {
+          el.traceLines.innerHTML =
+            '<div class="trace-line">memory_region_ops_write addr 0xb0028060 value 0x4403 <span class="trace-hl-ok">size 2</span> name \'pcie-mmcfg-mmio\'</div>' +
+            '<div class="trace-line">memory_region_ops_write addr 0xb0028068 value 0x40   <span class="trace-hl-ok">size 1</span> name \'pcie-mmcfg-mmio\'</div>' +
+            '<div class="trace-line"><span class="tok-cmt">→ i6300esb_config_write() matched exact widths → 1.00 s two-stage timer active</span></div>';
+          el.traceCaption.innerHTML =
+            'Probe trace from <code>results/env06-cfg-width.json</code>: volatile <code>uint16_t</code> / <code>uint8_t</code> ECAM stores arrived as <code>size 2</code> and <code>size 1</code>, arming the hardware timer.';
+        }
+
+        updateEvidenceHighlight();
+      }
+
+      function populateInitialConsole() {
+        clearConsole();
+        addConsoleLine("QNX noname 8.0.0 x86pc x86_64 · QEMU q35 (-device i6300esb)", "con-dim");
+        addConsoleLine("# ./devp-ivshmem & ; ./flightctl &   # 500 Hz hover at (0, 0, 1.0) m", "con-prompt");
+        if (state.mode === "wrong") {
+          addConsoleLine("# ./wdt-lab -m wrong -k 50 &", "con-prompt");
+          addConsoleLine('{"src":"wdt-lab","event":"armed","mode":"wrong","cfg_wr16_rc":0,"cfg_wr8_rc":0,"bite_after_ms":1000,"kick_ms":50}', "con-warn");
+          addConsoleLine("[host] ESC: GUEST · hover z = 1.000 m · esc_stale_ms = 0 (watchdog-only)", "con-dim");
+        } else {
+          addConsoleLine("# ./wdt-lab -m ecam -k 50 &", "con-prompt");
+          addConsoleLine('{"src":"wdt-lab","event":"armed","mode":"ecam","cfg_widths":"16bit_0x60_8bit_0x68","bite_after_ms":1000,"kick_ms":50}', "con-ok");
+          addConsoleLine("[host] ESC: GUEST · hover z = 1.000 m · esc_stale_ms = 0 (watchdog-only)", "con-dim");
+        }
+        el.consoleChip.className = "status-chip chip-ok";
+        el.consoleChip.textContent = "RUNNING";
+      }
+
+      function setDroneVisual(opts) {
+        const {
+          z,
+          tiltDeg,
+          thrustOpacity,
+          ledColor,
+          spinRotors,
+          gustOpacity,
+          descentOpacity,
+          crashOpacity,
+          biteOpacity,
+          rebootOpacity,
+          rebootPct,
+          rebootText,
+          hudText,
+          hudColor,
+        } = opts;
+
+        const flipped = Math.abs(tiltDeg) > 130;
+        const y = altToSvgY(z, flipped);
+        el.svgDrone.setAttribute("transform", `translate(330, ${y.toFixed(1)}) rotate(${tiltDeg.toFixed(1)})`);
+
+        // Shadow shrinks & fades with height
+        const heightNorm = Math.max(0, Math.min(1, z / 1.2));
+        const shadowRx = 58 - heightNorm * 18;
+        const shadowOp = 0.65 - heightNorm * 0.35;
+        el.svgShadow.setAttribute("rx", shadowRx.toFixed(1));
+        el.svgShadow.setAttribute("opacity", shadowOp.toFixed(2));
+
+        el.svgThrust.setAttribute("opacity", String(thrustOpacity));
+        el.svgLed.setAttribute("fill", ledColor);
+
+        if (spinRotors && !prefersReducedMotion) {
+          state.rotorPhase = (state.rotorPhase + 1) % 2;
+          const sx = state.rotorPhase === 0 ? 1 : 0.72;
+          el.svgRotorL.setAttribute("transform", `translate(-73, -14) scale(${sx}, 1)`);
+          el.svgRotorR.setAttribute("transform", `translate(73, -14) scale(${sx}, 1)`);
+        } else {
+          el.svgRotorL.setAttribute("transform", "translate(-73, -14)");
+          el.svgRotorR.setAttribute("transform", "translate(73, -14)");
+        }
+
+        el.svgGust.setAttribute("opacity", String(gustOpacity));
+        el.svgDescentInd.setAttribute("opacity", String(descentOpacity));
+        el.svgCrashOverlay.setAttribute("opacity", String(crashOpacity));
+        el.svgBiteOverlay.setAttribute("opacity", String(biteOpacity));
+        el.svgRebootOverlay.setAttribute("opacity", String(rebootOpacity));
+        if (rebootPct != null) {
+          el.svgRebootBar.setAttribute("width", String(Math.round(310 * Math.max(0, Math.min(1, rebootPct)))));
+        }
+        if (rebootText) {
+          el.svgRebootSub.textContent = rebootText;
+        }
+        if (hudText) {
+          el.svgHudState.textContent = hudText;
+          el.svgHudState.setAttribute("fill", hudColor || "#34d399");
+        }
+      }
+
+      function setReadouts(opts) {
+        el.valTime.textContent = opts.timeText;
+        el.subTime.textContent = opts.timeSub;
+        el.tileTime.className = "readout-tile " + (opts.timeCls || "");
+
+        el.valWdt.textContent = opts.wdtText;
+        el.subWdt.textContent = opts.wdtSub;
+        el.tileWdt.className = "readout-tile " + (opts.wdtCls || "");
+        el.wdtBar.style.width = `${Math.max(0, Math.min(100, opts.wdtPct))}%`;
+        el.wdtBar.className = "wdt-bar-fill " + (opts.wdtBarCls || "");
+
+        el.valAlt.textContent = opts.altText;
+        el.subAlt.textContent = opts.altSub;
+        el.tileAlt.className = "readout-tile " + (opts.altCls || "");
+
+        el.valTilt.textContent = opts.tiltText;
+        el.subTilt.textContent = opts.tiltSub;
+        el.tileTilt.className = "readout-tile " + (opts.tiltCls || "");
+      }
+
+      function stopAnimation() {
+        if (state.rafId !== null) {
+          cancelAnimationFrame(state.rafId);
+          state.rafId = null;
+        }
+        state.running = false;
+      }
+
+      function startIdleHoverLoop() {
+        stopAnimation();
+        if (prefersReducedMotion) return;
+        const hoverStart = performance.now();
+        function tickHover(now) {
+          if (state.running || state.finished) return;
+          const t = (now - hoverStart) / 1000;
+          const bob = Math.sin(t * 3.1) * 0.008;
+          setDroneVisual({
+            z: MEASURED.hoverZ + bob,
+            tiltDeg: Math.sin(t * 2.1) * 0.4,
+            thrustOpacity: 0.85,
+            ledColor: "#10b981",
+            spinRotors: true,
+            gustOpacity: 0,
+            descentOpacity: 0,
+            crashOpacity: 0,
+            biteOpacity: 0,
+            rebootOpacity: 0,
+            hudText: "WATCHDOG ONLY",
+            hudColor: "#34d399",
+          });
+          state.rafId = requestAnimationFrame(tickHover);
+        }
+        state.rafId = requestAnimationFrame(tickHover);
+      }
+
+      function resetLab() {
+        stopAnimation();
+        state.finished = false;
+        state.lastConsoleStage = -1;
+        state.biteFlashed = false;
+        el.svgStage.classList.remove("bite-flash");
+
+        el.btnFreeze.disabled = false;
+        el.btnFreeze.textContent = "Freeze the system";
+
+        hideOutcomeBanner();
+        renderStaticModeUI();
+        populateInitialConsole();
+
+        setEscPill("GUEST · HOVER", "mode-guest");
+        el.scenePhaseSub.textContent = "500 Hz QNX flightctl · steady 1.00 m hover";
+
+        const isWrong = state.mode === "wrong";
+        setReadouts({
+          timeText: "0.00 s",
+          timeSub: "ready (hovering)",
+          wdtText: "1.00 s",
+          wdtSub: isWrong ? "timer inactive (size 4)" : "armed · kicks every 50 ms",
+          wdtPct: 100,
+          wdtBarCls: isWrong ? "bar-frozen" : "",
+          wdtCls: isWrong ? "tile-red" : "tile-green",
+          altText: "1.000 m",
+          altSub: "target: 1.00 m hover",
+          tiltText: "0.0°",
+          tiltSub: "flip limit: >60°",
+        });
+
+        setDroneVisual({
+          z: MEASURED.hoverZ,
+          tiltDeg: 0,
+          thrustOpacity: 0.85,
+          ledColor: "#10b981",
+          spinRotors: false,
+          gustOpacity: 0,
+          descentOpacity: 0,
+          crashOpacity: 0,
+          biteOpacity: 0,
+          rebootOpacity: 0,
+          rebootPct: 0,
+          hudText: "WATCHDOG ONLY",
+          hudColor: "#34d399",
+        });
+
+        startIdleHoverLoop();
+      }
+
+      function smoothstep(a, b, x) {
+        const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+        return t * t * (3 - 2 * t);
+      }
+
+      // ---- WRONG WAY REPLAY (3.20 s) ----
+      function stepWrong(elapsedS) {
+        const crashS = 2.15;
+        const endS = 3.20;
+        const t = Math.min(elapsedS, endS);
+
+        // Console milestones
+        if (state.lastConsoleStage < 0) {
+          state.lastConsoleStage = 0;
+          addConsoleLine("# ./seu-inject stall -d 4000 -i 1 &", "con-prompt");
+          addConsoleLine("[guest] both vCPUs pinned (SCHED_FIFO max prio) — kicks frozen", "con-err");
+          addConsoleLine("[host] waiting for QMP WATCHDOG (esc_stale_ms = 0)…", "con-warn");
+          el.consoleChip.className = "status-chip chip-err";
+          el.consoleChip.textContent = "STALLED";
+          setEscPill("GUEST · STALLED", "mode-stalled");
+          el.scenePhaseSub.textContent = "whole-guest vCPU stall · watchdog countdown frozen";
+          el.wdtStatusChip.className = "status-chip chip-err";
+          el.wdtStatusChip.textContent = "WDT: FROZEN AT 1.00 s";
+        }
+
+        // Tilt 0 -> 180.0 deg (measured max_tilt_after_stall_deg)
+        let tilt = 0;
+        if (t < 0.45) {
+          tilt = 16.0 * smoothstep(0, 0.45, t);
+        } else if (t < crashS) {
+          tilt = 16.0 + (MEASURED.wrongMaxTilt - 16.0) * smoothstep(0.45, crashS, t);
+        } else {
+          tilt = MEASURED.wrongMaxTilt;
+        }
+
+        // Altitude 1.000 m -> 0.017 m (measured min_z_after_stall_m)
+        let alt = MEASURED.hoverZ;
+        if (t < 0.55) {
+          alt = MEASURED.hoverZ - 0.045 * smoothstep(0, 0.55, t);
+        } else if (t < crashS) {
+          const u = (t - 0.55) / (crashS - 0.55);
+          alt = 0.955 - (0.955 - MEASURED.wrongMinZ) * (u * u);
+        } else {
+          alt = MEASURED.wrongMinZ;
+        }
+
+        const gustOp = t < MEASURED.gustDurationS ? 1 : 0;
+        const crashed = t >= crashS;
+
+        if (crashed && state.lastConsoleStage < 1) {
+          state.lastConsoleStage = 1;
+          addConsoleLine("[host] qmp_watchdog_count = 0 · flipped_over_60_deg = true", "con-err");
+          addConsoleLine("[host] max_tilt = 180.0 deg · min_z = 0.017 m (floor impact)", "con-err");
+          addConsoleLine("The watchdog never fired.", "reset");
+          setEscPill("CRASHED · 180°", "mode-stalled");
+          el.scenePhaseSub.textContent = "The watchdog never fired — flipped 180.0° into floor";
+          showOutcomeBanner(
+            "red",
+            "The watchdog never fired.",
+            "cfg_wr16/wr8 returned PCI_ERR_OK (0), yet arrived as 4-byte writes in this setup · 0 QMP WATCHDOG events",
+            "180.0° FLIP · z = 0.017 m"
+          );
+        }
+
+        setDroneVisual({
+          z: alt,
+          tiltDeg: tilt,
+          thrustOpacity: crashed ? 0 : 0.72,
+          ledColor: "#ef4444",
+          spinRotors: !crashed,
+          gustOpacity: gustOp,
+          descentOpacity: 0,
+          crashOpacity: crashed ? 1 : 0,
+          biteOpacity: 0,
+          rebootOpacity: 0,
+          hudText: crashed ? "0 BITES · CRASH" : "STALLED · 0 BITES",
+          hudColor: "#fca5a5",
+        });
+
+        setReadouts({
+          timeText: `${t.toFixed(2)} s`,
+          timeSub: crashed ? "0 QMP WATCHDOG events" : "both vCPUs frozen",
+          timeCls: "tile-red",
+          wdtText: "1.00 s",
+          wdtSub: "FROZEN · timer never started",
+          wdtPct: 100,
+          wdtBarCls: "bar-frozen",
+          wdtCls: "tile-red",
+          altText: `${alt.toFixed(3)} m`,
+          altSub: crashed ? "measured min z: 0.017 m" : "losing lift under locked cmd",
+          altCls: crashed ? "tile-red" : "",
+          tiltText: `${tilt.toFixed(1)}°`,
+          tiltSub: tilt > 60 ? "FLIPPED >60° (max 180.0°)" : "tilting under 0.35 N gust",
+          tiltCls: tilt > 60 ? "tile-red" : "tile-amber",
+        });
+
+        if (elapsedS >= endS) {
+          stopAnimation();
+          state.finished = true;
+          el.btnFreeze.disabled = false;
+          el.btnFreeze.textContent = "Replay freeze";
+        }
+      }
+
+      // ---- RIGHT WAY REPLAY (ECAM exact-width, 7.60 s total) ----
+      function stepRight(elapsedS) {
+        const biteS = MEASURED.biteS;         // 0.99189 s (measured)
+        const levelEndS = 1.45;               // level from 34.3° -> 0.0°
+        const landS = 3.70;                   // 0.4 m/s safe descent to 0.054 m
+        const rebootEndS = 5.75;              // compressed QNX 8.0 reboot visual
+        const climbEndS = 7.55;               // re-arm & climb back to 1.000 m
+
+        // Stage 0: Stall injected -> countdown ticks 1.00 -> 0.00 s
+        if (state.lastConsoleStage < 0) {
+          state.lastConsoleStage = 0;
+          addConsoleLine("# ./seu-inject stall -d 4000 -i 1 &", "con-prompt");
+          addConsoleLine("[guest] both vCPUs pinned (SCHED_FIFO max prio) — 50 ms kicks stopped", "con-warn");
+          addConsoleLine("[hwdt] i6300esb countdown running (stage 1 + stage 2 = 1.00 s)…", "con-dim");
+          el.consoleChip.className = "status-chip chip-warn";
+          el.consoleChip.textContent = "STALLED";
+          setEscPill("GUEST · STALLED", "mode-stalled");
+          el.scenePhaseSub.textContent = "vCPUs stalled · i6300esb hardware timer counting down";
+          el.wdtStatusChip.className = "status-chip chip-warn";
+          el.wdtStatusChip.textContent = "WDT: COUNTING DOWN";
+        }
+
+        if (elapsedS < biteS) {
+          const frac = elapsedS / biteS;
+          const remS = Math.max(0, MEASURED.timeoutS * (1 - frac));
+          const tilt = MEASURED.rightMaxTilt * smoothstep(0, biteS, elapsedS);
+          const alt = MEASURED.hoverZ - 0.070 * smoothstep(0.15, biteS, elapsedS);
+
+          setDroneVisual({
+            z: alt,
+            tiltDeg: tilt,
+            thrustOpacity: 0.8,
+            ledColor: "#f59e0b",
+            spinRotors: true,
+            gustOpacity: elapsedS < MEASURED.gustDurationS ? 1 : 0,
+            descentOpacity: 0,
+            crashOpacity: 0,
+            biteOpacity: 0,
+            rebootOpacity: 0,
+            hudText: "COUNTDOWN ACTIVE",
+            hudColor: "#fbbf24",
+          });
+
+          setReadouts({
+            timeText: `${elapsedS.toFixed(2)} s`,
+            timeSub: "vCPUs frozen · kicks stopped",
+            timeCls: "tile-amber",
+            wdtText: `${remS.toFixed(2)} s`,
+            wdtSub: "hardware timer counting down",
+            wdtPct: remS * 100,
+            wdtBarCls: remS < 0.35 ? "bar-bite" : "bar-warn",
+            wdtCls: remS < 0.35 ? "tile-red" : "tile-amber",
+            altText: `${alt.toFixed(3)} m`,
+            altSub: "slight dip under frozen cmd",
+            tiltText: `${tilt.toFixed(1)}°`,
+            tiltSub: "approaching 34.3° peak",
+            tiltCls: tilt > 20 ? "tile-amber" : "",
+          });
+          return;
+        }
+
+        // Stage 1: BITE @ 991.89 ms -> SAFE DESCENT (0.4 m/s)
+        if (state.lastConsoleStage < 1) {
+          state.lastConsoleStage = 1;
+          addConsoleLine('[qmp] +991.9 ms {"event":"WATCHDOG","data":{"action":"reset"}}', "con-err");
+          addConsoleLine("[esc] GUEST -> SAFE (0.05 ms reaction) · leveling from 34.3 deg · descent 0.4 m/s", "con-warn");
+          addConsoleLine("[qmp] RESET (count=2) · QEMU resetting QNX 8.0 guest", "con-dim");
+          setEscPill("SAFE DESCENT · 0.4 m/s", "mode-safe");
+          el.scenePhaseSub.textContent = "BITE @ 991.9 ms · host ESC leveling & descending at 0.4 m/s";
+          el.wdtStatusChip.className = "status-chip chip-err";
+          el.wdtStatusChip.textContent = "WDT: BITE @ 991.9 ms";
+          if (!state.biteFlashed && !prefersReducedMotion) {
+            state.biteFlashed = true;
+            el.svgStage.classList.remove("bite-flash");
+            void el.svgStage.offsetWidth;
+            el.svgStage.classList.add("bite-flash");
+          }
+          showOutcomeBanner(
+            "amber",
+            "WATCHDOG BITE AT 991.9 ms — SAFE DESCENT",
+            "QMP WATCHDOG fired (measured 991.89 ms) · caught at 34.3° tilt · descending at 0.4 m/s",
+            "HOST ESC: SAFE"
+          );
+        }
+
+        if (elapsedS < landS) {
+          const biteFlashOn = elapsedS < biteS + 0.42;
+          const levelU = smoothstep(biteS, levelEndS, elapsedS);
+          const tilt = MEASURED.rightMaxTilt * (1 - levelU);
+          // Descend at 0.4 m/s from ~0.930 m down to 0.054 m (exact measured min_z)
+          const descendElapsed = Math.max(0, elapsedS - biteS);
+          const alt = Math.max(MEASURED.rightMinZ, 0.930 - MEASURED.safeDescentMps * descendElapsed);
+
+          setDroneVisual({
+            z: alt,
+            tiltDeg: tilt,
+            thrustOpacity: 0.72,
+            ledColor: "#f59e0b",
+            spinRotors: true,
+            gustOpacity: 0,
+            descentOpacity: biteFlashOn ? 0 : 1,
+            crashOpacity: 0,
+            biteOpacity: biteFlashOn ? (prefersReducedMotion ? 0.92 : 1) : 0,
+            rebootOpacity: 0,
+            hudText: biteFlashOn ? "BITE! @ 991.9 ms" : "SAFE DESCENT 0.4 m/s",
+            hudColor: "#fde68a",
+          });
+
+          setReadouts({
+            timeText: `${elapsedS.toFixed(2)} s`,
+            timeSub: "bite @ 991.9 ms (measured)",
+            timeCls: "tile-amber",
+            wdtText: "0.00 s",
+            wdtSub: "BITE! QMP WATCHDOG fired",
+            wdtPct: 0,
+            wdtBarCls: "bar-bite",
+            wdtCls: "tile-red",
+            altText: `${alt.toFixed(3)} m`,
+            altSub: "safe descent at 0.4 m/s",
+            altCls: "tile-amber",
+            tiltText: `${tilt.toFixed(1)}°`,
+            tiltSub: "peak 34.3° · leveling upright",
+            tiltCls: tilt > 5 ? "tile-amber" : "tile-green",
+          });
+          return;
+        }
+
+        // Stage 2: Landed upright + QNX 8.0 reboot animation
+        if (state.lastConsoleStage < 2) {
+          state.lastConsoleStage = 2;
+          addConsoleLine("[esc] SAFE -> LANDED (z = 0.054 m, upright, tilt = 0.0 deg)", "con-ok");
+          addConsoleLine("[qnx] Booting QNX Neutrino 8.0.0 x86_64…", "con-dim");
+          el.consoleChip.className = "status-chip chip-wait";
+          el.consoleChip.textContent = "REBOOTING";
+          setEscPill("LANDED · REBOOTING", "mode-landed");
+          el.scenePhaseSub.textContent = "landed upright (z = 0.054 m) · QNX 8.0 rebooting";
+        }
+
+        if (elapsedS < rebootEndS) {
+          const rPct = (elapsedS - landS) / (rebootEndS - landS);
+          const subTxt = rPct < 0.55
+            ? "QEMU reset complete · starting QNX 8.0 kernel…"
+            : "Startup complete · running ./wdt-lab -b (16-bit read 0x0c)…";
+
+          if (rPct >= 0.65 && state.lastConsoleStage < 3) {
+            state.lastConsoleStage = 3;
+            addConsoleLine("[qnx] Startup complete", "con-ok");
+            addConsoleLine("# ./wdt-lab -b", "con-prompt");
+            addConsoleLine('{"src":"wdt-lab","event":"boot_cause","boot_cause":"WATCHDOG","reload_raw":"0x1200"}', "con-err");
+            addConsoleLine("LAST RESET: WATCHDOG", "reset");
+            showOutcomeBanner(
+              "red",
+              "LAST RESET: WATCHDOG",
+              "wdt-lab -b 16-bit read of BAR0+0x0c = 0x1200 · bite @ 991.89 ms · peak tilt 34.3°",
+              "0x1200 · REBOOT VERIFIED"
+            );
+          }
+
+          setDroneVisual({
+            z: MEASURED.rightMinZ,
+            tiltDeg: 0,
+            thrustOpacity: 0,
+            ledColor: "#3b82f6",
+            spinRotors: false,
+            gustOpacity: 0,
+            descentOpacity: 0,
+            crashOpacity: 0,
+            biteOpacity: 0,
+            rebootOpacity: 1,
+            rebootPct: rPct,
+            rebootText: subTxt,
+            hudText: "LANDED · REBOOTING",
+            hudColor: "#93c5fd",
+          });
+
+          setReadouts({
+            timeText: `${elapsedS.toFixed(2)} s`,
+            timeSub: "reboot replay (compressed)",
+            wdtText: "0x1200",
+            wdtSub: rPct >= 0.65 ? "LAST RESET: WATCHDOG" : "VM reset in progress",
+            wdtPct: 0,
+            wdtBarCls: "bar-bite",
+            wdtCls: rPct >= 0.65 ? "tile-red" : "",
+            altText: `${MEASURED.rightMinZ.toFixed(3)} m`,
+            altSub: "measured min z: 0.054 m",
+            altCls: "tile-green",
+            tiltText: "0.0°",
+            tiltSub: "landed upright (max 34.3°)",
+            tiltCls: "tile-green",
+          });
+          return;
+        }
+
+        // Stage 3: Re-arm on ground (200 fresh 500 Hz cmds) & climb back to 1.00 m
+        if (state.lastConsoleStage < 4) {
+          state.lastConsoleStage = 4;
+          addConsoleLine("# ./devp-ivshmem & ; ./flightctl &", "con-prompt");
+          addConsoleLine("[esc] LANDED -> GUEST (200 fresh 500 Hz cmds) · climbing back to 1.00 m", "con-ok");
+          el.consoleChip.className = "status-chip chip-ok";
+          el.consoleChip.textContent = "RECOVERED";
+          setEscPill("GUEST · RECOVERED", "mode-guest");
+          el.scenePhaseSub.textContent = "re-armed after 200 fresh 500 Hz cmds · climbing to 1.00 m";
+          el.wdtStatusChip.className = "status-chip chip-ok";
+          el.wdtStatusChip.textContent = "WDT: RE-ARMED · 1.00 s";
+        }
+
+        const cU = smoothstep(rebootEndS, climbEndS, elapsedS);
+        const alt = MEASURED.rightMinZ + (MEASURED.hoverZ - MEASURED.rightMinZ) * cU;
+        const done = elapsedS >= climbEndS;
+
+        setDroneVisual({
+          z: alt,
+          tiltDeg: 0,
+          thrustOpacity: 0.9,
+          ledColor: "#10b981",
+          spinRotors: true,
+          gustOpacity: 0,
+          descentOpacity: 0,
+          crashOpacity: 0,
+          biteOpacity: 0,
+          rebootOpacity: 0,
+          hudText: done ? "RECOVERED · 1.00 m" : "CLIMBING TO 1.00 m",
+          hudColor: "#34d399",
+        });
+
+        setReadouts({
+          timeText: `${Math.min(elapsedS, climbEndS).toFixed(2)} s`,
+          timeSub: done ? "bite 991.9 ms · recovered" : "climbing back to 1.00 m",
+          timeCls: "tile-green",
+          wdtText: "1.00 s",
+          wdtSub: "re-armed · 0x1200 logged",
+          wdtPct: 100,
+          wdtBarCls: "",
+          wdtCls: "tile-green",
+          altText: `${alt.toFixed(3)} m`,
+          altSub: done ? "returned to 1.00 m hover" : "re-armed · ascending",
+          altCls: "tile-green",
+          tiltText: "0.0°",
+          tiltSub: "peak was 34.3° (no flip)",
+          tiltCls: "tile-green",
+        });
+
+        if (done) {
+          stopAnimation();
+          state.finished = true;
+          el.btnFreeze.disabled = false;
+          el.btnFreeze.textContent = "Replay freeze";
+          el.scenePhaseSub.textContent = "recovered at 1.00 m hover · LAST RESET: WATCHDOG (0x1200)";
+        }
+      }
+
+      function startFreezeReplay() {
+        resetLab();
+        stopAnimation();
+        state.running = true;
+        state.finished = false;
+        state.startMs = performance.now();
+        el.btnFreeze.disabled = true;
+        el.btnFreeze.textContent = "System frozen…";
+
+        let lastDrawMs = 0;
+        function tick(now) {
+          if (!state.running) return;
+          // Calm discrete cadence (~6 fps) when user prefers reduced motion
+          if (prefersReducedMotion && now - lastDrawMs < 160) {
+            state.rafId = requestAnimationFrame(tick);
+            return;
+          }
+          lastDrawMs = now;
+          const elapsedS = (now - state.startMs) / 1000;
+          if (state.mode === "wrong") {
+            stepWrong(elapsedS);
+          } else {
+            stepRight(elapsedS);
+          }
+          if (state.running) {
+            state.rafId = requestAnimationFrame(tick);
+          }
+        }
+        state.rafId = requestAnimationFrame(tick);
+      }
+
+      function selectMode(newMode) {
+        if (newMode !== "wrong" && newMode !== "ecam") return;
+        state.mode = newMode;
+        resetLab();
+      }
+
+      // Wire events (including arrow-key radio-group accessibility)
+      el.btnWrong.addEventListener("click", () => selectMode("wrong"));
+      el.btnRight.addEventListener("click", () => selectMode("ecam"));
+
+      [el.btnWrong, el.btnRight].forEach((btn) => {
+        btn.addEventListener("keydown", (ev) => {
+          if (ev.key === "ArrowRight" || ev.key === "ArrowDown" || ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+            ev.preventDefault();
+            const next = btn === el.btnWrong ? el.btnRight : el.btnWrong;
+            selectMode(next.dataset.mode);
+            next.focus();
+          }
+        });
+      });
+
+      el.btnFreeze.addEventListener("click", startFreezeReplay);
+      el.btnReset.addEventListener("click", resetLab);
+
+      // Initialize
+      resetLab();
+    })();
+  </script>
+</body>
+</html>

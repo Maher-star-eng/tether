@@ -19,6 +19,8 @@ A hardware watchdog is the last safety net under a real-time robot. If every CPU
 
 There is just one problem: **a watchdog you have never watched bite is not a watchdog.**
 
+Interactive companion: [**Watchdog Lab**](../../docs/lab/index.html) (`docs/lab/index.html`, live at https://maher-star-eng.github.io/tether/lab/ once GitHub Pages is enabled).
+
 In this hands-on lab from **TETHER** (an open-source QNX 8.0 + MuJoCo quadrotor fault-recovery rig), you wire QEMU's Intel 6300ESB PCI watchdog (`-device i6300esb`) under a 500 Hz QNX 8.0 flight controller, hit a real width trap, and fix it:
 
 1. **Code it the "normal" way** (`pci_device_cfg_wr16` and `pci_device_cfg_wr8`). Both calls return `PCI_ERR_OK`. You stall both QNX virtual CPUs — **the watchdog countdown never moves, and the drone flips 180° into the floor.**
