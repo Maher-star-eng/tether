@@ -31,6 +31,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <ha/ham.h>
 
 /* <sys/iofunc.h> must precede <sys/dispatch.h> so RESMGR_OCB_T/RESMGR_HANDLE_T bind to iofunc. */
 #include <sys/iofunc.h>
@@ -103,6 +104,12 @@ static slog2_buffer_t         g_slog_buf;
 static int                    g_slog_ok;
 static int                    g_verbose;
 static int                    g_ktrace_enable;
+static int                    g_ham_enable;
+static int                    g_subtick_enable;
+static uint64_t               g_tick_interval_ns = TICK_INTERVAL_NS;
+static uint64_t               g_ticks_per_ms = 1u;
+static ham_entity_t          *g_ham_ehdl;
+static int                    g_ham_connected;
 static int                    g_ktrace_armed;
 static uint32_t               g_active_bank;
 static int                    g_preamble_snapped;
@@ -386,8 +393,8 @@ static int proc_create_handler(message_context_t *ctp, int code, unsigned flags,
         struct tether_ktrace_hdr *khdr = tether_ktrace_hdr_at((void *)(uintptr_t)g_map.ptr);
         ktrace_hdr_commit(khdr);
         /* Re-sample after fork+execve settles so HAM-respawned flightctl resolves to post-exec name. */
-        ktrace_enqueue_pending_pid(new_pid, 6u);
-        ktrace_enqueue_pending_pid(new_pid, 25u);
+        ktrace_enqueue_pending_pid(new_pid, 6u * g_ticks_per_ms);
+        ktrace_enqueue_pending_pid(new_pid, 25u * g_ticks_per_ms);
     } else {
         ktrace_seed_all_pids();
     }
@@ -654,14 +661,26 @@ static int ktrace_init_and_arm(dispatch_t *dpp, int coid, unsigned long prio)
 
     /* Prepare active bank preamble + zero active 1.0 MiB bank (frozen bank is untouched!). */
     struct tether_ktrace_preamble *pre = tether_ktrace_preamble_at(base, g_active_bank);
-    memset(pre, 0, sizeof(*pre));
-    pre->magic = TETHER_KTRACE_PREAMBLE_MAGIC;
-    pre->boot_nonce = khdr->boot_nonce;
-    pre->valid = 1u;
-
     void *active_bank_ptr = (uint8_t *)base + tether_ktrace_bank_offset(g_active_bank);
-    memset(active_bank_ptr, 0, TETHER_KTRACE_BANK_BYTES);
-    ktrace_seed_all_pids();
+
+    if (g_ham_enable && bdec.action == KTRACE_BOOT_SAME_BOOT) {
+        if (!(pre->valid == 1u && pre->magic == TETHER_KTRACE_PREAMBLE_MAGIC)) {
+            memset(pre, 0, sizeof(*pre));
+            pre->magic = TETHER_KTRACE_PREAMBLE_MAGIC;
+            pre->boot_nonce = khdr->boot_nonce;
+            pre->valid = 1u;
+        }
+        ktrace_refresh_pid_locked((int32_t)getpid());
+        ktrace_hdr_commit(khdr);
+        g_preamble_snapped = (pre->num_boot_bufs > 0u) ? 1 : 0;
+    } else {
+        memset(pre, 0, sizeof(*pre));
+        pre->magic = TETHER_KTRACE_PREAMBLE_MAGIC;
+        pre->boot_nonce = khdr->boot_nonce;
+        pre->valid = 1u;
+        memset(active_bank_ptr, 0, TETHER_KTRACE_BANK_BYTES);
+        ktrace_seed_all_pids();
+    }
 
     /* Mandatory 5-step Ring-0 TraceEvent ordering (SETRINGMODE before SETBUFFER => ENOTSUP=48!). */
     if (TraceEvent(_NTO_TRACE_LOGGER_ATTACH,
@@ -803,10 +822,10 @@ static int tick_handler(message_context_t *ctp, int code, unsigned flags, void *
         late = (now > g_expected_tick_ns) ? (now - g_expected_tick_ns) : 0u;
         bridge_core_record_tick_late(&g_core, late);
         if (now >= g_expected_tick_ns) {
-            uint64_t missed = (now - g_expected_tick_ns) / TICK_INTERVAL_NS;
-            g_expected_tick_ns += (missed + 1u) * TICK_INTERVAL_NS;
+            uint64_t missed = (now - g_expected_tick_ns) / g_tick_interval_ns;
+            g_expected_tick_ns += (missed + 1u) * g_tick_interval_ns;
         } else {
-            g_expected_tick_ns += TICK_INTERVAL_NS;
+            g_expected_tick_ns += g_tick_interval_ns;
         }
     }
 
@@ -849,7 +868,7 @@ static int tick_handler(message_context_t *ctp, int code, unsigned flags, void *
 
     if (g_ktrace_armed) {
         g_ktrace_ticks++;
-        if (!g_preamble_snapped && g_ktrace_ticks >= 8u) {
+        if (!g_preamble_snapped && g_ktrace_ticks >= (8u * g_ticks_per_ms)) {
             ktrace_snapshot_boot_preamble();
         }
         int pid_updated = 0;
@@ -868,7 +887,7 @@ static int tick_handler(message_context_t *ctp, int code, unsigned flags, void *
         uint64_t trig_ns = (late >= KTRACE_PAUSE_THRESH_NS)
                            ? late
                            : ((frame_gap_ns >= KTRACE_PAUSE_THRESH_NS) ? frame_gap_ns : 0u);
-        if (trig_ns != 0u && g_ktrace_ticks > 50u &&
+        if (trig_ns != 0u && g_ktrace_ticks > (50u * g_ticks_per_ms) &&
             (g_last_pause_snap_ns == 0u ||
              (now > g_last_pause_snap_ns && (now - g_last_pause_snap_ns) >= KTRACE_PAUSE_COOLDOWN_NS))) {
             g_last_pause_snap_ns = now;
@@ -1190,7 +1209,7 @@ static int parse_ul(const char *s, int base, unsigned long lo, unsigned long hi,
 
 static void usage(const char *argv0)
 {
-    fprintf(stderr, "usage: %s [-u UID] [-g GID] [-m MODE] [-P PRIO] [-v] [-T]\n", argv0);
+    fprintf(stderr, "usage: %s [-u UID] [-g GID] [-m MODE] [-P PRIO] [-v] [-T] [-H] [-S]\n", argv0);
 }
 
 int main(int argc, char **argv)
@@ -1201,7 +1220,7 @@ int main(int argc, char **argv)
     unsigned long prio = 50;
     int opt;
 
-    while ((opt = getopt(argc, argv, "u:g:m:P:vT")) != -1) {
+    while ((opt = getopt(argc, argv, "u:g:m:P:vTHS")) != -1) {
         unsigned long v = 0;
         switch (opt) {
         case 'u':
@@ -1238,6 +1257,12 @@ int main(int argc, char **argv)
         case 'T':
             g_ktrace_enable = 1;
             break;
+        case 'H':
+            g_ham_enable = 1;
+            break;
+        case 'S':
+            g_subtick_enable = 1;
+            break;
         default:
             usage(argv[0]);
             return 2;
@@ -1246,6 +1271,11 @@ int main(int argc, char **argv)
     if (optind != argc) {
         usage(argv[0]);
         return 2;
+    }
+
+    if (g_subtick_enable) {
+        g_tick_interval_ns = 500000ull; /* 500 us */
+        g_ticks_per_ms = 2u;
     }
 
     init_slog2();
@@ -1289,8 +1319,27 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    /* Step 5: create dispatch handle, attach 1 ms tick pulse, and attach /dev/tether0. */
-    dispatch_t *dpp = dispatch_create();
+    /* Step 5: create dispatch handle, attach tick pulse, and attach /dev/tether0. */
+    dispatch_t *dpp = NULL;
+    int pool_chid = -1;
+    if (g_ham_enable || g_subtick_enable) {
+        struct nto_channel_config ch_cfg;
+        memset(&ch_cfg, 0, sizeof ch_cfg);
+        SIGEV_NONE_INIT(&ch_cfg.event);
+        ch_cfg.num_pulses = 64u;
+        ch_cfg.rearm_threshold = 32u;
+        ch_cfg.options = _NTO_CHO_CUSTOM_EVENT;
+        pool_chid = ChannelCreatePulsePool(
+            _NTO_CHF_UNBLOCK | _NTO_CHF_DISCONNECT | _NTO_CHF_COID_DISCONNECT, &ch_cfg);
+        if (pool_chid != -1) {
+            dpp = dispatch_create_channel(pool_chid, 0u);
+            if (dpp == NULL) {
+                (void)ChannelDestroy(pool_chid);
+            }
+        }
+    } else {
+        dpp = dispatch_create();
+    }
     if (dpp == NULL) {
         int err = errno;
         fprintf(stderr, "devp-ivshmem: dispatch_create: %s\n", strerror(err));
@@ -1349,7 +1398,11 @@ int main(int argc, char **argv)
     attr.uid = uid;
     attr.gid = gid;
 
-    int resmgr_id = resmgr_attach(dpp, &rattr, TETHER_DEV_PATH, _FTYPE_ANY, 0,
+    if (g_ham_enable) {
+        (void)bridge_core_poll(&g_core);
+    }
+    int resmgr_flags = g_ham_enable ? _RESMGR_FLAG_BEFORE : 0u;
+    int resmgr_id = resmgr_attach(dpp, &rattr, TETHER_DEV_PATH, _FTYPE_ANY, resmgr_flags,
                                   &connect_funcs, &io_funcs, &attr);
     if (resmgr_id == -1) {
         int err = errno;
@@ -1399,16 +1452,33 @@ int main(int argc, char **argv)
 
     uint64_t t_start = qnx_mono_ns(NULL);
     g_last_stats_log_ns = t_start;
-    g_expected_tick_ns = t_start + TICK_INTERVAL_NS;
+    g_expected_tick_ns = t_start + g_tick_interval_ns;
 
     struct itimerspec its;
     memset(&its, 0, sizeof its);
     its.it_value.tv_sec = (time_t)(g_expected_tick_ns / 1000000000ull);
     its.it_value.tv_nsec = (long)(g_expected_tick_ns % 1000000000ull);
-    its.it_interval.tv_sec = 0;
-    its.it_interval.tv_nsec = (long)TICK_INTERVAL_NS;
+    its.it_interval.tv_sec = (time_t)(g_tick_interval_ns / 1000000000ull);
+    its.it_interval.tv_nsec = (long)(g_tick_interval_ns % 1000000000ull);
 
-    if (timer_settime(tid, TIMER_ABSTIME, &its, NULL) == -1) {
+    if (g_subtick_enable) {
+        struct itimerspec tol_its;
+        memset(&tol_its, 0, sizeof tol_its);
+        tol_its.it_value.tv_nsec = 10000L; /* 10 us: 0 < tol < 1 ms */
+        (void)timer_settime(tid, (int)TIMER_TOLERANCE, &tol_its, NULL);
+    }
+
+    int t_rc = -1;
+    if (g_subtick_enable) {
+        t_rc = timer_settime(tid, (int)(TIMER_ABSTIME | TIMER_PRECISE), &its, NULL);
+        if (t_rc == -1) {
+            t_rc = timer_settime(tid, TIMER_ABSTIME, &its, NULL);
+        }
+    } else {
+        t_rc = timer_settime(tid, TIMER_ABSTIME, &its, NULL);
+    }
+
+    if (t_rc == -1) {
         int err = errno;
         fprintf(stderr, "devp-ivshmem: timer_settime: %s\n", strerror(err));
         log_error("timer_settime", err);
@@ -1435,6 +1505,103 @@ int main(int argc, char **argv)
     unsigned bus = (unsigned)PCI_BUS(g_map.bdf);
     unsigned dev = (unsigned)PCI_DEV(g_map.bdf);
     unsigned fn  = (unsigned)PCI_FUNC(g_map.bdf);
+
+    if (g_ham_enable) {
+        char exe_buf[1024];
+        const char *exe_path = NULL;
+        exe_buf[0] = '\0';
+        int efd = open("/proc/self/exefile", O_RDONLY);
+        if (efd >= 0) {
+            ssize_t n = read(efd, exe_buf, sizeof(exe_buf) - 1u);
+            (void)close(efd);
+            if (n > 0) {
+                exe_buf[(size_t)n] = '\0';
+                size_t slen = strlen(exe_buf);
+                while (slen > 0u && (exe_buf[slen - 1u] == '\n' || exe_buf[slen - 1u] == '\r')) {
+                    slen--;
+                }
+                exe_buf[slen] = '\0';
+                if (slen > 0u && exe_buf[0] == '/') {
+                    exe_path = exe_buf;
+                }
+            }
+        }
+        if (exe_path == NULL) {
+            ssize_t len = readlink("/proc/self/exefile", exe_buf, sizeof(exe_buf) - 1u);
+            if (len > 0) {
+                exe_buf[(size_t)len] = '\0';
+                if (exe_buf[0] == '/') {
+                    exe_path = exe_buf;
+                }
+            }
+        }
+        if (exe_path == NULL) {
+            exe_path = argv[0];
+        }
+
+        /* Build restart command preserving argv[1..argc-1], rejecting embedded quotes/newlines. */
+        char restart_cmd[2048];
+        size_t rpos = 0;
+        restart_cmd[0] = '\0';
+
+        int cmd_ok = 1;
+        if (exe_path == NULL || strpbrk(exe_path, "'\"\n\r") != NULL ||
+            strlen(exe_path) + 4u >= sizeof(restart_cmd)) {
+            cmd_ok = 0;
+        } else if (strpbrk(exe_path, " \t") != NULL) {
+            rpos += (size_t)snprintf(restart_cmd + rpos, sizeof(restart_cmd) - rpos, "'%s'", exe_path);
+        } else {
+            rpos += (size_t)snprintf(restart_cmd + rpos, sizeof(restart_cmd) - rpos, "%s", exe_path);
+        }
+
+        for (int i = 1; i < argc && cmd_ok; i++) {
+            if (strpbrk(argv[i], "'\"\n\r") != NULL) {
+                cmd_ok = 0;
+                break;
+            }
+            size_t alen = strlen(argv[i]);
+            int need_q = (alen == 0u || strpbrk(argv[i], " \t") != NULL) ? 1 : 0;
+            if (rpos + alen + 4u >= sizeof(restart_cmd)) {
+                cmd_ok = 0;
+                break;
+            }
+            if (need_q) {
+                rpos += (size_t)snprintf(restart_cmd + rpos, sizeof(restart_cmd) - rpos, " '%s'", argv[i]);
+            } else {
+                rpos += (size_t)snprintf(restart_cmd + rpos, sizeof(restart_cmd) - rpos, " %s", argv[i]);
+            }
+        }
+
+        if (cmd_ok) {
+            if (ham_connect(0u) == 0) {
+                g_ham_connected = 1;
+            } else {
+                log_error("ham_connect", errno);
+            }
+            errno = 0;
+            g_ham_ehdl = ham_attach_self("devp-ivshmem", 0u, 0, 0, 0u);
+            if (g_ham_ehdl == NULL && errno == EEXIST) {
+                (void)ham_detach_name(0, "devp-ivshmem", 0u);
+                errno = 0;
+                g_ham_ehdl = ham_attach_self("devp-ivshmem", 0u, 0, 0, 0u);
+            }
+            if (g_ham_ehdl != NULL) {
+                errno = 0;
+                ham_condition_t *chdl = ham_condition(g_ham_ehdl, CONDDEATH, "death", HREARMAFTERRESTART);
+                if (chdl != NULL) {
+                    errno = 0;
+                    if (ham_action_restart(chdl, "restart", restart_cmd, HREARMAFTERRESTART) == NULL &&
+                        errno != EEXIST) {
+                        log_error("ham_action_restart", errno);
+                    }
+                } else if (errno != EEXIST) {
+                    log_error("ham_condition", errno);
+                }
+            } else {
+                log_error("ham_attach_self", errno);
+            }
+        }
+    }
     if (g_slog_ok) {
         (void)slog2f(g_slog_buf, 0, SLOG2_INFO,
                      "start path=%s pci=%u:%u.%u ivpos=%" PRIu32 " bar0=0x%" PRIx64
@@ -1482,6 +1649,15 @@ int main(int argc, char **argv)
                 (void)MsgError((rcvid_t)id, EINTR);
             }
         }
+    }
+
+    if (g_ham_ehdl != NULL) {
+        (void)ham_detach_self(g_ham_ehdl, 0u);
+        g_ham_ehdl = NULL;
+    }
+    if (g_ham_connected) {
+        (void)ham_disconnect(0u);
+        g_ham_connected = 0;
     }
 
     (void)resmgr_detach(dpp, resmgr_id, _RESMGR_DETACH_ALL);

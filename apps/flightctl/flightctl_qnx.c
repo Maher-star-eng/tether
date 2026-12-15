@@ -28,6 +28,7 @@
 #include <sys/iomsg.h>
 #include <sys/neutrino.h>
 #include <sys/procmgr.h>
+#include <sys/siginfo.h>
 #include <sys/trace.h>
 
 #include "flightctl_core.h"
@@ -407,12 +408,20 @@ static void usage(const char *argv0)
 
 int main(int argc, char **argv)
 {
+    /* Pre-scan argv for boolean LinkGuard flag: -L without digit argument or -G alias */
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "-L") == 0 && (i + 1 >= argc || argv[i + 1][0] < '0' || argv[i + 1][0] > '9')) {
+            argv[i] = (char *)"-G";
+        }
+    }
+
     const char *opt_dev_path = TETHER_DEV_PATH;
     double opt_ref_pos[3] = {0.0, 0.0, 1.0};
     double opt_yaw_deg = 0.0;
     int opt_sporadic = 1;
     uint64_t opt_prio = 40u;
     uint64_t opt_low_prio = 10u;
+    int opt_linkguard = 0;
     uint64_t opt_budget_us = 500u;
     uint64_t opt_repl_us = 2000u;
     uint64_t opt_max_repl = 32u;
@@ -435,9 +444,12 @@ int main(int argc, char **argv)
     const uint64_t ham_min_ms = (uint64_t)HAMHBEATMIN / FC_NS_PER_MS;
 
     int opt;
-    while ((opt = getopt(argc, argv, "d:r:y:s:P:L:B:R:M:t:W:C:Hh:l:m:K:k:u:g:Fn:v")) != -1) {
+    while ((opt = getopt(argc, argv, "d:r:y:s:P:L:GB:R:M:t:W:C:Hh:l:m:K:k:u:g:Fn:v")) != -1) {
         uint64_t v = 0u;
         switch (opt) {
+        case 'G':
+            opt_linkguard = 1;
+            break;
         case 'd':
             if (optarg[0] == '\0') {
                 usage(argv[0]);
@@ -904,6 +916,47 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    /* Setup LinkGuard PROCMGR_EVENT_PATHSPACE notification before privilege drop/lock */
+    int path_chid = -1;
+    int path_coid = -1;
+    int path_ev_id = -1;
+    struct sigevent path_ev;
+    memset(&path_ev, 0, sizeof path_ev);
+    if (opt_linkguard) {
+        struct nto_channel_config pcfg;
+        memset(&pcfg, 0, sizeof pcfg);
+        SIGEV_NONE_INIT(&pcfg.event);
+        pcfg.num_pulses = 16u;
+        pcfg.rearm_threshold = 8u;
+        pcfg.options = _NTO_CHO_CUSTOM_EVENT;
+        path_chid = ChannelCreatePulsePool(_NTO_CHF_PRIVATE | _NTO_CHF_FIXED_PRIORITY, &pcfg);
+        if (path_chid >= 0) {
+            path_coid = ConnectAttach(0u, 0, path_chid, _NTO_SIDE_CHANNEL, 0);
+            if (path_coid >= 0) {
+                SIGEV_PULSE_INIT(&path_ev, path_coid, (short)opt_prio, _PULSE_CODE_MINAVAIL + 5, 0);
+                SIGEV_MAKE_UPDATEABLE(&path_ev);
+                if (MsgRegisterEvent(&path_ev, SYSMGR_COID) == 0) {
+                    path_ev_id = procmgr_event_notify_add(PROCMGR_EVENT_PATHSPACE, &path_ev);
+                    if (path_ev_id == -1) {
+                        (void)MsgUnregisterEvent(&path_ev);
+                        (void)ConnectDetach(path_coid);
+                        path_coid = -1;
+                        (void)ChannelDestroy(path_chid);
+                        path_chid = -1;
+                    }
+                } else {
+                    (void)ConnectDetach(path_coid);
+                    path_coid = -1;
+                    (void)ChannelDestroy(path_chid);
+                    path_chid = -1;
+                }
+            } else {
+                (void)ChannelDestroy(path_chid);
+                path_chid = -1;
+            }
+        }
+    }
+
     /* Step 6: drop privileges (setgid, setuid, then procmgr_ability deny+lock). */
     if (opt_have_uid) {
         /*
@@ -1185,19 +1238,48 @@ int main(int argc, char **argv)
         int got_frame = 0;
         int skip_stale = 0;
         if (g_tether_fd < 0) {
-            struct timespec ts;
-            ts.tv_sec = 0;
-            ts.tv_nsec = (long)FC_DEVP_DOWN_SLEEP_NS;
-            (void)nanosleep(&ts, NULL);
+            if (!opt_linkguard || path_chid < 0) {
+                struct timespec ts;
+                ts.tv_sec = 0;
+                ts.tv_nsec = (long)FC_DEVP_DOWN_SLEEP_NS;
+                (void)nanosleep(&ts, NULL);
 
-            total_timeouts++;
-            feat_timeouts++;
-            got_frame = 0;
+                total_timeouts++;
+                feat_timeouts++;
+                got_frame = 0;
 
-            uint64_t now_r = mono_ns();
-            if (now_r >= last_reopen_ns && (now_r - last_reopen_ns) >= FC_RETRY_INTERVAL_NS) {
-                last_reopen_ns = now_r;
+                uint64_t now_r = mono_ns();
+                if (now_r >= last_reopen_ns && (now_r - last_reopen_ns) >= FC_RETRY_INTERVAL_NS) {
+                    last_reopen_ns = now_r;
+                    int nfd = open(opt_dev_path, O_RDWR);
+                    if (nfd >= 0) {
+                        pthread_mutex_lock(&g_ev_mtx);
+                        g_tether_fd = nfd;
+                        pthread_mutex_unlock(&g_ev_mtx);
+                        devp_err_logged = 0;
+                        last_frame = 0u;
+                        have_prev_sim = 0;
+                    }
+                }
+            } else {
+                /* LinkGuard active: drain pending pulses non-blockingly */
+                uint64_t z = 0u;
+                (void)TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_RECEIVE, NULL, &z, NULL);
+                struct _pulse pbuf;
+                while (MsgReceivePulse(path_chid, &pbuf, sizeof pbuf, NULL) == 0) {
+                    /* drained */
+                }
+
+                /* Immediately attempt open */
                 int nfd = open(opt_dev_path, O_RDWR);
+                if (nfd < 0) {
+                    uint64_t w = FC_DEVP_DOWN_SLEEP_NS;
+                    (void)TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_RECEIVE, NULL, &w, NULL);
+                    if (MsgReceivePulse(path_chid, &pbuf, sizeof pbuf, NULL) == 0) {
+                        nfd = open(opt_dev_path, O_RDWR);
+                    }
+                }
+
                 if (nfd >= 0) {
                     pthread_mutex_lock(&g_ev_mtx);
                     g_tether_fd = nfd;
@@ -1205,9 +1287,17 @@ int main(int argc, char **argv)
                     devp_err_logged = 0;
                     last_frame = 0u;
                     have_prev_sim = 0;
+                    last_reopen_ns = mono_ns();
+                    /* Fall straight into TETHER_WAIT_FRAME branch on this iteration */
+                    goto wait_frame_label;
+                } else {
+                    total_timeouts++;
+                    feat_timeouts++;
+                    got_frame = 0;
                 }
             }
         } else {
+wait_frame_label: ;
             union tether_wait_io io;
             memset(&io, 0, sizeof io);
             io.req.last_frame = last_frame;
@@ -1450,6 +1540,17 @@ int main(int argc, char **argv)
         g_tether_fd = -1;
     }
     pthread_mutex_unlock(&g_ev_mtx);
+
+    if (path_coid >= 0) {
+        if (path_ev_id != -1) {
+            (void)procmgr_event_notify_delete(path_ev_id);
+        }
+        (void)MsgUnregisterEvent(&path_ev);
+        (void)ConnectDetach(path_coid);
+    }
+    if (path_chid >= 0) {
+        (void)ChannelDestroy(path_chid);
+    }
 
     return 0;
 }

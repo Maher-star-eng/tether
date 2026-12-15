@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <time.h>
 
 #define NBA_MAX 6
 
@@ -27,7 +28,14 @@ int pcimap_open(struct pcimap *m, uint16_t vid, uint16_t did, int bar, size_t ma
     }
 
     pci_err_t err = PCI_ERR_OK;
-    m->hdl = pci_device_attach(m->bdf, pci_attachFlags_DEFAULT, &err);   /* VERIFY-QNX-01 */
+    for (int retries = 0; retries <= 25; retries++) {
+        m->hdl = pci_device_attach(m->bdf, pci_attachFlags_DEFAULT, &err);   /* VERIFY-QNX-01 */
+        if (m->hdl != NULL || err != PCI_ERR_ATTACH_OWNED || retries == 25) {
+            break;
+        }
+        struct timespec ts = {0, 1000000L};
+        nanosleep(&ts, NULL);
+    }
     if (m->hdl == NULL) {
         fprintf(stderr, "pcimap: attach %04x:%04x: %s\n", vid, did, pci_strerror(err));
         return -1;

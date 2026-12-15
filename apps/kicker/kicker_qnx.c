@@ -55,6 +55,29 @@ static volatile sig_atomic_t g_stop;
 static int                   g_verbose;
 static int                   g_tether_fd = -1;
 static uint64_t              g_events_dropped;
+static const char           *g_tether_path = TETHER_DEV_PATH;
+static int                   g_linkguard;
+
+static int kicker_tether_devctl(int dcmd, void *data, size_t nbytes)
+{
+    if (!g_linkguard) {
+        return (g_tether_fd >= 0) ? devctl(g_tether_fd, dcmd, data, nbytes, NULL) : EBADF;
+    }
+    int err = (g_tether_fd >= 0) ? devctl(g_tether_fd, dcmd, data, nbytes, NULL) : EBADF;
+    if (g_tether_fd < 0 || err == EBADF || err == ESRCH || err == ENOSYS || err == ENXIO) {
+        if (g_tether_fd >= 0) {
+            (void)close(g_tether_fd);
+            g_tether_fd = -1;
+        }
+        g_tether_fd = open(g_tether_path, O_RDWR);
+        if (g_tether_fd >= 0) {
+            err = devctl(g_tether_fd, dcmd, data, nbytes, NULL);
+        } else {
+            err = EBADF;
+        }
+    }
+    return err;
+}
 
 static void on_term_signal(int sig)
 {
@@ -88,17 +111,13 @@ static void emit_event(const char *event, int tier, const char *extra)
 
     (void)trace_logf(TETHER_TRACE_CODE, "%s", line);
 
-    if (g_tether_fd >= 0) {
-        int err = devctl(g_tether_fd, TETHER_EVENT, line, (size_t)len + 1u, NULL);
-        if (err != EOK) {
-            g_events_dropped++;
-            if (g_verbose) {
-                fprintf(stderr, "kicker: TETHER_EVENT(%s) failed: %s\n",
-                        event, strerror(err));
-            }
-        }
-    } else {
+    int err = kicker_tether_devctl(TETHER_EVENT, line, (size_t)len + 1u);
+    if (err != EOK) {
         g_events_dropped++;
+        if (g_verbose) {
+            fprintf(stderr, "kicker: TETHER_EVENT(%s) failed: %s\n",
+                    event, strerror(err));
+        }
     }
 
     printf("%s\n", line);
@@ -121,9 +140,7 @@ static void execute_actions(int wdt_fd, uint64_t wdt_ms, const struct kc_result 
     /* 1. SET_FLAG */
     if ((act & KC_ACT_SET_FLAG) != 0u) {
         uint32_t flags = TETHER_FLAG_SAFE_STATE_REQ;
-        int err = (g_tether_fd >= 0)
-                      ? devctl(g_tether_fd, TETHER_SET_FLAGS, &flags, sizeof flags, NULL)
-                      : EBADF;
+        int err = kicker_tether_devctl(TETHER_SET_FLAGS, &flags, sizeof flags);
         char ex[64];
         snprintf(ex, sizeof ex, "\"ok\":%s,\"errno\":%d",
                  (err == EOK) ? "true" : "false", err);
@@ -191,9 +208,7 @@ static void execute_actions(int wdt_fd, uint64_t wdt_ms, const struct kc_result 
     /* 5. CLEAR_FLAG */
     if ((act & KC_ACT_CLEAR_FLAG) != 0u) {
         uint32_t flags = 0u;
-        int err = (g_tether_fd >= 0)
-                      ? devctl(g_tether_fd, TETHER_SET_FLAGS, &flags, sizeof flags, NULL)
-                      : EBADF;
+        int err = kicker_tether_devctl(TETHER_SET_FLAGS, &flags, sizeof flags);
         char ex[64];
         snprintf(ex, sizeof ex, "\"ok\":%s,\"errno\":%d",
                  (err == EOK) ? "true" : "false", err);
@@ -261,11 +276,12 @@ int main(int argc, char **argv)
     int opt_have_gid = 0;
     gid_t opt_gid = 0;
     int opt_stay_root = 0;
+    int opt_linkguard = 0;
     int opt_have_client_uid = 0;
     uid_t opt_client_uid = 0;
 
     int opt;
-    while ((opt = getopt(argc, argv, "w:d:n:p:T:b:G:o:f:m:M:P:u:g:Xc:v")) != -1) {
+    while ((opt = getopt(argc, argv, "w:d:n:p:T:b:G:o:f:m:M:P:u:g:Xc:vL")) != -1) {
         uint64_t v = 0u;
         switch (opt) {
         case 'w':
@@ -373,6 +389,9 @@ int main(int argc, char **argv)
         case 'v':
             g_verbose = 1;
             break;
+        case 'L':
+            opt_linkguard = 1;
+            break;
         default:
             usage(argv[0]);
             return 2;
@@ -381,6 +400,13 @@ int main(int argc, char **argv)
     if (optind != argc) {
         usage(argv[0]);
         return 2;
+    }
+
+    if (opt_linkguard) {
+        g_linkguard = 1;
+    }
+    if (opt_tether_path != NULL) {
+        g_tether_path = opt_tether_path;
     }
 
     if (opt_stay_root) {
@@ -568,6 +594,9 @@ int main(int argc, char **argv)
             0,
             PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AOP_LOCK |
                 PROCMGR_AID_SIGNAL,
+            opt_linkguard
+                ? (PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AOP_LOCK | PROCMGR_AID_CONNECTION)
+                : (PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK | PROCMGR_AID_CONNECTION),
             PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK |
                 PROCMGR_AID_SIGNAL,
             PROCMGR_ADN_ROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_SETGID,
