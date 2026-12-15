@@ -1,6 +1,6 @@
 # Standalone Wrong-vs-Right Watchdog Lab (`demo/`)
 
-Hands-on code for the **"Why Your QNX Watchdog Never Fires"** codelab (`../qnx-watchdog-never-fires.md`).
+Hands-on code for the **"Why Your QNX Watchdog Never Fires"** codelab (`../qnx-watchdog-never-fires/qnx-watchdog-never-fires.md`).
 
 All files here are self-contained and leave `drivers/wdt-i6300esb` and `build/image` untouched:
 
@@ -15,13 +15,13 @@ All files here are self-contained and leave `drivers/wdt-i6300esb` and `build/im
 ## Quick check without QNX SDP
 
 ```bash
-make -C codelab/qnx-watchdog-never-fires/demo test-host
+make -C codelab/demo test-host
 ```
 
 ## Build for QNX 8.0 and run on QEMU + MuJoCo
 
 ```bash
 source ~/qnx800/qnxsdp-env.sh
-make -C codelab/qnx-watchdog-never-fires/demo
-.venv/bin/python codelab/qnx-watchdog-never-fires/demo/run_codelab_demo.py
+make -C codelab/demo
+.venv/bin/python codelab/demo/run_codelab_demo.py
 ```

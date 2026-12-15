@@ -1,15 +1,15 @@
 # Standalone demo tool for the "Why Your QNX Watchdog Never Fires" codelab.
 # Leaves drivers/wdt-i6300esb untouched; reuses esb_hw.c and pcimap.c read-only.
 #
-# QNX build:  source ~/qnx800/qnxsdp-env.sh && make -C codelab/qnx-watchdog-never-fires/demo
-# Host test:  make -C codelab/qnx-watchdog-never-fires/demo test-host
+# QNX build:  source ~/qnx800/qnxsdp-env.sh && make -C codelab/demo
+# Host test:  make -C codelab/demo test-host
 
 QCC      := qcc
 TARGET   ?= gcc_ntox86_64
 HOST_CC  ?= cc
 
-ESB_DIR  := ../../../drivers/wdt-i6300esb
-CMN_DIR  := ../../../drivers/common
+ESB_DIR  := ../../drivers/wdt-i6300esb
+CMN_DIR  := ../../drivers/common
 
 QCFLAGS  := -V$(TARGET) -std=gnu11 -O2 -Wall -Wextra -Werror -I$(ESB_DIR) -I$(CMN_DIR)
 QLDLIBS  := -lpci

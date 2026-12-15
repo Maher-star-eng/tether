@@ -27,7 +27,7 @@ In this hands-on lab from **TETHER** (an open-source QNX 8.0 + MuJoCo quadrotor 
 
 ![Wrong vs. Right: frozen countdown and 180-degree crash on the left; 1.0 s hardware countdown, 992 ms bite, and upright safe landing on the right](01-wrong-vs-right.gif)
 
-*Replayed from two recorded QNX 8.0 runs on QEMU/KVM nested in WSL2 (`codelab/qnx-watchdog-never-fires/demo/codelab-demo-result.json`). All timings in this codelab are **QEMU/KVM nested in WSL2** numbers for comparison, not bare-metal claims.*
+*Replayed from two recorded QNX 8.0 runs on QEMU/KVM nested in WSL2 (`codelab/demo/codelab-demo-result.json`). All timings in this codelab are **QEMU/KVM nested in WSL2** numbers for comparison, not bare-metal claims.*
 
 ### What you'll learn
 
@@ -49,7 +49,7 @@ Clone TETHER and run the codelab's standalone host unit test against our softwar
 ```bash
 git clone https://github.com/Maher-star-eng/tether.git
 cd tether
-make -C codelab/qnx-watchdog-never-fires/demo test-host
+make -C codelab/demo test-host
 ```
 
 ### You should see
@@ -81,7 +81,7 @@ Build the standalone lab tool (`wdt-lab`) and boot QNX 8.0 on QEMU `q35` with `-
 
 ```bash
 source ~/qnx800/qnxsdp-env.sh
-make -C codelab/qnx-watchdog-never-fires/demo
+make -C codelab/demo
 ./tether build
 ./tether run
 ```
@@ -110,7 +110,7 @@ Positive: **Step 2 check:** `wdt-lab` compiled with `qcc -Wall -Wextra -Werror`,
 ## Arm It the "Normal" Way — and Crash the Drone
 Duration: 6:00
 
-Open `codelab/qnx-watchdog-never-fires/demo/wdt_lab.c` and look at the textbook QNX PCI config-write callbacks (`-m wrong`):
+Open `codelab/demo/wdt_lab.c` and look at the textbook QNX PCI config-write callbacks (`-m wrong`):
 
 ```c
 /* Path A ("wrong"): textbook pci_device_cfg_wr16/wr8 calls. */
@@ -143,7 +143,7 @@ Negative: **Never test a QEMU watchdog with host `SIGSTOP` or QMP `stop`.** QEMU
 Run the automated lab harness (which boots a private `/tmp` image containing `wdt-lab`, flies the wrong-way test first, then the fixed test):
 
 ```bash
-.venv/bin/python codelab/qnx-watchdog-never-fires/demo/run_codelab_demo.py
+.venv/bin/python codelab/demo/run_codelab_demo.py
 ```
 
 ### You should see (Run 1 — `wrong` mode)
@@ -279,7 +279,7 @@ Now look at Run 2 (`ecam` mode) from `run_codelab_demo.py` — **the exact same 
 Inspect the saved JSON from your Step 3 run (`codelab-demo-result.json`), or run TETHER's full 7-step scripted demo (`./tether demo`):
 
 ```bash
-cat codelab/qnx-watchdog-never-fires/demo/codelab-demo-result.json
+cat codelab/demo/codelab-demo-result.json
 ```
 
 ### You should see (Run 2 — `ecam` mode)
@@ -362,7 +362,7 @@ You started with two config writes that returned `PCI_ERR_OK` and crashed a quad
 
 ### Run this (verify the entire TETHER evidence pack)
 
-Run TETHER's judge command (works on Linux or WSL2 even without QNX SDP or QEMU) to run all **1,649 host C checks + 206 Python tests** and inspect the committed **1,000-fault campaign** (`1,000 of 1,000` crashes, hangs, overruns, and whole-guest stalls recovered, `results/campaign-1000.json`):
+Run TETHER's judge command (works on Linux or WSL2 even without QNX SDP or QEMU) to run all **1,759 host C checks + 221 Python tests (plus 12 numpy predictor tests)** and inspect the committed **1,000-fault campaign** (`1,000 of 1,000` crashes, hangs, overruns, and whole-guest stalls recovered, `results/campaign-1000.json`):
 
 ```bash
 ./tether judge
@@ -373,8 +373,10 @@ Run TETHER's judge command (works on Linux or WSL2 even without QNX SDP or QEMU)
 ```text
 == all host tests passed
 ...
-| results/campaign-1000.json | 1,000-fault campaign across 4 classes (CAMP-01) | 1000 of 1000 pass |
-| results/wdt-qemu-x20.json  | wdt-i6300esb 11-step suite (20 unattended runs) | 20 of 20          |
+| results/blackbox-qemu.json  | BlackBox Ring-0 BAR2 6-scenario suite (BLACKBOX-01)                | 6 of 6            |
+| results/campaign-1000.json  | 1,000-fault campaign across 4 classes (CAMP-01)                    | 1000 of 1000 pass |
+| results/linkguard-qemu.json | LinkGuard PCI driver self-heal & SubTick 5-scenario suite (LINKGUARD-01) | 5 of 5      |
+| results/wdt-qemu-x20.json   | wdt-i6300esb 11-step suite (20 unattended runs)                    | 20 of 20          |
 All timings: QEMU/KVM nested in WSL2, for comparison only.
 ```
 

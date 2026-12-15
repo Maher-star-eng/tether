@@ -3,7 +3,7 @@
 """Run the hands-on wrong-vs-right QNX 8.0 watchdog demo on QEMU + MuJoCo.
 
 Leaves drivers/wdt-i6300esb and build/image untouched: builds a temporary private
-QNX image in /tmp adding codelab/qnx-watchdog-never-fires/demo/wdt-lab, then runs
+QNX image in /tmp adding codelab/demo/wdt-lab, then runs
 two apples-to-apples flights with --esc-stale-ms 0 (watchdog-only protection) and
 the exact same lateral gust 80 ms before `seu-inject stall -d 4000`:
 
@@ -32,7 +32,7 @@ import time
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parents[2]
+REPO = HERE.parents[1]
 for p in (REPO / "host/sim", REPO / "host/bridge", REPO / "host/qmp", REPO / "tools/campaign"):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
@@ -61,7 +61,7 @@ def build_private_codelab_image(work_dir: Path) -> Path:
     wdt_lab = HERE / "wdt-lab"
     if not wdt_lab.is_file():
         subprocess.run(
-            ["bash", "-c", "source ~/qnx800/qnxsdp-env.sh && make -C codelab/qnx-watchdog-never-fires/demo"],
+            ["bash", "-c", "source ~/qnx800/qnxsdp-env.sh && make -C codelab/demo"],
             cwd=REPO,
             check=True,
         )
