@@ -142,6 +142,7 @@ class SimBridge:
         esc_stale_ms: float = DEFAULT_ESC_STALE_MS,
         step_trace_path: str | Path | None = None,
         blackbox_kev_path: str | Path | None = None,
+        wind_trigger_path: str | Path | None = None,
     ) -> None:
         if fake_wdt_ms < 0.0:
             raise ValueError(f"fake_wdt_ms must be >= 0, got {fake_wdt_ms}")
@@ -205,6 +206,9 @@ class SimBridge:
             None if blackbox_kev_path is None else Path(blackbox_kev_path)
         )
         self._blackbox_captures: int = 0
+        self._wind_trigger_path: Path | None = (
+            None if wind_trigger_path is None else Path(wind_trigger_path)
+        )
         if qmp is not None:
             ktrace_mod.warm_fastpath()
 
@@ -435,6 +439,39 @@ class SimBridge:
                     )
                     self._capture_blackbox_on_watchdog(sim_ns, rec.get("fault_id"))
 
+    def _poll_wind_trigger(self, sim_ns: int) -> None:
+        """Poll optional JSON trigger file to inject a timed plant wind push without altering default loops."""
+        if self._wind_trigger_path is None or not self._wind_trigger_path.is_file():
+            return
+        try:
+            raw = self._wind_trigger_path.read_text(encoding="utf-8")
+            self._wind_trigger_path.unlink(missing_ok=True)
+            cfg = json.loads(raw)
+        except (OSError, json.JSONDecodeError):
+            return
+        if not isinstance(cfg, dict):
+            return
+        fx = float(cfg.get("fx", 0.0))
+        fy = float(cfg.get("fy", 0.0))
+        fz = float(cfg.get("fz", 0.0))
+        dur = float(cfg.get("duration_s", 0.0))
+        if dur > 0.0:
+            self.plant.schedule_push((fx, fy, fz), duration_s=dur)
+        else:
+            self.plant.apply_wrench(force=(fx, fy, fz))
+        self._record_event(
+            {
+                "t_mono_ns": clock_ns(),
+                "sim_time_ns": sim_ns,
+                "src": "sim-bridge",
+                "event": "WIND_PUSH",
+                "fault_id": None,
+                "tier": None,
+                "force": [fx, fy, fz],
+                "duration_s": dur,
+            }
+        )
+
     def _capture_blackbox_on_watchdog(self, sim_ns: int, fault_id: Any) -> None:
         kev_out: Path | None = None
         if self._blackbox_kev_path is not None:
@@ -620,6 +657,11 @@ class SimBridge:
             float(motors[3]),
         )
         self.last_motors = motors
+        if (
+            self._wind_trigger_path is not None
+            and self.steps % (self._stats_stride if self._stats_stride > 0 else 100) == 0
+        ):
+            self._poll_wind_trigger(sim_ns)
         self.plant.set_motors(motors)
         self.plant.step(1)
         step_mono_ns = clock_ns()
@@ -960,6 +1002,11 @@ def main(argv: list[str] | None = None) -> int:
         help="when devp-ivshmem -T is active, write the < 5 ms QMP WATCHDOG .kev capture to PATH "
         "(defaults to watchdog-bite.kev next to --log)",
     )
+    parser.add_argument(
+        "--wind-trigger",
+        metavar="PATH",
+        help="optional JSON trigger file polled periodically to apply a plant wind push; off by default",
+    )
     args = parser.parse_args(argv)
     esc_stale_ms = validate_esc_stale_ms(args.esc_stale_ms)
 
@@ -1036,6 +1083,7 @@ def main(argv: list[str] | None = None) -> int:
             esc_stale_ms=esc_stale_ms,
             step_trace_path=args.step_trace,
             blackbox_kev_path=effective_kev_path,
+            wind_trigger_path=args.wind_trigger,
         )
 
         # Publish initial state before any guest or dashboard starts so frame 1 is ready.
